@@ -1,4 +1,5 @@
 // Cloud-only provider adapter. Credentials remain on the NAS, never in browser responses.
+import {customBaseUrl} from "./custom-provider.mjs";
 export function providerConfig(env = process.env) {
   const provider = (env.MIKAN_PROVIDER || "nvidia").toLowerCase();
   if (!["nvidia","openrouter","gemini","groq","cerebras","arli"].includes(provider)) throw new Error("Unsupported MIKAN_PROVIDER");
@@ -57,7 +58,7 @@ async function generateCloudReply({config, system, history, onDelta=()=>{}, onMo
     maxTokens=Math.min(maxTokens,agentEffort==="high"?3072:2048);
   }
   const groqEffort=agentEffort==="high"?"high":agentEffort==="medium"?"medium":"low";
-  if(agentTools&&!["nvidia","groq","cerebras","arli"].includes(provider))throw inferenceError("agent-provider-not-supported");
+  if(agentTools&&(!["nvidia","groq","cerebras","arli","custom"].includes(provider)||provider==="custom"&&config.customNativeTools===false))throw inferenceError("agent-provider-not-supported");
   if (provider === "gemini") {
     onTransport(false);
     const contents = history.map(m=>({
@@ -88,11 +89,11 @@ async function generateCloudReply({config, system, history, onDelta=()=>{}, onMo
     return result;
   }
 
-  const url = provider==="nvidia"
+  const url = provider==="custom"?customBaseUrl(config.baseUrl)+"/chat/completions":provider==="nvidia"
     ? "https://integrate.api.nvidia.com/v1/chat/completions"
     : groq?"https://api.groq.com/openai/v1/chat/completions":cerebras?"https://api.cerebras.ai/v1/chat/completions":provider==="arli"?"https://api.arliai.com/v1/chat/completions":"https://openrouter.ai/api/v1/chat/completions";
   const response = await fetchImpl(url,{
-    method:"POST",
+    method:"POST",...(provider==="custom"?{redirect:"error"}:{}),
     headers:{"Authorization":"Bearer "+key,"Content-Type":"application/json",
       ...(provider==="openrouter"?{"HTTP-Referer":"https://github.com/capnolithyl/AI-Desktop-Companion","X-Title":"Mikan NAS"}:{})},
     body:JSON.stringify({model,stream:!structuredTool&&(!agentTools||agentStream),...(provider==="arli"?{n:1,parallel_tool_calls:false,hide_thinking:true,include_reasoning:false}:{}),...(groq?{max_completion_tokens:maxTokens,reasoning_effort:groqEffort,include_reasoning:false,parallel_tool_calls:false}:cerebras?{max_completion_tokens:maxTokens,reasoning_effort:groqEffort,reasoning_format:"hidden",parallel_tool_calls:false}:provider==="arli"?{max_completion_tokens:maxTokens}:{max_tokens:maxTokens}),temperature,
@@ -104,7 +105,7 @@ async function generateCloudReply({config, system, history, onDelta=()=>{}, onMo
   });
   onResponse({status:response.status,headers:quotaHeaders(response.headers)});
   if (!response.ok) throw remoteError(response.status);
-  if(structuredTool||agentTools&&(!agentStream||response.headers?.get("content-type")?.includes("application/json"))){
+  if(structuredTool||agentTools&&(!agentStream||response.headers?.get("content-type")?.includes("application/json"))||provider==="custom"&&response.headers?.get("content-type")?.includes("application/json")){
     onTransport(false);
     const data=await response.json(),choice=data.choices?.[0],message=choice?.message;
     const finish=safeReason(choice?.finish_reason);
@@ -119,6 +120,7 @@ async function generateCloudReply({config, system, history, onDelta=()=>{}, onMo
       if(!calls.length&&!content)throw inferenceError("empty-output");
       return {content,toolCalls:calls.map(c=>({id:c.id,type:"function",function:{name:c.function.name,arguments:c.function.arguments}}))};
     }
+    if(!structuredTool){const content=typeof message?.content==="string"?message.content.trim():"";if(!content)throw inferenceError("empty-output");onDelta(content);return content;}
     const matching=message?.tool_calls?.filter(c=>c.function?.name===structuredTool.function.name)??[];
     if(matching.length===1&&typeof matching[0].function.arguments==="string")return matching[0].function.arguments;
     // Some OpenAI-compatible models provide JSON content instead of a tool call.

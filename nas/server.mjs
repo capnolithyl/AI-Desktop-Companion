@@ -183,6 +183,7 @@ export function makeServer({store,config,key,promptFile="",maintenanceFile="/dat
       if(req.method==="GET"&&path==="/api/performance"){const q=new URL(req.url,"http://localhost").searchParams;return json(res,200,performanceReport(store.db,{days:Number(q.get("days")??7)}));}
       if(req.method==="GET"&&path==="/api/models")return json(res,200,models.view());
       if(req.method==="GET"&&path==="/api/models/arli")return json(res,200,await models.refreshArliModels());
+      if(req.method==="POST"&&path==="/api/models/custom")return json(res,200,await models.refreshCustomModels());
       if(req.method==="PUT"&&path==="/api/models"){
         const patch=await readJson(req,4096);
         if(foregroundUnavailable())return json(res,409,{error:"Stop or finish the current foreground operation before switching models."});
@@ -316,7 +317,7 @@ export function makeServer({store,config,key,promptFile="",maintenanceFile="/dat
           res.once("close",()=>clearInterval(heartbeat));
           const {answer,memory,researched}=await executeNasTurn({store,conversationId,question,selected,mode,promptFile,requestModel,trace,signal,publicAgent:research.engine()==="native",search,read:(url,opts)=>knowledge.cachedRead(url,opts),knowledge,memoryEngine:hindsight.config().mode==="hindsight"?args=>hindsight.context(args):undefined,retrievalStrategy:hindsight.config().retrievalStrategy,
             canRequest:(slots=1)=>models.available(selected.provider,slots),reserve:()=>models.reserve(selected.provider),
-            streamNative:body.streamNative===true&&selected.nativeStreaming!==false&&["arli","nvidia","groq","cerebras"].includes(selected.provider),onPreview:part=>sse(res,"preview",{text:part}),onDelta:part=>sse(res,"delta",{text:part}),activity:event=>{try{store.learning.recordSearch(conversationId,user.id,event);}catch{console.error("Could not record NAS research activity");}}});
+            streamNative:body.streamNative===true&&selected.nativeStreaming!==false&&["arli","nvidia","groq","cerebras","custom"].includes(selected.provider),onPreview:part=>sse(res,"preview",{text:part}),onDelta:part=>sse(res,"delta",{text:part}),activity:event=>{try{store.learning.recordSearch(conversationId,user.id,event);}catch{console.error("Could not record NAS research activity");}}});
           signal.throwIfAborted();
           const saved=store.append(conversationId,"assistant",answer,{provider:selected.provider,requestedModel:selected.model,actualModel:trace.actualModel(),outcome:"completed",timing:trace.snapshot(),...(researched.task?{researchTask:researched.task}:{}),...(researched.agentEvidence?.length?{agentEvidence:researched.agentEvidence}:{}),...(researched.sources.length?{sources:researched.sources.map(({content,...source})=>source)}:{})});
           if(retryUser?.inference?.outcome==="failed")store.recordInference(user.id,null);
