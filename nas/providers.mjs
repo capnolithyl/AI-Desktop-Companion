@@ -25,6 +25,27 @@ export function quotaHeaders(headers){
 function remoteError(status) {
   return Object.assign(new Error("Cloud model request failed ("+status+")"),{upstreamStatus:status});
 }
+// Export only bounded, allowlisted diagnostic metadata. Never persist raw error text,
+// response bodies, query content, credentials, or arbitrary network headers.
+const failureCodes=new Set(["output-limit","empty-output","incomplete-stream","invalid-agent-stream","invalid-agent-tool-call","incomplete-tool-stream","missing-stream","missing-structured-output","arli-request-in-flight","local-quota","local-minute","local-daily","cooldown","ECONNRESET","ECONNREFUSED","ETIMEDOUT","ENOTFOUND","EAI_AGAIN","UND_ERR_CONNECT_TIMEOUT","UND_ERR_HEADERS_TIMEOUT","UND_ERR_BODY_TIMEOUT","UND_ERR_SOCKET","UND_ERR_ABORTED","ERR_TLS_CERT_ALTNAME_INVALID","CERT_HAS_EXPIRED","invalid_request_error","rate_limit_exceeded","invalid_api_key","model_not_found","context_length_exceeded","insufficient_quota","tool_use_failed","authentication_error","permission_denied","server_error"]);
+const safeFailureCode=value=>failureCodes.has(value)?value:null;
+const httpStatus=value=>Number.isInteger(value)&&value>=100&&value<=599?value:null;
+export function failureDiagnostic(error,{elapsedMs,timeoutMs,headersMs,firstOutputMs,signal}={}){
+  const status=httpStatus(error?.upstreamStatus??error?.status);
+  const code=safeFailureCode(error?.providerCode)??safeFailureCode(error?.code)??safeFailureCode(error?.cause?.code);
+  const timeout=error?.name==="TimeoutError"||["ETIMEDOUT","UND_ERR_CONNECT_TIMEOUT","UND_ERR_HEADERS_TIMEOUT","UND_ERR_BODY_TIMEOUT"].includes(code);
+  const kind=signal?.aborted?"cancelled":timeout?"timeout":status===429?"rate-limit":status===401||status===403?"authentication-or-permission":status===400||status===422?"invalid-request":status===404?"not-found":status>=500?"upstream-error":status?"http-error":code?"inference-or-network":error?.name==="SyntaxError"?"invalid-json":error?.name==="TypeError"?"network-or-response":"unknown";
+  const d={kind,httpStatus:status,code};
+  for(const [k,v] of Object.entries({elapsedMs,timeoutMs,headersMs,firstOutputMs}))if(Number.isFinite(v)&&v>=0)d[k]=Math.round(v);
+  return d;
+}
+async function providerHttpError(response){
+  const error=remoteError(response.status);
+  // The body is untrusted. Keep only recognized enum codes, never its message.
+  try{const body=await response.json();const code=safeFailureCode(body?.error?.code)??safeFailureCode(body?.error?.type);if(code)error.providerCode=code;}catch{/* Status still provides useful evidence. */}
+  return error;
+}
+
 // Do not retain reasoning prose, raw upstream errors, tool arguments or keys.
 const safeReason=value=>typeof value==="string"&&/^[a-zA-Z0-9_-]{1,40}$/.test(value)?value:null;
 const tokenCount=value=>Number.isSafeInteger(value)&&value>=0&&value<=10000000?value:null;
@@ -103,7 +124,7 @@ async function generateCloudReply({config, system, history, onDelta=()=>{}, onMo
     signal:signal?AbortSignal.any([signal,AbortSignal.timeout(120000)]):AbortSignal.timeout(120000)
   });
   onResponse({status:response.status,headers:quotaHeaders(response.headers)});
-  if (!response.ok) throw remoteError(response.status);
+  if (!response.ok) throw await providerHttpError(response);
   if(structuredTool||agentTools&&(!agentStream||response.headers?.get("content-type")?.includes("application/json"))){
     onTransport(false);
     const data=await response.json(),choice=data.choices?.[0],message=choice?.message;
