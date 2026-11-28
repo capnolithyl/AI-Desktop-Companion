@@ -356,6 +356,8 @@ export function makeServer({store,config,key,promptFile="",maintenanceFile="/dat
     // One background request plus two spare request slots for chat.
     // This is admission headroom, not a guarantee of remaining token quota.
     if(!models.available(selected.provider,3))return;
+    // The independent Groq worker is deliberately paced for small free-tier TPM budgets.
+    if(store.learning.settings().extractionProvider==="groq"&&models.quota("groq").requestsLastMinute>0)return;
     const controller=new AbortController();memoryAbort=controller;memoryProvider=selected.provider;
     memoryTask=store.learning.processNext(args=>{
       controller.signal.throwIfAborted();
