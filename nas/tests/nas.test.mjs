@@ -1783,3 +1783,64 @@ test("NAS model catalog keeps exact IDs, deduplicates and searches readable name
  const current={provider:"arli",model:"Gemma-4-31B-Artemis-v1.1"};
  assert.equal(modelChoiceKey(filterModels(entries,"all","",current)[0]),modelChoiceKey(current));
 });
+
+
+test("explicit Groq extraction uses its own model and does not block Arli chat",async()=>{
+  const store=openStore(":memory:"),key="12345678901234567890123456789012";
+  const models=providerSettings({db:store.db,env:{MIKAN_PROVIDER:"arli",ARLIAI_API_KEY:"synthetic-arli-secret",GROQ_API_KEY:"synthetic-groq-secret"}});
+  const chat=store.newConversation(),user=store.append(chat.id,"user","I love pears."),assistant=store.append(chat.id,"assistant","Pears are excellent.");
+  assert.equal(store.learning.settings().extractionProvider,"active");
+  store.learning.setSettings({user:true,character:false,extractionProvider:"groq"});
+  store.learning.setSettings({user:true,character:false});
+  assert.equal(store.learning.settings().extractionProvider,"groq");
+  assert.throws(()=>store.learning.setSettings({user:false,character:false,extractionProvider:"unknown"}));
+  assert.equal(store.learning.settings().user,true);
+  store.learning.enqueue(user,assistant,chat.id);
+  let begin,release,memoryActive=false,chatDuringMemory=false,workerConfig;
+  const started=new Promise(resolve=>{begin=resolve;});
+  const held=new Promise(resolve=>{release=resolve;});
+  const server=makeServer({store,key,models,memoryIdleMs:20,memoryPollMs:5,
+    generate:async args=>{
+      if(args.system.startsWith("You are Mikan's memory decision engine")){
+        workerConfig=args.config;memoryActive=true;begin();
+        await held;memoryActive=false;
+        return '{"facts":[],"interests":[],"canon":[]}';
+      }
+      assert.equal(args.config.provider,"arli");
+      chatDuringMemory=memoryActive;args.onDelta("I'm here.");return "I'm here.";
+    }});
+  await new Promise(resolve=>server.listen(0,"127.0.0.1",resolve));
+  const base="http://127.0.0.1:"+server.address().port,headers={Authorization:"Bearer "+key,"Content-Type":"application/json"};
+  let timer;
+  try{
+    await Promise.race([started,new Promise((_,reject)=>{timer=setTimeout(()=>reject(Error("Memory worker did not start")),3000);})]);clearTimeout(timer);
+    assert.equal(workerConfig.provider,"groq");assert.equal(workerConfig.model,"openai/gpt-oss-20b");assert.equal(workerConfig.reasoningEffort,"low");
+    assert.equal(models.active().provider,"arli");
+    const response=await fetch(base+"/api/chat",{method:"POST",headers,body:JSON.stringify({conversationId:chat.id,text:"Hi again"}),signal:AbortSignal.timeout(3000)});
+    assert.equal(response.status,200);assert.match(await response.text(),/I'm here/);
+    assert.equal(chatDuringMemory,true);
+    release();
+    for(let i=0;i<100&&store.learning.isRunning();i++)await new Promise(resolve=>setTimeout(resolve,5));
+    assert.equal(store.learning.isRunning(),false);
+    assert.equal(store.db.prepare("SELECT status FROM nas_learning_jobs WHERE assistant_id=?").get(assistant.id).status,"done");
+    assert.equal(models.quota("groq").requestsLastMinute,1);
+  }finally{clearTimeout(timer);release();await new Promise(resolve=>server.close(resolve));for(let i=0;i<100&&store.learning.isRunning();i++)await new Promise(resolve=>setTimeout(resolve,5));store.db.close();}
+});
+
+test("Groq learning quota rejection preserves the job for bounded retries",async()=>{
+  const store=openStore(":memory:");
+  try{
+    const chat=store.newConversation(),user=store.append(chat.id,"user","I love pears."),assistant=store.append(chat.id,"assistant","Pears are excellent.");
+    store.learning.setSettings({user:true,character:false,extractionProvider:"groq"});store.learning.enqueue(user,assistant,chat.id);
+    const generate=async()=>{throw Object.assign(Error("quota"),{upstreamStatus:429});};
+    const config={provider:"groq",model:"openai/gpt-oss-20b"};
+    await store.learning.processNext(generate,config);
+    assert.equal(store.learning.getStatus().queued,1);assert.equal(store.learning.getStatus().failed,0);
+    assert.ok(store.learning.diagnostics(chat.id).some(e=>e.kind==="deferred"));
+    await store.learning.processNext(generate,config);
+    assert.equal(store.learning.getStatus().queued,1);
+    await store.learning.processNext(generate,config);
+    assert.equal(store.learning.getStatus().queued,0);assert.equal(store.learning.getStatus().failed,1);
+    assert.equal(store.listMemories().length,0);
+  }finally{store.db.close();}
+});
