@@ -5,6 +5,7 @@ export type NasChat=MemoryConversation;
 export type LearningSettings={user:boolean;character:boolean;sessions?:boolean;extractionProvider?:"active"|"groq"};
 export type LearningStatus={
   settings:LearningSettings;queued:number;failed:number;
+  lastFailure?:{stage:string;provider:string;requestedModel:string;createdAt:number;diagnostic?:FailureDiagnostic}|null;
   lastOutcome:{saved:number;reviewQueued:number;processedAt:number;proposed?:number;validated?:number;entries:{kind:string;description:string;evidence:string;status:string}[]}|null;
   reviews:{id:number;kind:string;description:string;evidence:string;targetId:number|null;current:string|null}[];
   history:{id:number;kind:string;previous:string;replacement:string;changedAt:number}[];
