@@ -7,6 +7,9 @@ function ProviderForm({entry,selected,client,onChanged,busy,cerebrasTier}:{entry
   const [model,setModel]=useState(entry.model);
   const [lastSavedModel,setLastSavedModel]=useState(entry.model);
   useEffect(()=>{if(entry.model!==lastSavedModel){setModel(entry.model);setLastSavedModel(entry.model);}},[entry.model,lastSavedModel]);
+  const [baseUrl,setBaseUrl]=useState(entry.baseUrl??"");
+  const [customNativeTools,setCustomNativeTools]=useState(entry.customNativeTools??true);
+  useEffect(()=>{setBaseUrl(entry.baseUrl??"");setCustomNativeTools(entry.customNativeTools??true);},[entry.baseUrl,entry.customNativeTools]);
   const [key,setKey]=useState("");
   const [saving,setSaving]=useState(false);
   const [message,setMessage]=useState("");
@@ -17,19 +20,23 @@ function ProviderForm({entry,selected,client,onChanged,busy,cerebrasTier}:{entry
     finally{setSaving(false);}
   }
   async function refreshArli(){setSaving(true);setMessage("");try{onChanged(await client.refreshArliModels());setMessage("Account model list refreshed.");}catch(e){setMessage(e instanceof Error?e.message:String(e));}finally{setSaving(false);}}
-  const patch={provider:entry.provider,model:model.trim(),...(key.trim()?{apiKey:key.trim()}:{})};
+  async function refreshCustom(){setSaving(true);setMessage("");try{onChanged(await client.refreshCustomModels());setMessage("Available models refreshed.");}catch(e){setMessage(e instanceof Error?e.message:String(e));}finally{setSaving(false);}}
+  const custom=entry.provider==="custom";
+  const patch:NasModelPatch={provider:entry.provider,...(custom&&!model.trim()?{}:{model:model.trim()}),...(key.trim()?{apiKey:key.trim()}:{}),...(custom?{baseUrl:baseUrl.trim(),customNativeTools}:{})};
   return <section className="control-form-section">
     <strong>{names[entry.provider]} {selected?"· Active":""}</strong>
     <p>{entry.configured?"Key configured ("+entry.credentialSource+")":"No API key configured"}</p>
+    {custom&&<><label className="setting-field">API base URL <input type="url" value={baseUrl} onChange={e=>{setBaseUrl(e.target.value);if(e.target.value.trim()!==(entry.baseUrl??""))setModel("");}} placeholder="https://api.example.com/v1" maxLength={300} spellCheck={false} autoCapitalize="none"/></label><small>Trusted HTTPS API base, including its version path. Mikan appends /models and /chat/completions. Do not include a key in the URL. Chat and selected memories are sent to this provider; usage may cost money. Changing the endpoint requires entering a key again.</small><label className="setting-field"><input type="checkbox" checked={customNativeTools} onChange={e=>setCustomNativeTools(e.target.checked)}/> Enable native tools (requires a compatible model)</label></>}
     <div className="nas-model-field"><span>Model</span><NasModelPicker label={"Choose "+names[entry.provider]+" model"} entries={[entry]} current={{provider:entry.provider,model}} disabled={saving||busy} onSelect={c=>setModel(c.model)}/></div>
-    {(["arli","openrouter","gemini"].includes(entry.provider))&&<label className="setting-field">Exact model ID <input value={model} onChange={e=>setModel(e.target.value)} maxLength={120} spellCheck={false} autoCapitalize="none"/></label>}
+    {(["arli","openrouter","gemini","custom"].includes(entry.provider))&&<label className="setting-field">Exact model ID <input value={model} onChange={e=>setModel(e.target.value)} maxLength={120} spellCheck={false} autoCapitalize="none"/></label>}
     {entry.provider==="arli"&&<><button className="secondary-action" disabled={saving||busy||!entry.configured} onClick={()=>void refreshArli()}>Load available Arli models</button><small>Save your key first. Choose a model from the searchable picker or enter an exact model ID. One generation at a time; no local RPM cap. Native tool behavior depends on the selected model. Keep API key overrides off for reliable tests.</small></>}
+    {custom&&<><button className="secondary-action" disabled={saving||busy||!entry.configured||!!key.trim()||baseUrl.trim()!==(entry.baseUrl??"")} onClick={()=>void refreshCustom()}>Load available models</button><small>Save the connection first. If /models is unsupported, enter the exact model ID manually.</small></>}
     {entry.provider==="openrouter"&&<small>Free routes only: openrouter/free or a model ending in :free.</small>}
     {entry.provider==="groq"&&<small>Use an API key from a free Groq organization. Free-tier token limits apply; no automatic upgrade or paid fallback.</small>}
     {entry.provider==="cerebras"&&<><small>GPT-OSS-120B · trial credits or paid usage, depending on your Cerebras account. No automatic purchase or fallback.</small><label className="setting-field">Local request budget<select value={cerebrasTier??"trial"} disabled={saving||busy} onChange={e=>void save({provider:"cerebras",cerebrasTier:e.target.value as "trial"|"paid"})}><option value="trial">Trial · 5 requests/min</option><option value="paid">Paid · 1,000 requests/min</option></select><small>Match your actual Cerebras plan. This only changes Beholder admission limits; it does not change your billing plan.</small></label></>}
     <label className="setting-field"><span><KeyRound size={14}/> New API key (optional)</span><input type="password" autoComplete="new-password" value={key} maxLength={512} placeholder="Leave blank to keep current key" onChange={e=>setKey(e.target.value)}/></label>
     <div className="nas-profile-actions"><button className="secondary-action" disabled={saving||busy} onClick={()=>void save(patch)}>Save</button>
-      <button className="secondary-action" disabled={saving||busy||(!entry.configured&&!key.trim())} onClick={()=>void save({...patch,select:true})}>Save &amp; select</button>
+      <button className="secondary-action" disabled={saving||busy||(!entry.configured&&!key.trim())||(custom&&(!baseUrl.trim()||!model.trim()))} onClick={()=>void save({...patch,select:true})}>Save &amp; select</button>
       {entry.credentialSource==="nas"&&<button className="secondary-action" disabled={saving||busy} onClick={()=>void save({provider:entry.provider,clearKey:true})}>Remove saved key</button>}
     </div>
     <small>Text chat only in this NAS build. Native tool support not yet verified.</small>
@@ -97,7 +104,7 @@ export function NasModels({models,client,onChanged,busy}:{models:Models;client:N
     {tab==="budgets"&&<section className="control-form-section">
       <label className="setting-field">Recent conversation character budget<select value={models.historyChars} disabled={saving||busy} onChange={async e=>{setSaving(true);setNotice("");try{onChanged(await client.saveModels({provider:models.provider,historyChars:Number(e.target.value)}));}catch(error){setNotice(String(error));}finally{setSaving(false);}}}>{[16000,32000,64000].map(n=><option key={n} value={n}>{n.toLocaleString()} characters</option>)}</select></label>
       <small>This is a history budget, not an exact model token window. Retrieved memories and instructions are additional.</small>
-      <p>NAS safeguards: NVIDIA 30 requests/min, OpenRouter 15/min and 40 per UTC day, Gemini 5/min, Groq 30/min and 1,000 per UTC day, Cerebras 5/min (trial) or 1,000/min (paid), Arli one concurrent generation (no local RPM/day cap). Chat and automatic learning share these budgets. Provider limits may be lower; HTTP 429 pauses that provider for five minutes, with no automatic retry.</p>
+      <p>NAS safeguards: NVIDIA 30 requests/min, OpenRouter 15/min and 40 per UTC day, Gemini 5/min, Groq 30/min and 1,000 per UTC day, Cerebras 5/min (trial) or 1,000/min (paid), Arli one concurrent generation (no local RPM/day cap), custom API uses upstream limits (no assumed local RPM/day cap). Chat and automatic learning share these budgets. Provider limits may be lower; HTTP 429 pauses that provider for five minutes, with no automatic retry.</p>
       <p>Keys entered here are stored in a restricted server-side file on Beholder, included in private NAS backups. Gemini access depends on your API project's billing and quota settings.</p>
       {notice&&<p role="alert">{notice}</p>}
     </section>}

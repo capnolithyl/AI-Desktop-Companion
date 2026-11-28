@@ -1,5 +1,5 @@
 import type {CloudProvider,ProviderEntry} from "./nas-client";
-export const providerNames:Record<CloudProvider,string>={nvidia:"NVIDIA",openrouter:"OpenRouter",gemini:"Gemini",groq:"Groq",cerebras:"Cerebras",arli:"Arli AI"};
+export const providerNames:Record<CloudProvider,string>={nvidia:"NVIDIA",openrouter:"OpenRouter",gemini:"Gemini",groq:"Groq",cerebras:"Cerebras",arli:"Arli AI",custom:"Custom API"};
 export type ModelChoice={provider:CloudProvider;model:string};
 export const modelChoiceKey=(choice:ModelChoice)=>JSON.stringify([choice.provider,choice.model]);
 export function readableModelName(id:string):string{

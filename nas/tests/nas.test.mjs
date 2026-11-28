@@ -1845,6 +1845,55 @@ test("Groq learning quota rejection preserves the job for bounded retries",async
   }finally{store.db.close();}
 });
 
+
+test("custom API settings persist endpoint, catalog and scoped credentials without exposing secrets",async()=>{
+  const root=mkdtempSync(join(tmpdir(),"mikan-custom-")),store=openStore(join(root,"db.sqlite3"));
+  try{
+    const file=join(root,"providers.json"),key="synthetic-custom-secret";
+    let count=0;
+    const models=providerSettings({db:store.db,file,env:{NVIDIA_API_KEY:"synthetic-nvidia-secret"},fetchImpl:async(url,opts)=>{
+      count++;assert.equal(url,"https://api.example.com/v1/models");assert.equal(opts.redirect,"error");assert.equal(opts.headers.Authorization,"Bearer "+key);
+      return Response.json({data:[{id:"vendor/model-a"},{id:"vendor/model-b"},{id:key},{id:"invalid model"}]});
+    }});
+    for(const baseUrl of ["http://api.example.com/v1","https://localhost/v1","https://127.0.0.1/v1","https://[::1]/v1","https://user:pass@api.example.com/v1","https://api.example.com/v1?key=secret","https://api.example.com/v1/chat/completions"])assert.throws(()=>models.save({provider:"custom",baseUrl,apiKey:key}),/HTTPS API base/);
+    models.save({provider:"custom",baseUrl:"https://api.example.com/v1/",apiKey:key});
+    assert.equal(models.active().provider,"nvidia");
+    const view=await models.refreshCustomModels();assert.equal(count,1);
+    assert.deepEqual(view.providers.find(p=>p.provider==="custom").models,["vendor/model-a","vendor/model-b"]);
+    assert.ok(!JSON.stringify(view).includes(key));
+    models.save({provider:"custom",model:"vendor/model-b",select:true,customNativeTools:false});
+    assert.equal(models.active().baseUrl,"https://api.example.com/v1");
+    assert.equal(models.active().customNativeTools,false);
+    assert.equal(models.active().key,key);assert.equal(models.quota("custom").minuteLimit,null);
+    const reopened=providerSettings({db:store.db,file});assert.equal(reopened.active().model,"vendor/model-b");
+    assert.ok(reopened.view().providers.find(p=>p.provider==="custom").models.includes("vendor/model-a"));
+    assert.throws(()=>reopened.save({provider:"custom",baseUrl:"https://other.example.com/v1"}),/new API key/);
+    reopened.save({provider:"custom",baseUrl:"https://other.example.com/v1",apiKey:"synthetic-new-secret",model:"vendor/new"});
+    assert.deepEqual(reopened.view().providers.find(p=>p.provider==="custom").models,["vendor/new"]);
+    assert.equal(reopened.active().key,"synthetic-new-secret");
+  }finally{store.db.close();rmSync(root,{recursive:true,force:true});}
+});
+
+test("custom API reuses the standard chat, stream and native tool transport",async()=>{
+  const config={provider:"custom",model:"vendor/model-a",key:"synthetic-custom-secret",baseUrl:"https://api.example.com/v1",customNativeTools:true};
+  const check=(url,opts)=>{assert.equal(url,"https://api.example.com/v1/chat/completions");assert.equal(opts.headers.Authorization,"Bearer "+config.key);assert.equal(opts.redirect,"error");return JSON.parse(opts.body);};
+  const streamed=await generateReply({config,system:"test",history:[{role:"user",content:"Hi"}],fetchImpl:async(url,opts)=>{
+    const body=check(url,opts);assert.equal(body.model,config.model);assert.equal(body.stream,true);assert.ok(!("reasoning_effort" in body));
+    return new Response('data: {"choices":[{"delta":{"content":"Hello"},"finish_reason":"stop"}]}\n\ndata: [DONE]\n\n');
+  }});
+  assert.equal(streamed,"Hello");
+  const tool={type:"function",function:{name:"recall_memory",parameters:{type:"object"}}};
+  const call={id:"call_1",type:"function",function:{name:"recall_memory",arguments:'{"query":"favorite band"}'}};
+  const result=await generateReply({config,system:"test",history:[{role:"user",content:"Hi"}],agentTools:[tool],fetchImpl:async(url,opts)=>{
+    const body=check(url,opts);assert.equal(body.stream,false);assert.deepEqual(body.tools,[tool]);
+    return Response.json({model:config.model,choices:[{finish_reason:"tool_calls",message:{content:null,tool_calls:[call]}}]});
+  }});
+  assert.deepEqual(result.toolCalls,[call]);
+  await assert.rejects(()=>generateReply({config:{...config,customNativeTools:false},system:"test",history:[],agentTools:[tool],fetchImpl:async()=>{throw Error("unexpected fetch");}}),/agent-provider-not-supported/);
+  const buffered=await generateReply({config,system:"test",history:[],fetchImpl:async()=>Response.json({choices:[{finish_reason:"stop",message:{content:"Buffered"}}]})});
+  assert.equal(buffered,"Buffered");
+});
+
 test("memory failure diagnostics distinguish quota, transport timeout and unknown failures without retaining upstream text",async()=>{
   const {failureDiagnostic}=await import("../providers.mjs");
   const config={provider:"groq",model:"openai/gpt-oss-20b",key:"synthetic-groq-secret"};
