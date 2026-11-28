@@ -3,6 +3,7 @@ import {parseInterests,parseCanon,canonKey} from "../src/interest-import.ts";
 import {meaningfulTerms} from "../src/memory-ranking.ts";
 import {sessionSummaryPrompt,mergeSessionSummary,validSessionSummaryResponse} from "../src/session-memory.ts";
 import {containsCredential} from "./companion-agent.mjs";
+import {failureDiagnostic} from "./providers.mjs";
 const sensitivePattern=/password|passcode|secret|api[\s_-]*key|private[\s_-]*key|access[\s_-]*token|social security|\bssn\b|credit card|bank account|routing number|account number|street address|medical|diagnos|therapy|therapist|medication|depress|suicid|pregnan|religi|christian|muslim|jewish|politic|voted|ballot|sexual|salary|income|mortgage|loan balance|debt|insurance|https?:\/\/|\b[\w.+-]+@[\w.-]+\.[a-z]{2,}\b|\b\d{3}[- ]?\d{2}[- ]?\d{4}\b|\b\d{1,6}\s+[\w .-]{2,50}\s+(?:street|st|avenue|ave|road|rd|drive|dr|lane|ln)\b/i;
 const sensitive={test:value=>containsCredential(value)||sensitivePattern.test(value)};
 // Privacy guard only. Do not use phrase matching to decide what a message means.
@@ -220,7 +221,8 @@ export function createLearning(db,library){
     const recent=db.prepare("SELECT outcome_json FROM nas_learning_jobs WHERE status='done' AND outcome_json IS NOT NULL ORDER BY rowid DESC LIMIT 1").get();
     const reviews=db.prepare("SELECT id,kind,payload_json AS payload,evidence,target_id AS targetId,target_json AS target FROM nas_learning_reviews WHERE status='pending' ORDER BY id DESC LIMIT 200").all().map(r=>({...r,description:display(r.kind,JSON.parse(r.payload)),current:r.target?display(r.kind,JSON.parse(r.target)):null,payload:undefined,target:undefined}));
     const history=db.prepare("SELECT id,kind,previous_json AS previous,replacement_json AS replacement,changed_at AS changedAt FROM nas_learning_history ORDER BY id DESC LIMIT 100").all().map(r=>({id:r.id,kind:r.kind,previous:display(r.kind,JSON.parse(r.previous)),replacement:display(r.kind,JSON.parse(r.replacement)),changedAt:r.changedAt}));
-    return {settings:settings(),queued:counts.queued??0,failed:counts.failed??0,lastOutcome:recent?JSON.parse(recent.outcome_json):null,reviews,history};
+    const failure=db.prepare("SELECT payload_json,created_at FROM nas_learning_events WHERE kind IN ('failed','deferred') ORDER BY id DESC LIMIT 1").get();
+    return {settings:settings(),queued:counts.queued??0,failed:counts.failed??0,lastFailure:failure?{...JSON.parse(failure.payload_json),createdAt:failure.created_at}:null,lastOutcome:recent?JSON.parse(recent.outcome_json):null,reviews,history};
   }
   function resolve(id,action){
     if(!Number.isSafeInteger(id)||!["accept","dismiss"].includes(action))fail("Invalid review action");
@@ -313,7 +315,7 @@ export function createLearning(db,library){
     if(!job)return summarizeNext(generate,config,signal);
     running=true;
     db.prepare("UPDATE nas_learning_jobs SET status='processing',attempts=attempts+1 WHERE assistant_id=?").run(job.assistant_id);
-    let stage="source";
+    let stage="source",startedAt=Date.now(),inputChars=null;
     try{
       const user=db.prepare("SELECT content,rowid,created_at FROM messages WHERE id=? AND role='user'").get(job.user_id);
       const assistant=db.prepare("SELECT content,created_at FROM messages WHERE id=? AND role='assistant'").get(job.assistant_id);
@@ -326,13 +328,15 @@ export function createLearning(db,library){
       const existing=references(snap(),[...recent.map(m=>m.content),user.content,currentAssistant].join("\n"),capture);
       const input={capture,timeZone:memoryZone,currentUserDate:sourceDate(user.created_at),currentAssistantDate:sourceDate(assistant.created_at),currentUser:sensitive.test(user.content)?"[private message omitted]":user.content.slice(0,4000),currentAssistant:capture.character?currentAssistant:"[not needed for owner memory extraction]",recent,existing};
       stage="provider";
-      const raw=await generate({config,system:LEARNING_PROMPT,history:[{role:"user",content:JSON.stringify(input)}],onDelta:()=>{},temperature:0.1,maxTokens:2400,signal});
+      const serialized=JSON.stringify(input);inputChars=LEARNING_PROMPT.length+serialized.length;
+      const raw=await generate({config,system:LEARNING_PROMPT,history:[{role:"user",content:serialized}],onDelta:()=>{},temperature:0.1,maxTokens:2400,signal});
       signal?.throwIfAborted();
       stage="validation";
       const {candidates,proposed,validated}=parseCandidates(raw,input.currentUser,currentAssistant,capture,new Set(existing.facts.map(x=>x.id)),input.currentUserDate,recent);
       stage="persist";
       apply(job,candidates,{proposed,validated});
     }catch(error){
+      const diagnostic={...(error?.memoryDiagnostic??failureDiagnostic(error,{elapsedMs:Date.now()-startedAt,signal})),inputChars,attempt:job.attempts+1};
       tx(db,()=>{
         if(signal?.aborted&&error?.upstreamStatus!==429&&error?.status!==429){
           // Foreground chat interrupted this attempt. Retain the source and
@@ -343,11 +347,11 @@ export function createLearning(db,library){
         if(config.provider==="groq"&&stage==="provider"&&(error?.upstreamStatus===429||error?.status===429)&&job.attempts<2){
           // A quota-limited background request can wait for provider cooldown. Never fall back to chat inference.
           db.prepare("UPDATE nas_learning_jobs SET status=CASE WHEN capture_user=0 AND capture_character=0 THEN 'done' ELSE 'queued' END WHERE assistant_id=? AND status='processing'").run(job.assistant_id);
-          emit("deferred",{stage,provider:config.provider,requestedModel:config.model,reason:"provider quota"},job);
+          emit("deferred",{stage,provider:config.provider,requestedModel:config.model,reason:"provider quota",diagnostic},job);
           return;
         }
         const changed=db.prepare("UPDATE nas_learning_jobs SET status='failed' WHERE assistant_id=?").run(job.assistant_id).changes;
-        if(changed)emit("failed",{stage,provider:config.provider,requestedModel:config.model},job);
+        if(changed)emit("failed",{stage,provider:config.provider,requestedModel:config.model,diagnostic},job);
       });
     }
     finally{running=false;}

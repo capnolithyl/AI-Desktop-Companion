@@ -76,3 +76,15 @@ test("compact model evidence retains full bounded audit record",async()=>{
  assert.match(r.text,/Rowan covers both children/);assert.doesNotMatch(r.text,/"occurred_start"|source-id|doc-id/);
  assert.equal(JSON.parse(r.auditLines[0]).document_id,"doc-id");assert.equal(JSON.parse(r.auditLines[0]).text,fact.text);
 });
+
+test("Hindsight recall errors report safe HTTP and timeout metadata, not raw response content",async()=>{
+  const base={text:"",ids:[],auditLines:[]};let observed;
+  const client=createHindsightClient({fetcher:async()=>new Response("private upstream message",{status:429,headers:{"retry-after":"20","x-secret":"private"}})});
+  assert.equal(await recallContext(client,"test","private query",base,{onOutcome:v=>{observed=v;}}),null);
+  assert.equal(observed.status,"http-429");assert.equal(observed.diagnostic.kind,"rate-limit");assert.equal(observed.diagnostic.httpStatus,429);assert.equal(observed.diagnostic.timeoutMs,10000);
+  assert.deepEqual(observed.diagnostic.quotaHeaders,{"retry-after":"20"});
+  assert.ok(!JSON.stringify(observed).includes("private"));
+  const timed=createHindsightClient({fetcher:async()=>{throw new DOMException("private","TimeoutError");}});
+  await recallContext(timed,"test","private query",base,{onOutcome:v=>{observed=v;}});
+  assert.equal(observed.status,"timeout");assert.equal(observed.diagnostic.timeoutMs,10000);assert.equal(observed.diagnostic.httpStatus,null);
+});

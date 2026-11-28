@@ -1893,3 +1893,25 @@ test("custom API reuses the standard chat, stream and native tool transport",asy
   const buffered=await generateReply({config,system:"test",history:[],fetchImpl:async()=>Response.json({choices:[{finish_reason:"stop",message:{content:"Buffered"}}]})});
   assert.equal(buffered,"Buffered");
 });
+
+test("memory failure diagnostics distinguish quota, transport timeout and unknown failures without retaining upstream text",async()=>{
+  const {failureDiagnostic}=await import("../providers.mjs");
+  const config={provider:"groq",model:"openai/gpt-oss-20b",key:"synthetic-groq-secret"};
+  let failure;
+  try{await generateReply({config,system:"test",history:[],fetchImpl:async()=>Response.json({error:{code:"rate_limit_exceeded",message:"private message synthetic-groq-secret"}},{status:429})});}catch(e){failure=e;}
+  assert.ok(failure);
+  assert.deepEqual(failureDiagnostic(failure),{kind:"rate-limit",httpStatus:429,code:"rate_limit_exceeded"});
+  assert.equal(failureDiagnostic(new DOMException("private","TimeoutError"),{timeoutMs:120000}).kind,"timeout");
+  assert.equal(failureDiagnostic(Object.assign(new TypeError("private"),{cause:{code:"ECONNREFUSED"}})).code,"ECONNREFUSED");
+  assert.equal(failureDiagnostic(Object.assign(Error("private"),{code:"secret-unrecognized-code"})).code,null);
+  const store=openStore(":memory:");
+  try{
+    const chat=store.newConversation(),user=store.append(chat.id,"user","I love pears."),assistant=store.append(chat.id,"assistant","Pears are excellent.");
+    store.learning.setSettings({user:true,character:false,extractionProvider:"groq"});store.learning.enqueue(user,assistant,chat.id);
+    await store.learning.processNext(async()=>{throw failure;},config);
+    const last=store.learning.getStatus().lastFailure;
+    assert.equal(last.diagnostic.kind,"rate-limit");assert.equal(last.diagnostic.attempt,1);assert.ok(last.diagnostic.inputChars>0);
+    assert.equal(store.learning.getStatus().queued,1);
+    assert.ok(!JSON.stringify(last).includes(config.key));assert.ok(!JSON.stringify(last).includes("private message"));
+  }finally{store.db.close();}
+});
