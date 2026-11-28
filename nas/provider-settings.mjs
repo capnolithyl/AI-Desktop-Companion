@@ -1,8 +1,9 @@
 import {readFileSync,writeFileSync,renameSync,unlinkSync} from "node:fs";
 import {randomUUID} from "node:crypto";
+import {customBaseUrl} from "./custom-provider.mjs";
 import {NVIDIA_MODELS} from "../src/model-switcher.ts";
-export const PROVIDERS=["nvidia","openrouter","gemini","groq","cerebras","arli"];
-export const DEFAULT_MODELS={nvidia:NVIDIA_MODELS[0],openrouter:"openrouter/free",gemini:"gemini-2.5-flash",groq:"openai/gpt-oss-120b",cerebras:"gpt-oss-120b",arli:"Qwen3.8-27B"};
+export const PROVIDERS=["nvidia","openrouter","gemini","groq","cerebras","arli","custom"];
+export const DEFAULT_MODELS={nvidia:NVIDIA_MODELS[0],openrouter:"openrouter/free",gemini:"gemini-2.5-flash",groq:"openai/gpt-oss-120b",cerebras:"gpt-oss-120b",arli:"Qwen3.8-27B",custom:""};
 const KEY_NAMES={nvidia:"NVIDIA_API_KEY",openrouter:"OPENROUTER_API_KEY",gemini:"GEMINI_API_KEY",groq:"GROQ_API_KEY",cerebras:"CEREBRAS_API_KEY",arli:"ARLIAI_API_KEY"};
 const invalid=(message,status=400)=>Object.assign(new Error(message),{status});
 const GROQ_MODELS=["openai/gpt-oss-120b","openai/gpt-oss-20b"];
@@ -15,8 +16,8 @@ export function providerSettings({initial,env={},file="",db,now=Date.now,fetchIm
   const initialProvider=initial?.provider??env.MIKAN_PROVIDER??"nvidia";
   if(!PROVIDERS.includes(initialProvider))throw Error("Unsupported MIKAN_PROVIDER");
   const defaults={...DEFAULT_MODELS,[initialProvider]:initial?.model??env.MIKAN_MODEL??DEFAULT_MODELS[initialProvider]};
-  const inherited=Object.fromEntries(PROVIDERS.map(p=>[p,initial?.provider===p?initial.key:env[KEY_NAMES[p]]||""]));
-  let saved={provider:initialProvider,models:defaults,keys:{},efforts:{groq:"medium",cerebras:"medium",nvidia:"auto"},cerebrasTier:"trial",historyChars:32000,nativeStreaming:true};
+  const inherited=Object.fromEntries(PROVIDERS.map(p=>[p,p==="custom"?"":initial?.provider===p?initial.key:env[KEY_NAMES[p]]||""]));
+  let saved={provider:initialProvider,models:defaults,keys:{},efforts:{groq:"medium",cerebras:"medium",nvidia:"auto"},cerebrasTier:"trial",historyChars:32000,nativeStreaming:true,customBaseUrl:"",customNativeTools:true,customCatalog:[]};
   if(file){
     try{
       const disk=JSON.parse(readFileSync(file,"utf8"));
@@ -27,15 +28,19 @@ export function providerSettings({initial,env={},file="",db,now=Date.now,fetchIm
         if(effortOptions(p,DEFAULT_MODELS[p]).includes(disk.efforts?.[p]))saved.efforts[p]=disk.efforts[p];
       }
       saved.provider=disk.provider;
+      if(disk.customBaseUrl){try{saved.customBaseUrl=customBaseUrl(disk.customBaseUrl);}catch{/* Invalid custom config must not disable other providers. */}}
+      if(!saved.customBaseUrl)delete saved.keys.custom;
+      if(typeof disk.customNativeTools==="boolean")saved.customNativeTools=disk.customNativeTools;
+      if(saved.customBaseUrl&&saved.keys.custom&&Array.isArray(disk.customCatalog))saved.customCatalog=[...new Set(disk.customCatalog.filter(m=>modelValid("custom",m)&&!m.includes(saved.keys.custom)))].slice(0,1000);
       if(["trial","paid"].includes(disk.cerebrasTier))saved.cerebrasTier=disk.cerebrasTier;
       if([16000,32000,64000].includes(disk.historyChars))saved.historyChars=disk.historyChars;
       if(typeof disk.nativeStreaming==="boolean")saved.nativeStreaming=disk.nativeStreaming;
     }catch(e){if(e.code!=="ENOENT")throw Error("Could not read NAS provider settings");}
   }
   const credential=(p,s=saved)=>s.keys[p]||inherited[p]||"";
-  const configured=(p,s=saved)=>keyValid(credential(p,s));
+  const configured=(p,s=saved)=>keyValid(credential(p,s))&&(p!=="custom"||!!s.customBaseUrl);
   let arliCatalog=[];
-  const models=p=>p==="arli"?[...new Set([saved.models.arli,...arliCatalog])]:p==="nvidia"?[...new Set([...NVIDIA_MODELS,defaults.nvidia,saved.models.nvidia])]:p==="groq"?GROQ_MODELS:p==="cerebras"?["gpt-oss-120b"]:[saved.models[p]];
+  const models=p=>p==="custom"?[...new Set([saved.models.custom,...saved.customCatalog].filter(Boolean))]:p==="arli"?[...new Set([saved.models.arli,...arliCatalog])]:p==="nvidia"?[...new Set([...NVIDIA_MODELS,defaults.nvidia,saved.models.nvidia])]:p==="groq"?GROQ_MODELS:p==="cerebras"?["gpt-oss-120b"]:[saved.models[p]];
   async function refreshArliModels(){
     if(!configured("arli"))throw invalid("Save your Arli API key first",400);
     const key=credential("arli");
@@ -51,21 +56,59 @@ export function providerSettings({initial,env={},file="",db,now=Date.now,fetchIm
     if(!arliCatalog.length)throw invalid("No accessible Arli models returned",502);
     return view();
   }
+  function persist(next){
+    if(file){
+      const tmp=file+"."+randomUUID();
+      try{writeFileSync(tmp,JSON.stringify(next),{mode:0o600,flag:"wx"});renameSync(tmp,file);}
+      catch{try{unlinkSync(tmp);}catch{}throw invalid("Could not save NAS provider settings",500);}
+    }
+  }
+  async function refreshCustomModels(){
+    if(!configured("custom"))throw invalid("Save the custom API base URL and key first");
+    const key=credential("custom"),base=saved.customBaseUrl;
+    let result;
+    try{
+      const response=await fetchImpl(customBaseUrl(base)+"/models",{headers:{Authorization:"Bearer "+key,Accept:"application/json"},redirect:"error",signal:AbortSignal.timeout(15000)});
+      if(!response.ok)throw invalid("Custom model discovery failed (HTTP "+response.status+"). Enter an exact model ID if discovery is unavailable.",502);
+      result=await response.json();
+    }catch(e){if(e?.status)throw e;throw invalid("Could not retrieve custom models. You can enter an exact model ID.",502);}
+    if(!Array.isArray(result?.data))throw invalid("Unexpected custom model list; enter an exact model ID",502);
+    if(credential("custom")!==key||saved.customBaseUrl!==base)throw invalid("Custom connection changed during discovery; refresh again",409);
+    const catalog=[...new Set(result.data.map(x=>x?.id).filter(m=>modelValid("custom",m)&&!m.includes(key)))].sort().slice(0,1000);
+    if(!catalog.length)throw invalid("No accessible models returned; enter an exact model ID",502);
+    const next={...saved,customCatalog:catalog};persist(next);saved=next;
+    return view();
+  }
   function view(){
     return {provider:saved.provider,model:saved.models[saved.provider],historyChars:saved.historyChars,nativeStreaming:saved.nativeStreaming,cerebrasTier:saved.cerebrasTier,reasoningEffort:effortOptions(saved.provider,saved.models[saved.provider]).includes(saved.efforts[saved.provider])?saved.efforts[saved.provider]:null,reasoningOptions:effortOptions(saved.provider,saved.models[saved.provider]),
-      providers:PROVIDERS.map(provider=>({provider,model:saved.models[provider],models:models(provider),configured:configured(provider),credentialSource:saved.keys[provider]?"nas":configured(provider)?"environment":"missing",imageInput:"unsupported",nativeTools:"unverified"}))};
+      providers:PROVIDERS.map(provider=>({provider,model:saved.models[provider],models:models(provider),configured:configured(provider),credentialSource:saved.keys[provider]?"nas":configured(provider)?"environment":"missing",imageInput:"unsupported",nativeTools:"unverified",...(provider==="custom"?{baseUrl:saved.customBaseUrl,customNativeTools:saved.customNativeTools}:{})}))};
   }
   function active(){return configFor(saved.provider,saved.models[saved.provider]);}
   function configFor(p,model){
     if(!PROVIDERS.includes(p)||!models(p).includes(model))throw invalid("Select an approved configured model");
     if(!configured(p))throw invalid("Configure the selected provider API key in Models & providers.",503);
     if(!modelValid(p,model))throw invalid("Select an approved cloud model.",400);
-    return {provider:p,model,key:credential(p),historyChars:saved.historyChars,nativeStreaming:saved.nativeStreaming,...(effortOptions(p,model).includes(saved.efforts[p])?{reasoningEffort:saved.efforts[p]}:{})};
+    return {provider:p,model,key:credential(p),historyChars:saved.historyChars,nativeStreaming:saved.nativeStreaming,...(p==="custom"?{baseUrl:saved.customBaseUrl,customNativeTools:saved.customNativeTools}:{}),...(effortOptions(p,model).includes(saved.efforts[p])?{reasoningEffort:saved.efforts[p]}:{})};
   }
   function save(patch){
     const p=patch?.provider;
     if(!PROVIDERS.includes(p))throw invalid("Unknown cloud provider");
     const next={...saved,models:{...saved.models},keys:{...saved.keys},efforts:{...saved.efforts}};
+    if(patch.baseUrl!==undefined||patch.customNativeTools!==undefined){
+      if(p!=="custom")throw invalid("Custom connection settings require the custom provider");
+      if(patch.baseUrl!==undefined){
+        const base=customBaseUrl(patch.baseUrl);
+        if(base!==saved.customBaseUrl){
+          if(saved.keys.custom&&patch.apiKey===undefined&&patch.clearKey!==true)throw invalid("Enter a new API key (or remove the old key first) when changing the API base URL");
+          next.customBaseUrl=base;next.customCatalog=[];
+          if(patch.model===undefined)next.models.custom="";
+        }
+      }
+      if(patch.customNativeTools!==undefined){
+        if(typeof patch.customNativeTools!=="boolean")throw invalid("Invalid native tools setting");
+        next.customNativeTools=patch.customNativeTools;
+      }
+    }
     if(patch.model!==undefined){
       if(!modelValid(p,patch.model))throw invalid("Invalid model; OpenRouter must use a free route");
       next.models[p]=patch.model;
@@ -83,6 +126,8 @@ export function providerSettings({initial,env={},file="",db,now=Date.now,fetchIm
       next.keys[p]=patch.apiKey;
     }
     if(patch.clearKey===true)delete next.keys[p];
+    if(p==="custom"&&next.keys.custom!==saved.keys.custom)next.customCatalog=[];
+    if(p==="custom"&&next.keys.custom&&!next.customBaseUrl)throw invalid("Save a trusted HTTPS API base URL with your API key");
     if(patch.nativeStreaming!==undefined){if(typeof patch.nativeStreaming!=="boolean")throw invalid("Invalid streaming setting");next.nativeStreaming=patch.nativeStreaming;}
     if(patch.historyChars!==undefined){
       if(![16000,32000,64000].includes(patch.historyChars))throw invalid("Invalid history budget");
@@ -93,11 +138,7 @@ export function providerSettings({initial,env={},file="",db,now=Date.now,fetchIm
       if(!modelValid(p,next.models[p]))throw invalid("Select an approved cloud model");
       next.provider=p;
     }
-    if(file){
-      const tmp=file+"."+randomUUID();
-      try{writeFileSync(tmp,JSON.stringify(next),{mode:0o600,flag:"wx"});renameSync(tmp,file);}
-      catch{try{unlinkSync(tmp);}catch{}throw invalid("Could not save NAS provider settings",500);}
-    }
+    persist(next);
     if(credential("arli",next)!==credential("arli",saved))arliCatalog=[];
     saved=next;return view();
   }
@@ -132,7 +173,7 @@ export function providerSettings({initial,env={},file="",db,now=Date.now,fetchIm
   const limits={nvidia:30,openrouter:15,gemini:5,groq:30};
   const lastResponse=new Map(),lastRejection=new Map();
   function quota(p,slots=1){
-    const t=now(),minuteLimit=p==="arli"?null:p==="cerebras"?(saved.cerebrasTier==="paid"?1000:5):limits[p],dayLimit=p==="openrouter"?40:p==="groq"?1000:null;
+    const t=now(),minuteLimit=["arli","custom"].includes(p)?null:p==="cerebras"?(saved.cerebrasTier==="paid"?1000:5):limits[p],dayLimit=p==="openrouter"?40:p==="groq"?1000:null;
     const cooldownUntil=db.prepare("SELECT until_ms FROM nas_provider_cooldown WHERE provider=?").get(p)?.until_ms??0;
     const {n:requestsLastMinute,oldest}=db.prepare("SELECT count(*) AS n,min(started_at) AS oldest FROM nas_provider_requests WHERE provider=? AND started_at>?").get(p,t-60000);
     const requestsToday=dayLimit===null?null:db.prepare("SELECT count(*) AS n FROM nas_provider_requests WHERE provider=? AND started_at>=?").get(p,Math.floor(t/86400000)*86400000).n;
@@ -157,7 +198,7 @@ export function providerSettings({initial,env={},file="",db,now=Date.now,fetchIm
     db.prepare("INSERT INTO nas_provider_requests(provider,started_at) VALUES(?,?)").run(p,t);
   }
   function cooldown(p){db.prepare("INSERT INTO nas_provider_cooldown(provider,until_ms) VALUES(?,?) ON CONFLICT(provider) DO UPDATE SET until_ms=excluded.until_ms").run(p,now()+300000);}
-  return {view,active,configFor,save,refreshArliModels,available,reserve,cooldown,quota,quotaError,observe,recordUsage,tokenUsage,diagnostics:()=>PROVIDERS.map(p=>quota(p))};
+  return {view,active,configFor,save,refreshArliModels,refreshCustomModels,available,reserve,cooldown,quota,quotaError,observe,recordUsage,tokenUsage,diagnostics:()=>PROVIDERS.map(p=>quota(p))};
 }
 export function boundedHistory(messages,budget){
   let remaining=budget;

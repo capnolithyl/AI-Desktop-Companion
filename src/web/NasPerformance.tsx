@@ -3,7 +3,7 @@ import {Check,Copy,RefreshCw,Activity} from "lucide-react";
 import type {NasClient,NasModels,PerformanceReport,PerformanceGroup,TimingDistribution} from "./nas-client";
 const seconds=(ms:number|null|undefined)=>ms==null?"—":(ms/1000).toFixed(2)+"s";
 const key=(g:PerformanceGroup)=>JSON.stringify([g.provider,g.model]);
-const providerNames:Record<string,string>={arli:"Arli AI",nvidia:"NVIDIA",groq:"Groq",cerebras:"Cerebras",gemini:"Gemini",openrouter:"OpenRouter"};
+const providerNames:Record<string,string>={arli:"Arli AI",nvidia:"NVIDIA",groq:"Groq",cerebras:"Cerebras",gemini:"Gemini",openrouter:"OpenRouter",custom:"Custom API"};
 const modelName=(id:string)=>(id.split("/").at(-1)??id).replaceAll("-"," ");
 function DistributionRow({name,d}:{name:string;d:TimingDistribution}){
  return <tr><th scope="row">{name}</th><td>{d.count}</td><td>{seconds(d.mean)}</td><td>{seconds(d.p50)}</td><td>{seconds(d.p95)}</td><td>{seconds(d.min)}</td><td>{seconds(d.max)}</td></tr>;
