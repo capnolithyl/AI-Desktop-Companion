@@ -254,3 +254,6 @@ Workspace Stop sends an authenticated cancellation for the current unique chat o
 
 ### Model browsing
 The companion model switcher, provider settings and Brain Lab share a searchable modal picker. Filter by provider, search names and exact IDs, and inspect the original identifier under every readable label. The selected model appears first; results are paged locally. Provider settings are grouped into individual provider panels plus Usage and Budgets, preserving unsaved drafts while switching sections. Arli catalog can be refreshed from the companion picker or provider settings; provider requests and exact IDs are unchanged. Account model discovery remains in-memory on Beholder as before.
+
+### Mobile diagnostics and model catalog
+Inference performance now provides a compact all-model text summary, selected-model aggregate details, and full JSON download using the same native Android document picker as chat exports (browser download fallback, existing 8 MB limit). Clipboard fallback supports embedded browsers; selectable text is available if automatic copy fails. The Arli model catalog persists in SQLite across updates, scoped to the configured credential fingerprint; changing credentials clears the previous catalog. Failed refreshes preserve the last successful list. Manual refresh remains available. No new inference requests or credential exposure.

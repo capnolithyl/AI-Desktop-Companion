@@ -1,5 +1,5 @@
 import {readFileSync,writeFileSync,renameSync,unlinkSync} from "node:fs";
-import {randomUUID} from "node:crypto";
+import {randomUUID,createHash} from "node:crypto";
 import {NVIDIA_MODELS} from "../src/model-switcher.ts";
 export const PROVIDERS=["nvidia","openrouter","gemini","groq","cerebras","arli"];
 export const DEFAULT_MODELS={nvidia:NVIDIA_MODELS[0],openrouter:"openrouter/free",gemini:"gemini-2.5-flash",groq:"openai/gpt-oss-120b",cerebras:"gpt-oss-120b",arli:"Qwen3.8-27B"};
@@ -34,7 +34,14 @@ export function providerSettings({initial,env={},file="",db,now=Date.now,fetchIm
   }
   const credential=(p,s=saved)=>s.keys[p]||inherited[p]||"";
   const configured=(p,s=saved)=>keyValid(credential(p,s));
+  db.exec("CREATE TABLE IF NOT EXISTS nas_arli_catalog(id INTEGER PRIMARY KEY CHECK(id=1),credential_fingerprint TEXT NOT NULL,models_json TEXT NOT NULL)");
+  const fingerprint=key=>createHash("sha256").update(key).digest("hex");
+  const validArliCatalog=(values,key)=>[...new Set(values.filter(m=>modelValid("arli",m)&&!m.includes(key)))].sort().slice(0,1000);
   let arliCatalog=[];
+  const cached=db.prepare("SELECT credential_fingerprint,models_json FROM nas_arli_catalog WHERE id=1").get();
+  if(cached&&configured("arli")&&cached.credential_fingerprint===fingerprint(credential("arli"))){
+    try{const values=JSON.parse(cached.models_json);if(Array.isArray(values))arliCatalog=validArliCatalog(values,credential("arli"));}catch{/* Refresh manually if cache is corrupt. */}
+  }else if(cached)db.exec("DELETE FROM nas_arli_catalog");
   const models=p=>p==="arli"?[...new Set([saved.models.arli,...arliCatalog])]:p==="nvidia"?[...new Set([...NVIDIA_MODELS,defaults.nvidia,saved.models.nvidia])]:p==="groq"?GROQ_MODELS:p==="cerebras"?["gpt-oss-120b"]:[saved.models[p]];
   async function refreshArliModels(){
     if(!configured("arli"))throw invalid("Save your Arli API key first",400);
@@ -47,8 +54,10 @@ export function providerSettings({initial,env={},file="",db,now=Date.now,fetchIm
     }catch(e){if(e?.status)throw e;throw invalid("Could not retrieve Arli models",502);}
     if(!Array.isArray(result?.data))throw invalid("Unexpected Arli model list",502);
     if(credential("arli")!==key)throw invalid("Arli key changed during discovery; refresh again",409);
-    arliCatalog=[...new Set(result.data.map(x=>x?.id).filter(m=>modelValid("arli",m)&&!m.includes(key)))].sort().slice(0,1000);
-    if(!arliCatalog.length)throw invalid("No accessible Arli models returned",502);
+    const nextCatalog=validArliCatalog(result.data.map(x=>x?.id),key);
+    if(!nextCatalog.length)throw invalid("No accessible Arli models returned",502);
+    db.prepare("INSERT INTO nas_arli_catalog VALUES(1,?,?) ON CONFLICT(id) DO UPDATE SET credential_fingerprint=excluded.credential_fingerprint,models_json=excluded.models_json").run(fingerprint(key),JSON.stringify(nextCatalog));
+    arliCatalog=nextCatalog;
     return view();
   }
   function view(){
@@ -98,7 +107,7 @@ export function providerSettings({initial,env={},file="",db,now=Date.now,fetchIm
       try{writeFileSync(tmp,JSON.stringify(next),{mode:0o600,flag:"wx"});renameSync(tmp,file);}
       catch{try{unlinkSync(tmp);}catch{}throw invalid("Could not save NAS provider settings",500);}
     }
-    if(credential("arli",next)!==credential("arli",saved))arliCatalog=[];
+    if(credential("arli",next)!==credential("arli",saved)){arliCatalog=[];db.exec("DELETE FROM nas_arli_catalog");}
     saved=next;return view();
   }
   // Count actual outbound attempts (not chat turns); retain counts across restarts.
