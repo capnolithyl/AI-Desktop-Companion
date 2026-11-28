@@ -2,7 +2,7 @@ import {importCompanionProfile,exportCompanionProfile,type CompanionProfile} fro
 import type {UserFact,CharacterFact,InterestItem,MemoryConversation} from "../memory-client";
 import type {SessionSummary} from "../memory-budget";
 export type NasChat=MemoryConversation;
-export type LearningSettings={user:boolean;character:boolean;sessions?:boolean};
+export type LearningSettings={user:boolean;character:boolean;sessions?:boolean;extractionProvider?:"active"|"groq"};
 export type LearningStatus={
   settings:LearningSettings;queued:number;failed:number;
   lastOutcome:{saved:number;reviewQueued:number;processedAt:number;proposed?:number;validated?:number;entries:{kind:string;description:string;evidence:string;status:string}[]}|null;
@@ -36,7 +36,7 @@ export type UpdateRecord={channel?:UpdateChannel;phase:UpdatePhase;installed:str
 export type NasUpdateStatus={build:NasBuild;pending:UpdateAction|null;host:(UpdateRecord&{checkedAt:number|null;lastBackup:number|null;history:UpdateRecord[]})|null};
 export type NasOperations={busy:boolean;memoryBusy?:boolean;activeChat?:{id:string;stopping:boolean}|null};
 export type NasStatus=NasModels&NasOperations&{build?:NasBuild};
-export type LearningEvent={id:number;conversationId:string|null;assistantId:string|null;kind:"outcome"|"failed"|"queued"|"skipped"|"recall"|"search";createdAt:number;payload:{saved?:number;reviewQueued?:number;entries?:{description:string;status:string;kind:string}[];stage?:string;validated?:number;proposed?:number;reason?:string;lines?:string[];title?:string;detail?:string}};
+export type LearningEvent={id:number;conversationId:string|null;assistantId:string|null;kind:"outcome"|"failed"|"queued"|"skipped"|"recall"|"search"|"deferred";createdAt:number;payload:{saved?:number;reviewQueued?:number;entries?:{description:string;status:string;kind:string}[];stage?:string;validated?:number;proposed?:number;reason?:string;lines?:string[];title?:string;detail?:string}};
 export type ImportCategory="facts"|"interests"|"character"|"summaries"|"messages";
 export type ImportCounts={queued:number;sending:number;done:number;uncertain:number;skipped:number};
 export type HindsightImportStatus=ImportCounts&{enabled:boolean;archivePending?:boolean;byCategory:Record<ImportCategory,ImportCounts>;issues:{key:string;status:string;reason:string;documentId:string;bank:string}[]};

@@ -18,6 +18,8 @@ export function nasActivity(events:readonly LearningEvent[]):WorkspaceActivityEn
       if(p.saved)entries.push({...base,id:base.id+":saved",title:"Memory saved",detail:p.saved+" saved",lines:saved});
       if(p.reviewQueued)entries.push({...base,id:base.id+":review",title:"Memory suggestions",detail:p.reviewQueued+" awaiting review",lines:reviews});
       if(!p.saved&&!p.reviewQueued)entries.push({...base,title:"Memory checked",detail:"No new memories saved",lines:p.proposed!==undefined&&p.validated!==undefined&&p.proposed>p.validated?[p.proposed+" proposed; "+p.validated+" passed validation"]:[]});
+    }else if(e.kind==="deferred"){ 
+      entries.push({...base,title:"Memory extraction deferred",detail:p.reason??"Provider quota",lines:["Waiting for the background provider quota to recover."]});
     }else if(e.kind==="failed"){
       entries.push({...base,title:"Memory extraction failed",detail:p.stage??"Unknown stage",lines:["See Memory & chats to retry failed jobs."]});
     }else if(e.kind==="queued"&&!completed.has(e.assistantId)){

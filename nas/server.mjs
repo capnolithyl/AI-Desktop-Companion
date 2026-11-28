@@ -62,12 +62,14 @@ function sse(res,kind,value) {
 }
 export function makeServer({store,config,key,promptFile="",maintenanceFile="/data/.mikan-update-maintenance",updates=updateControl(),models=providerSettings({initial:config,db:store.db}),generate=generateReply,research=researchSettings(store.db,{defaultEngine:"legacy"}),search=searchWeb,read=readWeb,knowledge=createKnowledge({db:store.db,read}),memoryIdleMs=90000,memoryPollMs=15000,hindsight=createHindsight({db:store.db})}) {
   if (typeof key!=="string" || key.length<32) throw new Error("MIKAN_REMOTE_KEY must be at least 32 characters");
-  let busy=false,lastInteractionAt=Date.now(),activeWrites=0,memoryTask=null,memoryAbort=null,activeChat=null;
+  let busy=false,lastInteractionAt=Date.now(),activeWrites=0,memoryTask=null,memoryAbort=null,memoryProvider=null,activeChat=null;
   const maintenance=()=>existsSync(maintenanceFile);
   const foregroundUnavailable=()=>busy||brain.isRunning()||knowledge.isRunning()||!!hindsight.isSwitching?.();
   const unavailable=()=>foregroundUnavailable()||store.learning.isRunning()||!!memoryTask||hindsight.isWorking();
-  const interruptMemory=async(signal)=>{
+  const interruptMemory=async(signal,foregroundProvider)=>{
     const task=memoryTask;if(!task)return;
+    // Different provider accounts do not compete for Arli’s generation slot.
+    if(memoryProvider&&foregroundProvider&&memoryProvider!==foregroundProvider)return;
     memoryAbort?.abort();
     if(!signal){await task;return;}
     signal.throwIfAborted();
@@ -297,9 +299,8 @@ export function makeServer({store,config,key,promptFile="",maintenanceFile="/dat
         activeChat={id:randomUUID(),controller};
         let user,heartbeat;const mode=research.get(),trace=turnTrace(mode);
         try {
-        // Claim the foreground slot before yielding. Abort and drain the
-        // background worker before starting another provider request.
-        await trace.measure("memory-yield",()=>interruptMemory(signal));
+        // Only drain learning when it shares the foreground provider.
+        await trace.measure("memory-yield",()=>interruptMemory(signal,selected.provider));
         signal.throwIfAborted();
         if(!models.available(selected.provider))return json(res,429,{error:"NAS cloud request budget reached. Try again later or select another provider."});
         if(res.destroyed)return;
@@ -347,11 +348,17 @@ export function makeServer({store,config,key,promptFile="",maintenanceFile="/dat
   server.requestTimeout=30000;
   const timer=setInterval(()=>{
     if(maintenance()||unavailable()||hindsight.status().busy||activeWrites>0||Date.now()-lastInteractionAt<memoryIdleMs)return;
-    let selected;try{selected=models.active();}catch{return;}
+    let selected;try{
+      selected=store.learning.settings().extractionProvider==="groq"
+        ?{...models.configFor("groq","openai/gpt-oss-20b"),reasoningEffort:"low"}
+        :models.active();
+    }catch{return;} // Missing key: leave queued jobs intact; never fall back to chat.
     // One background request plus two spare request slots for chat.
     // This is admission headroom, not a guarantee of remaining token quota.
     if(!models.available(selected.provider,3))return;
-    const controller=new AbortController();memoryAbort=controller;
+    // The independent Groq worker is deliberately paced for small free-tier TPM budgets.
+    if(store.learning.settings().extractionProvider==="groq"&&models.quota("groq").requestsLastMinute>0)return;
+    const controller=new AbortController();memoryAbort=controller;memoryProvider=selected.provider;
     memoryTask=store.learning.processNext(args=>{
       controller.signal.throwIfAborted();
       models.reserve(selected.provider);
@@ -359,7 +366,7 @@ export function makeServer({store,config,key,promptFile="",maintenanceFile="/dat
       // the worker still sees its abort and will not commit or start another call.
       return requestModel({...args,signal:selected.provider==="arli"?undefined:controller.signal},"memory");
     },selected,{signal:controller.signal}).catch(()=>console.error("NAS memory worker failed")).finally(()=>{
-      memoryTask=null;memoryAbort=null;
+      memoryTask=null;memoryAbort=null;memoryProvider=null;
     });
   },memoryPollMs);
   timer.unref();
