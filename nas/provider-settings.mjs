@@ -128,6 +128,7 @@ export function providerSettings({initial,env={},file="",db,now=Date.now,fetchIm
     if(patch.clearKey===true)delete next.keys[p];
     if(p==="custom"&&next.keys.custom!==saved.keys.custom)next.customCatalog=[];
     if(p==="custom"&&next.keys.custom&&!next.customBaseUrl)throw invalid("Save a trusted HTTPS API base URL with your API key");
+    if(p==="custom"&&next.keys.custom&&(next.customBaseUrl.includes(next.keys.custom)||next.models.custom.includes(next.keys.custom)))throw invalid("Do not put the API key in the base URL or model ID");
     if(patch.nativeStreaming!==undefined){if(typeof patch.nativeStreaming!=="boolean")throw invalid("Invalid streaming setting");next.nativeStreaming=patch.nativeStreaming;}
     if(patch.historyChars!==undefined){
       if(![16000,32000,64000].includes(patch.historyChars))throw invalid("Invalid history budget");
