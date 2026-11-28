@@ -222,6 +222,6 @@ export async function retrieveNasMemory({store,conversationId,question,history=[
   const run=()=>memoryEngine({question,history,base,fallback,signal,scope,explicitRecall});
   const result=trace?await trace.measure(stage,run):await run();
   if(result.engine)activity({title:"Memory engine",detail:result.engine,lines:[]});
-  for(const item of result.recallDiagnostics??[])activity({title:"Hindsight "+item.bank+" recall",detail:item.status+" · "+item.elapsedMs+"ms · "+item.count+" memories",lines:[]});
+  for(const item of result.recallDiagnostics??[])activity({title:"Hindsight "+item.bank+" recall",detail:item.status+" · "+item.elapsedMs+"ms · "+item.count+" memories",lines:item.diagnostic?[JSON.stringify(item.diagnostic)]:[]});
   return result;
 }
