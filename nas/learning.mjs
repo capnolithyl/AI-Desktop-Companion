@@ -221,7 +221,8 @@ export function createLearning(db,library){
     const recent=db.prepare("SELECT outcome_json FROM nas_learning_jobs WHERE status='done' AND outcome_json IS NOT NULL ORDER BY rowid DESC LIMIT 1").get();
     const reviews=db.prepare("SELECT id,kind,payload_json AS payload,evidence,target_id AS targetId,target_json AS target FROM nas_learning_reviews WHERE status='pending' ORDER BY id DESC LIMIT 200").all().map(r=>({...r,description:display(r.kind,JSON.parse(r.payload)),current:r.target?display(r.kind,JSON.parse(r.target)):null,payload:undefined,target:undefined}));
     const history=db.prepare("SELECT id,kind,previous_json AS previous,replacement_json AS replacement,changed_at AS changedAt FROM nas_learning_history ORDER BY id DESC LIMIT 100").all().map(r=>({id:r.id,kind:r.kind,previous:display(r.kind,JSON.parse(r.previous)),replacement:display(r.kind,JSON.parse(r.replacement)),changedAt:r.changedAt}));
-    return {settings:settings(),queued:counts.queued??0,failed:counts.failed??0,lastOutcome:recent?JSON.parse(recent.outcome_json):null,reviews,history};
+    const failure=db.prepare("SELECT payload_json,created_at FROM nas_learning_events WHERE kind IN ('failed','deferred') ORDER BY id DESC LIMIT 1").get();
+    return {settings:settings(),queued:counts.queued??0,failed:counts.failed??0,lastFailure:failure?{...JSON.parse(failure.payload_json),createdAt:failure.created_at}:null,lastOutcome:recent?JSON.parse(recent.outcome_json):null,reviews,history};
   }
   function resolve(id,action){
     if(!Number.isSafeInteger(id)||!["accept","dismiss"].includes(action))fail("Invalid review action");
