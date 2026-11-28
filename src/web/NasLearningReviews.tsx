@@ -22,6 +22,7 @@ export function NasLearningReviews({status,client,onChanged}:{status:LearningSta
       {status.failed>0&&<button className="secondary-action" disabled={working} onClick={()=>void act(()=>client.retryLearning())}>Retry failed jobs</button>}
     </p>
     {error&&<p className="memory-error" role="alert">{error}</p>}
+    {status.lastFailure&&<details className="memory-session-notes"><summary>Last extraction error · {status.lastFailure.provider} · {status.lastFailure.diagnostic?.kind??status.lastFailure.stage}</summary><p>{new Date(status.lastFailure.createdAt*1000).toLocaleString()} · {status.lastFailure.requestedModel}</p><pre style={{whiteSpace:"pre-wrap",overflowWrap:"anywhere"}}>{JSON.stringify(status.lastFailure.diagnostic??{stage:status.lastFailure.stage,note:"Recorded before detailed diagnostics were installed"},null,2)}</pre></details>
     {status.lastOutcome&&<details className="memory-session-notes"><summary>Last extraction: {status.lastOutcome.saved} saved, {status.lastOutcome.reviewQueued} suggested</summary>
       {status.lastOutcome.proposed!==undefined&&<p className="memory-explainer">Model proposed {status.lastOutcome.proposed}; {status.lastOutcome.validated??0} passed validation.</p>}
       {status.lastOutcome.entries.map((e,i)=><div key={i} className="memory-item"><small>{kind(e.kind)} · {e.status}</small><p>{e.description}</p><small>Evidence: “{e.evidence}”</small></div>)}
