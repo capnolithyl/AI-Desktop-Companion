@@ -8,7 +8,7 @@ import { runningBuildInfo } from "./build-info.mjs";
 import { updateControl } from "./update-control.mjs";
 import { openStore } from "./storage.mjs";
 import { exportCompanionProfile, importCompanionProfile } from "../src/companion-profile.ts";
-import { generateReply } from "./providers.mjs";
+import { generateReply,failureDiagnostic } from "./providers.mjs";
 import {providerSettings} from "./provider-settings.mjs";
 import {executeNasTurn,turnTrace,currentProfile} from "./turn.mjs";
 import {createBrainLab} from "./brain-lab.mjs";
@@ -83,7 +83,14 @@ export function makeServer({store,config,key,promptFile="",maintenanceFile="/dat
     try{
       const result=await generate({...args,system:redactCredentials(args.system),history:args.history.map(m=>({...m,content:typeof m.content==="string"?redactCredentials(m.content):m.content,...(m.tool_calls?{tool_calls:m.tool_calls.map(c=>({...c,function:{...c.function,arguments:redactCredentials(c.function.arguments)}}))}:{})})),onUsage:value=>{usage=value;args.onUsage?.(value);},onModel:value=>{actualModel=value;args.onModel?.(value);},onFirstOutput:()=>{firstOutputMs??=Date.now()-startedAt;},onTransport:value=>{streamed=value;},onResponse:response=>{headersMs??=Date.now()-startedAt;models.observe(args.config.provider,response);}});
       failed=false;return result;
-    }catch(error){if(error?.upstreamStatus===429){models.cooldown(args.config.provider);error.quota=models.quota(args.config.provider);}throw error;}
+    }catch(error){if(error?.upstreamStatus===429){models.cooldown(args.config.provider);error.quota=models.quota(args.config.provider);}if(source==="memory"){
+      const d=failureDiagnostic(error,{elapsedMs:Date.now()-startedAt,timeoutMs:120000,headersMs,firstOutputMs,signal:args.signal});
+      const quota=models.quota(args.config.provider);
+      const response=quota.lastResponse;
+      // Only use current request metadata; previous responses can be stale.
+      if(response?.at>=startedAt&&response.headers)d.quotaHeaders=response.headers;
+      error.memoryDiagnostic=d;
+    }throw error;}
     finally{
       try{models.recordUsage({provider:args.config.provider,model:args.config.model,source,startedAt,usage,failed,headersMs,firstOutputMs,actualModel,kind:args.metricStage??(args.agentTools?"agent":args.structuredTool?"structured":"generation"),streamed});}
       catch{console.error("Could not record provider token usage");}
