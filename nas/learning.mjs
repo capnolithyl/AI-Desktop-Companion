@@ -165,9 +165,12 @@ export function createLearning(db,library){
     return db.prepare("SELECT id,conversation_id AS conversationId,assistant_id AS assistantId,kind,payload_json AS payload,created_at AS createdAt FROM nas_learning_events WHERE conversation_id=? ORDER BY id DESC LIMIT ?").all(conversationId,limit).map(r=>({...r,payload:JSON.parse(r.payload)}));
   }
   db.exec("CREATE TABLE IF NOT EXISTS nas_session_settings(id INTEGER PRIMARY KEY CHECK(id=1),enabled INTEGER NOT NULL DEFAULT 0); INSERT OR IGNORE INTO nas_session_settings(id) VALUES(1)");
-  const settings=()=>{const r=db.prepare("SELECT capture_user AS user,capture_character AS character FROM nas_learning_settings WHERE id=1").get();return {user:!!r.user,character:!!r.character,sessions:!!db.prepare("SELECT enabled FROM nas_session_settings WHERE id=1").get().enabled};};
+  db.exec("CREATE TABLE IF NOT EXISTS nas_learning_provider(id INTEGER PRIMARY KEY CHECK(id=1),provider TEXT NOT NULL DEFAULT 'active'); INSERT OR IGNORE INTO nas_learning_provider(id) VALUES(1)");
+  const settings=()=>{const r=db.prepare("SELECT capture_user AS user,capture_character AS character FROM nas_learning_settings WHERE id=1").get();return {user:!!r.user,character:!!r.character,sessions:!!db.prepare("SELECT enabled FROM nas_session_settings WHERE id=1").get().enabled,extractionProvider:db.prepare("SELECT provider FROM nas_learning_provider WHERE id=1").get().provider};};
   function setSettings(v){
     if(!v||typeof v.user!=="boolean"||typeof v.character!=="boolean")fail("Invalid learning settings");
+    if(v.extractionProvider!==undefined&&!["active","groq"].includes(v.extractionProvider))fail("Invalid memory extraction provider");
+    if(v.extractionProvider!==undefined)db.prepare("UPDATE nas_learning_provider SET provider=? WHERE id=1").run(v.extractionProvider);
     db.prepare("UPDATE nas_learning_settings SET capture_user=?,capture_character=? WHERE id=1").run(+v.user,+v.character);
     if(typeof v.sessions==="boolean")db.prepare("UPDATE nas_session_settings SET enabled=? WHERE id=1").run(+v.sessions);
     if(!v.user)db.exec("UPDATE nas_learning_jobs SET capture_user=0 WHERE status IN ('queued','failed','processing')");
@@ -335,6 +338,12 @@ export function createLearning(db,library){
           // Foreground chat interrupted this attempt. Retain the source and
           // consent flags; a later idle pass can resume this queued job.
           db.prepare("UPDATE nas_learning_jobs SET status=CASE WHEN capture_user=0 AND capture_character=0 THEN 'done' ELSE 'queued' END WHERE assistant_id=? AND status='processing'").run(job.assistant_id);
+          return;
+        }
+        if(config.provider==="groq"&&stage==="provider"&&(error?.upstreamStatus===429||error?.status===429)&&job.attempts<2){
+          // A quota-limited background request can wait for provider cooldown. Never fall back to chat inference.
+          db.prepare("UPDATE nas_learning_jobs SET status=CASE WHEN capture_user=0 AND capture_character=0 THEN 'done' ELSE 'queued' END WHERE assistant_id=? AND status='processing'").run(job.assistant_id);
+          emit("deferred",{stage,provider:config.provider,requestedModel:config.model,reason:"provider quota"},job);
           return;
         }
         const changed=db.prepare("UPDATE nas_learning_jobs SET status='failed' WHERE assistant_id=?").run(job.assistant_id).changes;
