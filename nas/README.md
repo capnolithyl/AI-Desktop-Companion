@@ -250,3 +250,7 @@ Performance history uses existing 30-day request records and retained chat / Bra
 
 ### Stop and model switching
 Workspace Stop sends an authenticated cancellation for the current unique chat operation. The NAS aborts the generation signal and does not commit a cancelled assistant draft. The original message can be retried. A disconnected browser alone is not a stop request. Busy-state refresh is independent of the 30-second model catalog poll. Provider settings can change during background learning/Hindsight jobs; running learning gets interrupted, with an already dispatched Arli background generation drained before any new chat generation. Cancellation is cooperative: non-abortable tools may need to finish and provider-side cancellation/account-slot release is not guaranteed by closing the local HTTP request. No automatic retry.
+
+
+### Model browsing
+The companion model switcher, provider settings and Brain Lab share a searchable modal picker. Filter by provider, search names and exact IDs, and inspect the original identifier under every readable label. The selected model appears first; results are paged locally. Provider settings are grouped into individual provider panels plus Usage and Budgets, preserving unsaved drafts while switching sections. Arli catalog can be refreshed from the companion picker or provider settings; provider requests and exact IDs are unchanged. Account model discovery remains in-memory on Beholder as before.
