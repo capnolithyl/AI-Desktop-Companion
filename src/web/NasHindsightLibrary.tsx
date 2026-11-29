@@ -1,6 +1,7 @@
 import {useEffect,useState} from "react";
 import {Brain,Search,RotateCw,ChevronLeft,ChevronRight,Settings2,FlaskConical,Download,BookOpen,ChevronDown} from "lucide-react";
 import type {NasClient,HindsightMemory,HindsightLibraryPage,HindsightLibraryFilters,LearningStatus} from "./nas-client";
+import {NasMemoryAuditor} from "./NasMemoryAuditor";
 import {NasLearningReviews} from "./NasLearningReviews";
 import {MemoryDisclosure,MemoryField} from "./NasMemoryUI";
 
@@ -68,7 +69,8 @@ export function NasHindsightLibrary({client,backend,learning,onChanged,onSetting
     <div className="memory-body nas-mem-library-body">
       <div className="nas-mem-library-intro"><div><small>{scope==="owner"?"Owner bank":"Character bank"}</small><h3>{scope==="owner"?"What Mikan remembers":"Who Mikan is"}</h3></div><button type="button" className="secondary-action" onClick={onSettings}><Settings2 size={16}/> Settings</button></div>
       {learning&&<button type="button" className="nas-mem-utility-link" onClick={()=>{const panel=document.getElementById("nas-memory-diagnostics");if(panel instanceof HTMLDetailsElement){panel.open=true;panel.scrollIntoView({block:"start"});panel.querySelector("summary")?.focus({preventScroll:true});}}}><Download size={14}/> Diagnostics &amp; export</button>}
-      <form className="nas-mem-search" onSubmit={e=>{e.preventDefault();setQuery(input.trim());setOffset(0);refresh();}}>
+      <NasMemoryAuditor key={backend} client={client} backend={backend} onChanged={refresh} onInspect={(bank,text)=>{selectScope(bank.endsWith("character")?"character":"owner");setType("");setInput(text.slice(0,160));setQuery(text.slice(0,160));setOffset(0);refresh();document.getElementById("nas-memory-search")?.scrollIntoView({block:"start"});}}/>
+      <form id="nas-memory-search" className="nas-mem-search" onSubmit={e=>{e.preventDefault();setQuery(input.trim());setOffset(0);refresh();}}>
         <MemoryField label="Search stored text"><input aria-label="Search memories" maxLength={400} value={input} onChange={e=>setInput(e.target.value)} placeholder="Find a memory…"/></MemoryField>
         <div className="nas-mem-search-controls"><MemoryField label="Memory type"><select disabled={locked} value={type} onChange={e=>{setType(e.target.value);setOffset(0);}}><option value="">All types</option><option value="world">World facts</option><option value="experience">Experiences</option><option value="observation">Observations</option></select></MemoryField>
         <button type="submit" className="save-button" disabled={locked||loading}><Search size={16}/> Search</button>
