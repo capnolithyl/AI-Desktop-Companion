@@ -483,10 +483,10 @@ export function makeServer({store,config,key,promptFile="",maintenanceFile="/dat
   const dreamTimer=setInterval(()=>{if(maintenance()||unavailable()||activeWrites)return;const allowLlm=models.available(hindsight.backend?.()==="local"?models.view().provider:"nvidia",3);if(!allowLlm&&hindsight.backend?.()!=="local")return;void hindsight.tick({idleMs:Date.now()-lastInteractionAt,consent:hindsight.config().capture,characterConsent:hindsight.config().captureCharacter,allowLlm}).catch(()=>console.error("Hindsight background worker failed"));},30000);
   const auditTimer=setInterval(()=>{
     if(maintenance()||unavailable()||activeWrites||Date.now()-lastInteractionAt<memoryIdleMs||!auditor.eligible())return;
-    let selected;try{selected=auditor.settings().provider==="groq"?{...models.configFor("groq","openai/gpt-oss-20b"),reasoningEffort:"low"}:models.active();}catch{return;}
+    let selected;try{const reviewer=auditor.settings().provider;selected=reviewer==="nvidia"?{...models.configFor("nvidia","nvidia/nemotron-3-ultra-550b-a55b"),reasoningEffort:"high"}:reviewer==="groq"?{...models.configFor("groq","openai/gpt-oss-20b"),reasoningEffort:"low"}:models.active();}catch{return;}
     if(!models.available(selected.provider,3)||models.quota(selected.provider).requestsLastMinute>0)return;
     const controller=new AbortController();memoryAbort=controller;memoryProvider=selected.provider;
-    memoryTask=auditor.tick(args=>{controller.signal.throwIfAborted();models.reserve(selected.provider);return requestModel({...args,config:selected,metricStage:"memory-audit",signal:selected.provider==="arli"?undefined:controller.signal},"memory");},controller.signal).catch(()=>console.error("Hindsight audit batch failed")).finally(()=>{memoryTask=null;memoryAbort=null;memoryProvider=null;});
+    memoryTask=auditor.tick(args=>{controller.signal.throwIfAborted();models.reserve(selected.provider);return requestModel({...args,config:selected,agentEffort:selected.reasoningEffort,rejectTruncated:true,metricStage:"memory-audit",signal:selected.provider==="arli"?undefined:controller.signal},"memory");},controller.signal).catch(()=>console.error("Hindsight audit batch failed")).finally(()=>{memoryTask=null;memoryAbort=null;memoryProvider=null;});
   },60000);
   auditTimer.unref();
   dreamTimer.unref();server.once("close",()=>{clearInterval(timer);clearInterval(dreamTimer);clearInterval(auditTimer);memoryAbort?.abort();});
