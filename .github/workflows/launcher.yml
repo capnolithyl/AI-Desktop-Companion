@@ -65,6 +65,11 @@ jobs:
           mkdir -p /tmp/mikan-task-tests
           javac -d /tmp/mikan-task-tests launcher/app/src/main/java/dev/capnolithyl/mikan/launcher/LocalTasks.java launcher/tests/LocalTasksTest.java
           java -cp /tmp/mikan-task-tests dev.capnolithyl.mikan.launcher.LocalTasksTest
+      - name: Test spatial page map
+        run: |
+          mkdir -p /tmp/mikan-spatial-tests
+          javac -d /tmp/mikan-spatial-tests launcher/app/src/main/java/dev/capnolithyl/mikan/launcher/HomePageMap.java launcher/tests/HomePageMapTest.java
+          java -cp /tmp/mikan-spatial-tests dev.capnolithyl.mikan.launcher.HomePageMapTest
       - name: Test Mikan Cinema rules
         run: |
           mkdir -p /tmp/mikan-cinema-tests
