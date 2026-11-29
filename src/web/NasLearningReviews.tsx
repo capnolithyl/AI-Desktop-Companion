@@ -36,7 +36,7 @@ export function NasLearningReviews({status,client,onChanged,diagnosticsOnly=fals
   return <section className="memory-reviews" aria-label="NAS memory suggestions">
     {!diagnosticsOnly&&<div className="memory-review-heading"><strong>Memory suggestions ({status.reviews.length})</strong><button className="secondary-action" disabled={working} onClick={()=>void act(async()=>{})}><RotateCw size={13}/> Refresh</button></div>}
     <button type="button" className="secondary-action" disabled={exporting} onClick={()=>void exportDiagnostics()}><Download size={15}/> {exporting?"Collecting memory diagnostics…":"Prepare memory diagnostics"}</button>
-    <p className="memory-explainer">Includes private SQLite memories, Hindsight bank contents and coverage, recent memory events and provider performance. No automatic upload; review before sharing. Full chat transcripts are excluded.</p>
+    <p className="memory-explainer">{diagnosticsOnly?"Private export of both memory libraries, coverage, recent events and provider performance. Review before sharing. No automatic upload or full chat transcripts.":"Includes private SQLite memories, Hindsight bank contents and coverage, recent memory events and provider performance. No automatic upload; review before sharing. Full chat transcripts are excluded."}</p>
     {exportError&&<p className="memory-error" role="alert">{exportError}</p>}
     {prepared&&<div className="memory-item"><strong>Diagnostic file ready</strong><p>{prepared.bytes.toLocaleString()} bytes · server {prepared.commit.slice(0,7)} · {hasNativeJsonExport()?"Android bridge detected":"Browser download"}</p>
       <button type="button" className="secondary-action" onClick={savePrepared}><Download size={15}/> Save JSON</button>
@@ -45,9 +45,9 @@ export function NasLearningReviews({status,client,onChanged,diagnosticsOnly=fals
     </div>}
     {exportNote&&<p className="memory-explainer" role="status">{exportNote}{exportPath?" ("+exportPath+")":""}</p>}
     <details className="memory-session-notes"><summary>Download troubleshooting</summary>
-      <p className="memory-explainer">Save JSON uses a separate tap after collection so browsers receive a fresh user gesture. The old Android bridge cannot confirm the picker opened.</p>
+      <p className="memory-explainer">{diagnosticsOnly?"Prepare first, then tap Save JSON. Android cannot confirm whether its picker opened.":"Save JSON uses a separate tap after collection so browsers receive a fresh user gesture. The old Android bridge cannot confirm the picker opened."}</p>
       <button type="button" className="secondary-action" onClick={testSave}>Test small JSON download</button>
-      <p className="memory-explainer">If the test fails, open this same Mikan address in your regular browser and sign in there. No export or access key is included in the link.</p>
+      <p className="memory-explainer">{diagnosticsOnly?"If the test fails, open Mikan in your browser and sign in. The link contains no access key or export.":"If the test fails, open this same Mikan address in your regular browser and sign in there. No export or access key is included in the link."}</p>
       <a href={window.location.origin+"/"} target="_blank" rel="noopener noreferrer">Open Mikan in browser</a>
     </details>
     {!diagnosticsOnly&&<><p className="memory-explainer">The model decides which durable memories to save, suggest for review or skip. Changes to established facts, interests or canon need your approval. Learning uses a separate cloud request for each privacy-eligible completed turn, only after at least 90 seconds of inactivity. Chat takes priority when it shares the extraction provider: interrupted memory jobs return to the queue. Evidence and permissions are validated before writing.</p>
