@@ -108,38 +108,63 @@ final class FeastPanel {
         if(card==null)return;card.removeAllViews();int color=ACCENT[tab];
         LinearLayout header=horizontal();LinearLayout heading=vertical();TextView title=text("Heroes' Feast ♡",17,CREAM,true);heading.addView(title);
         String subtitle=busy?"Fetching the kitchen…":failed?status:snapshot==null?"Your family kitchen":fresh()?"The family kitchen · synced":"Last fetched data · refresh";
-        TextView sub=text(subtitle,11,failed?0xffff9c86:MUTED,false);sub.setMaxLines(2);heading.addView(sub);header.addView(heading,new LinearLayout.LayoutParams(0,-2,1));
+        TextView sub=text(subtitle,11,failed?0xffff9c86:MUTED,false);sub.setMaxLines(tab==0?1:2);sub.setEllipsize(TextUtils.TruncateAt.END);sub.setContentDescription(subtitle);heading.addView(sub);header.addView(heading,new LinearLayout.LayoutParams(0,-2,1));
         TextView reload=action("↻","Refresh kitchen",color,false,()->refresh(true));reload.setEnabled(!busy);header.addView(reload,new LinearLayout.LayoutParams(dp(44),dp(44)));card.addView(header);gap(card,7);
         LinearLayout tabs=horizontal();String[] icons={"▦","🛒","☕","♡"};
         for(int i=0;i<4;i++){final int index=i;TextView v=action(icons[i]+"\n"+LABEL[i],"Show "+LABEL[i],tab==i?ACCENT[i]:MUTED,tab==i,()->select(index));v.setTextSize(11);v.setMinHeight(dp(52));weight(tabs,v);}card.addView(tabs);gap(card,8);
-        if(snapshot==null){
+        if(tab==0){
+            // Keep the exact same seven rows and controls in every week state, including loading/error.
+            renderWeek();renderFooter(color);
+        }else if(snapshot==null){
             TextView message=text(busy?"Getting things ready…":configured()?"Refresh to load your kitchen.":"Connect your cookbook to see the real meal plan and shopping list.",13,MUTED,false);message.setPadding(dp(4),dp(8),dp(4),dp(8));card.addView(message);
             if(!busy)card.addView(action(configured()?"Refresh":"Connect Heroes' Feast","Connect or refresh Heroes' Feast",color,true,()->refresh(true)));
         }else{
             if(!fresh())card.addView(text("Showing last fetched information. Refresh before changing groceries.",11,0xffff9c86,false));
-            if(tab==0)renderWeek();else if(tab==1)renderGroceries();else renderRecipes();
-            card.addView(new View(activity),new LinearLayout.LayoutParams(1,0,1));
-            gap(card,4);LinearLayout footer=horizontal();String section=FeastRules.TABS[tab];String createSection=tab==0?"recipes":section;
-            weight(footer,action(tab==0?"+ Recipe":tab==1?"+ Grocery":tab==2?"+ Coffee":"+ Little recipe","Open website to add item",color,true,()->open(createSection,null,tab!=1)));
-            weight(footer,action("Open web ↗","Open Heroes' Feast "+LABEL[tab],color,false,()->open(section,null,false)));card.addView(footer);
+            if(tab==1)renderGroceries();else renderRecipes();
+            renderFooter(color);
         }
+    }
+    private void renderFooter(int color){
+        card.addView(new View(activity),new LinearLayout.LayoutParams(1,0,1));
+        gap(card,4);LinearLayout footer=horizontal();String section=FeastRules.TABS[tab];String createSection=tab==0?"recipes":section;
+        boolean needsConnection=!configured();
+        TextView add=action(needsConnection?"Connect":tab==0?"+ Recipe":tab==1?"+ Grocery":tab==2?"+ Coffee":"+ Little recipe",needsConnection?"Connect Heroes' Feast":"Open website to add item",color,true,()->{if(needsConnection)connection();else open(createSection,null,tab!=1);});
+        if(tab==0){add.setSingleLine(true);add.setEllipsize(TextUtils.TruncateAt.END);}
+        add.setEnabled(!needsConnection||!busy);weight(footer,add);
+        TextView web=action("Open web ↗","Open Heroes' Feast "+LABEL[tab],color,false,()->open(section,null,false));
+        if(tab==0){web.setSingleLine(true);web.setEllipsize(TextUtils.TruncateAt.END);}
+        web.setEnabled(!needsConnection||!busy);weight(footer,web);card.addView(footer);
     }
     private void renderWeek(){
         int color=ACCENT[0];LinearLayout nav=horizontal();
-        TextView prev=action("‹","Previous week",color,false,()->moveWeek(-1));prev.setEnabled(!busy);nav.addView(prev,new LinearLayout.LayoutParams(dp(44),dp(44)));
-        DateTimeFormatter format=DateTimeFormatter.ofPattern("MMM d",Locale.getDefault());TextView week=text(selected.format(format)+" – "+selected.plusDays(6).format(format),13,CREAM,true);week.setGravity(Gravity.CENTER);nav.addView(week,new LinearLayout.LayoutParams(0,-2,1));
-        TextView next=action("›","Next week",color,false,()->moveWeek(1));next.setEnabled(!busy);nav.addView(next,new LinearLayout.LayoutParams(dp(44),dp(44)));card.addView(nav);
-        if(!selected.equals(FeastRules.monday(LocalDate.now()))){TextView today=action("This week","Return to current week",color,false,()->{followCurrent=true;selected=FeastRules.monday(LocalDate.now());refresh(true);});today.setEnabled(!busy);card.addView(today);}
-        if(!snapshot.week.equals(selected)){card.addView(text("Selected week not loaded yet.",12,MUTED,false));return;}
+        boolean canBrowse=configured()&&!busy;
+        TextView prev=action("‹","Previous week",color,false,()->moveWeek(-1));prev.setEnabled(canBrowse);prev.setAlpha(canBrowse?1f:.4f);nav.addView(prev,new LinearLayout.LayoutParams(dp(44),dp(44)));
+        boolean current=selected.equals(FeastRules.monday(LocalDate.now()));
+        DateTimeFormatter format=DateTimeFormatter.ofPattern("MMM d",Locale.getDefault());
+        LinearLayout date=vertical();date.setGravity(Gravity.CENTER);date.setMinimumHeight(dp(44));
+        TextView week=text(selected.format(format)+" – "+selected.plusDays(6).format(format),13,CREAM,true);week.setSingleLine(true);week.setEllipsize(TextUtils.TruncateAt.END);week.setGravity(Gravity.CENTER);date.addView(week,new LinearLayout.LayoutParams(-1,-2));
+        TextView caption=text(current?"Current week":"Tap for this week",11,color,false);caption.setSingleLine(true);caption.setEllipsize(TextUtils.TruncateAt.END);caption.setGravity(Gravity.CENTER);date.addView(caption,new LinearLayout.LayoutParams(-1,-2));
+        if(canBrowse&&!current){date.setBackground(MikanTheme.ripple(activity,12));date.setFocusable(true);date.setContentDescription(week.getText()+", return to current week");date.setOnClickListener(v->{if(busy)return;followCurrent=true;selected=FeastRules.monday(LocalDate.now());refresh(true);});}
+        nav.addView(date,new LinearLayout.LayoutParams(0,-2,1));
+        TextView next=action("›","Next week",color,false,()->moveWeek(1));next.setEnabled(canBrowse);next.setAlpha(canBrowse?1f:.4f);nav.addView(next,new LinearLayout.LayoutParams(dp(44),dp(44)));card.addView(nav);
+        boolean loaded=snapshot!=null&&snapshot.week.equals(selected);
+        String placeholder=busy?"Loading meals…":!configured()?"Connect to load meals":failed?"Week unavailable · retry":"Refresh to load week";
         for(int i=0;i<7;i++){
-            LocalDate day=selected.plusDays(i);boolean today=day.equals(LocalDate.now());String id=snapshot.meals.get(day);FeastClient.Recipe recipe=snapshot.recipes.get(id);
+            LocalDate day=selected.plusDays(i);boolean today=day.equals(LocalDate.now());
+            String id=loaded?snapshot.meals.get(day):null;FeastClient.Recipe recipe=loaded?snapshot.recipes.get(id):null;
             LinearLayout row=horizontal();row.setPadding(dp(8),dp(4),dp(8),dp(4));row.setMinimumHeight(dp(36));row.setBackground(surface(today?0xff474938:0xff38292c,today?color:0,10));
-            TextView name=text(day.format(DateTimeFormatter.ofPattern("EEE",Locale.getDefault()))+(today?" •":""),12,color,true);row.addView(name,new LinearLayout.LayoutParams(dp(48),-2));
-            TextView meal=text(recipe!=null?recipe.name:id!=null?"Recipe unavailable":"Not planned",13,recipe!=null?CREAM:MUTED,false);meal.setMaxLines(2);meal.setEllipsize(TextUtils.TruncateAt.END);row.addView(meal,new LinearLayout.LayoutParams(0,-2,1));
-            row.setFocusable(true);row.setContentDescription(day+": "+meal.getText());row.setOnClickListener(v->open(recipe==null?"plan":"recipes",recipe==null?null:recipe.id,false));item(card,row);
+            TextView name=text(day.format(DateTimeFormatter.ofPattern("EEE",Locale.getDefault()))+(today?" •":""),12,color,true);name.setSingleLine(true);name.setEllipsize(TextUtils.TruncateAt.END);row.addView(name,new LinearLayout.LayoutParams(dp(48),-2));
+            String label=loaded?(recipe!=null?recipe.name:id!=null?"Recipe unavailable":"Not planned"):(i==0?placeholder:"···");
+            TextView meal=text(label,13,recipe!=null?CREAM:MUTED,false);
+            // Reserve two text lines for every row, scaling with the user's font size.
+            // A longer name, placeholder, or empty day cannot change the card height.
+            meal.setLines(2);meal.setGravity(Gravity.CENTER_VERTICAL);meal.setEllipsize(TextUtils.TruncateAt.END);row.addView(meal,new LinearLayout.LayoutParams(0,-2,1));
+            row.setContentDescription(day+": "+(loaded?label:placeholder));
+            if(loaded){row.setFocusable(true);row.setOnClickListener(v->open(recipe==null?"plan":"recipes",recipe==null?null:recipe.id,false));}
+            item(card,row);
         }
     }
-    private void moveWeek(int by){if(busy)return;selected=selected.plusWeeks(by);followCurrent=selected.equals(FeastRules.monday(LocalDate.now()));refresh(true);}
+    private void moveWeek(int by){if(busy||!configured())return;selected=selected.plusWeeks(by);followCurrent=selected.equals(FeastRules.monday(LocalDate.now()));refresh(true);}
     private void renderGroceries(){
         int color=ACCENT[1],total=snapshot.groceries.size(),remaining=snapshot.remaining();card.addView(text(total==0?"Shopping list is empty ♡":remaining+" left · "+(total-remaining)+" collected",13,color,true));
         ProgressBar progress=new ProgressBar(activity,null,android.R.attr.progressBarStyleHorizontal);progress.setMax(Math.max(1,total));progress.setProgress(total-remaining);progress.setProgressTintList(ColorStateList.valueOf(color));progress.setProgressBackgroundTintList(ColorStateList.valueOf(0xff5a4038));card.addView(progress,new LinearLayout.LayoutParams(-1,dp(7)));gap(card,5);
