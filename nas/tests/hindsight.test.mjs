@@ -88,3 +88,19 @@ test("Hindsight recall errors report safe HTTP and timeout metadata, not raw res
   await recallContext(timed,"test","private query",base,{onOutcome:v=>{observed=v;}});
   assert.equal(observed.status,"timeout");assert.equal(observed.diagnostic.timeoutMs,10000);assert.equal(observed.diagnostic.httpStatus,null);
 });
+
+test("diagnostic bank inspection paginates and explicitly reports limits or unavailable banks",async()=>{
+  const {inspectHindsightBank}=await import("../hindsight.mjs");
+  const rows=Array.from({length:101},(_,i)=>({id:"fact-"+i,text:"Memory "+i,fact_type:"world",document_id:"doc-"+i,metadata:{source_message_id:"message-"+i,api_key:"not-exported"},embedding:[0.1,0.2]}));
+  const calls=[];
+  const client={listMemories:async(bank,{offset,limit})=>{calls.push({bank,offset,limit});return {items:rows.slice(offset,offset+limit),total:rows.length};}};
+  const result=await inspectHindsightBank(client,"test");
+  assert.equal(result.status,"complete");assert.equal(result.exported,101);assert.equal(result.total,101);
+  assert.deepEqual(calls.map(x=>x.offset),[0,100]);assert.equal(result.items[100].document_id,"doc-100");
+  assert.equal(result.items[0].metadata.source_message_id,"message-0");assert.ok(!JSON.stringify(result).includes("not-exported"));assert.equal(result.items[0].embedding,undefined);
+  const capped=await inspectHindsightBank(client,"test",{maxRows:5});assert.equal(capped.status,"size-limit");assert.equal(capped.exported,5);
+  const failed=await inspectHindsightBank({listMemories:async()=>{throw Object.assign(Error("private error"),{status:404});}},"missing");
+  assert.equal(failed.status,"not-found");assert.equal(failed.exported,0);assert.ok(!JSON.stringify(failed).includes("private error"));
+  const repeated=await inspectHindsightBank({listMemories:async()=>({items:rows.slice(0,100),total:101})},"test");
+  assert.equal(repeated.status,"invalid-or-changing-pagination");
+});
