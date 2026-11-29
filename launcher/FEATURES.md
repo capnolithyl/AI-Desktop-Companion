@@ -1,6 +1,6 @@
 # Mikan Launcher — living feature reference
 
-**Source baseline:** v1.4.1 (versionCode 63), 3D cube page transitions, 2026-11-29. See Git history for implementation commit.
+**Source baseline:** v1.4.2 (versionCode 64), compact Home spacing, 2026-11-29. See Git history for implementation commit.
 **Development:** [PR #117](https://github.com/capnolithyl/AI-Desktop-Companion/pull/117), branch `feature/mikan-launcher-v01`. Check current branch and Gradle version before changing this document.
 **Purpose:** a free, personal, offline-first Android launcher inspired by the Mikan OS home-screen mockup. Separate from Pocket Mikan, desktop Mikan and the NAS. This document tracks the launcher only.
 
@@ -408,3 +408,6 @@ This is the canonical launcher feature inventory alongside the code; Trello trac
 ### v1.4.1 — Cube transitions
 - Settings > Home > Page transitions: 3D cube (default) or Flat slide. Perspective edge pivots, swipe drag tilt, joined outgoing/incoming faces, and four-direction rotation on Spatial Home. Header, dock and wallpaper stay fixed. Uses Android view transforms and the existing bounded transient page snapshot, with no new engine or dependency. Falls back to the existing slide if snapshot capture fails. Honors disabled Android animations. Cancels and resets transforms on interrupted gestures and page changes. Preference included in layout backup.
 - Geometry tests added to existing HomePageRules suite. Phone validation pending: all four directions, fast or canceled swipes, widget screenshots, scroll edge gestures and reduced motion.
+
+### v1.4.2 — Compact Home spacing
+- Settings > Home > Compact home spacing (enabled by default) reduces decorative outer padding, section gaps and dock spacing, preserving icon dimensions, widget content, system bar/IME insets and edit mode. Applies to both Home layouts, with additional section spacing savings in standard mode. Tall pages remain scrollable; no clipping or forced scrolling disable. Device validation pending on owner's nearly fitting main page.
