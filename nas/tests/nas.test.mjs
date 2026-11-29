@@ -19,6 +19,7 @@ import { join } from "node:path";
 import { tmpdir } from "node:os";
 import { openStore, recall } from "../storage.mjs";
 import { makeServer } from "../server.mjs";
+import { statsToken } from "../beholder-stats.mjs";
 import { generateReply, providerConfig } from "../providers.mjs";
 import { exportCompanionProfile, DEFAULT_COMPANION_PROFILE } from "../../src/companion-profile.ts";
 
@@ -69,6 +70,11 @@ test("NAS HTTP requires a key, streams replies and persists them",async()=>{
     assert.equal(connect,"connect-src 'self' data:");
     assert.match(csp,/script-src 'self';/);
     assert.equal((await fetch(base+"/api/status")).status,401);
+    const statsHeaders={Authorization:"Bearer "+statsToken(key)};
+    assert.equal((await fetch(base+"/api/beholder/stats")).status,401);
+    const metrics=await fetch(base+"/api/beholder/stats",{headers:statsHeaders});assert.equal(metrics.status,200);assert.equal((await metrics.json()).schema,1);
+    assert.equal((await fetch(base+"/api/profile",{headers:statsHeaders})).status,401);
+    assert.equal((await fetch(base+"/api/beholder/stats",{method:"POST",headers:statsHeaders})).status,401);
     const headers={Authorization:"Bearer "+key,"Content-Type":"application/json"};
     assert.equal((await fetch(base+"/api/profile")).status,401);
     assert.equal((await fetch(base+"/api/library")).status,401);
