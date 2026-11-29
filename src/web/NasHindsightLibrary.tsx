@@ -67,6 +67,7 @@ export function NasHindsightLibrary({client,backend,learning,onChanged,onSetting
     <nav className="memory-tabs" aria-label="Hindsight memory banks"><button type="button" disabled={locked} className={scope==="owner"?"active":""} onClick={()=>selectScope("owner")}>About you</button><button type="button" disabled={locked} className={scope==="character"?"active":""} onClick={()=>selectScope("character")}>About Mikan</button></nav>
     <div className="memory-body nas-mem-library-body">
       <div className="nas-mem-library-intro"><div><small>{scope==="owner"?"Owner bank":"Character bank"}</small><h3>{scope==="owner"?"What Mikan remembers":"Who Mikan is"}</h3></div><button type="button" className="secondary-action" onClick={onSettings}><Settings2 size={16}/> Settings</button></div>
+      {learning&&<button type="button" className="nas-mem-utility-link" onClick={()=>{const panel=document.getElementById("nas-memory-diagnostics");if(panel instanceof HTMLDetailsElement){panel.open=true;panel.scrollIntoView({block:"start"});panel.querySelector("summary")?.focus({preventScroll:true});}}}><Download size={14}/> Diagnostics &amp; export</button>}
       <form className="nas-mem-search" onSubmit={e=>{e.preventDefault();setQuery(input.trim());setOffset(0);refresh();}}>
         <MemoryField label="Search stored text"><input aria-label="Search memories" maxLength={400} value={input} onChange={e=>setInput(e.target.value)} placeholder="Find a memory…"/></MemoryField>
         <div className="nas-mem-search-controls"><MemoryField label="Memory type"><select disabled={locked} value={type} onChange={e=>{setType(e.target.value);setOffset(0);}}><option value="">All types</option><option value="world">World facts</option><option value="experience">Experiences</option><option value="observation">Observations</option></select></MemoryField>
@@ -104,7 +105,7 @@ export function NasHindsightLibrary({client,backend,learning,onChanged,onSetting
         <div className="memory-actions nas-mem-pagination"><button type="button" disabled={locked||offset===0} onClick={()=>setOffset(v=>Math.max(0,v-PAGE_SIZE))}><ChevronLeft size={14}/> Previous</button><button type="button" disabled={locked||(page.total===null?page.items.length<PAGE_SIZE:offset+page.items.length>=page.total)} onClick={()=>setOffset(v=>v+PAGE_SIZE)}>Next <ChevronRight size={14}/></button></div>
       </>}
 
-      {learning&&<MemoryDisclosure title="Memory diagnostics" description="Private export & download troubleshooting" icon={<Download size={17}/>}><p className="nas-mem-help">Capture permissions are in memory engine settings. Legacy extraction is paused.</p><NasLearningReviews status={learning} client={client} onChanged={onChanged} diagnosticsOnly/></MemoryDisclosure>}
+      {learning&&<MemoryDisclosure id="nas-memory-diagnostics" title="Memory diagnostics" description="Private export & download troubleshooting" icon={<Download size={17}/>}><p className="nas-mem-help">Capture permissions are in memory engine settings. Legacy extraction is paused.</p><NasLearningReviews status={learning} client={client} onChanged={onChanged} diagnosticsOnly/></MemoryDisclosure>}
       <p className="nas-mem-library-footnote"><Brain size={15}/> SQLite Legacy is preserved but inactive. Hindsight memories and original chat transcripts are separate.</p>
     </div>
   </section>;
