@@ -1,6 +1,6 @@
 import {useEffect,useState} from "react";
 import {Brain,Search,RotateCw,ChevronLeft,ChevronRight,Settings2} from "lucide-react";
-import type {NasClient,HindsightMemory,HindsightLibraryPage,HindsightLibraryFilters,LearningStatus,LearningSettings} from "./nas-client";
+import type {NasClient,HindsightMemory,HindsightLibraryPage,HindsightLibraryFilters,LearningStatus} from "./nas-client";
 import {NasLearningReviews} from "./NasLearningReviews";
 
 type Scope="owner"|"character";
@@ -8,7 +8,7 @@ const kind=(m:HindsightMemory)=>m.fact_type??m.type??"unknown";
 const date=(v?:string|null)=>v&&Number.isFinite(Date.parse(v))?new Date(v).toLocaleString():null;
 const PAGE_SIZE=25;
 
-export function NasHindsightLibrary({client,backend,learning,onChanged,onConsent,onSettings}:{client:NasClient;backend:"legacy"|"local";learning:LearningStatus|null;onChanged:()=>Promise<void>;onConsent:(settings:LearningSettings)=>void;onSettings:()=>void}){
+export function NasHindsightLibrary({client,backend,learning,onChanged,onSettings}:{client:NasClient;backend:"legacy"|"local";learning:LearningStatus|null;onChanged:()=>Promise<void>;onSettings:()=>void}){
   const [scope,setScope]=useState<Scope>("owner");
   const [type,setType]=useState("");
   const [input,setInput]=useState("");
@@ -65,10 +65,8 @@ export function NasHindsightLibrary({client,backend,learning,onChanged,onConsent
     <div className="memory-body">
       <p className="memory-explainer">Hindsight's own memories, not a copy of the SQLite Legacy library. Browse original extracted facts and derived observations.</p>
       <button type="button" className="secondary-action" onClick={onSettings}><Settings2 size={14}/> Memory engine settings</button>
-      {learning&&<details className="memory-session-notes"><summary>Capture permissions & diagnostics</summary>
-        <label className="memory-auto-toggle"><input type="checkbox" checked={learning.settings.user} onChange={e=>onConsent({...learning.settings,user:e.target.checked})}/> Allow owner memory capture</label>
-        <label className="memory-auto-toggle"><input type="checkbox" checked={learning.settings.character} onChange={e=>onConsent({...learning.settings,character:e.target.checked})}/> Allow character memory capture</label>
-        <p className="memory-explainer">Both also require the corresponding Hindsight capture switch. Character capture starts off until explicitly enabled in memory engine settings. Legacy extraction is paused.</p>
+      {learning&&<details className="memory-session-notes"><summary>Memory diagnostics</summary>
+        <p className="memory-explainer">Hindsight capture permissions are in Memory engine &amp; dreaming. Legacy extraction is paused.</p>
         <NasLearningReviews status={learning} client={client} onChanged={onChanged} diagnosticsOnly/>
       </details>}
       <form onSubmit={e=>{e.preventDefault();setQuery(input.trim());setOffset(0);refresh();}}>
