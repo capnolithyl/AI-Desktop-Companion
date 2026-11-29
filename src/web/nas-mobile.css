@@ -117,3 +117,103 @@
 .nas-mobile-control-icon{display:grid;place-items:center;width:39px;height:39px;flex:0 0 39px;border:1px solid #a5714d;border-radius:11px;background:#613b28;color:#ffd09c;}
 .nas-mobile button:focus-visible{outline:2px solid #ffcf94;outline-offset:2px;}
 @media(max-height:500px){.nas-mobile .nas-mobile-header{min-height:52px;padding-top:5px;padding-bottom:5px;}.nas-mobile .nas-mobile-brand img{width:36px;height:36px;}.nas-mobile .nas-mobile-chat-title{padding-block:4px;}.nas-mobile .nas-mobile-bottom-nav button{min-height:44px;gap:1px;}.nas-mobile .nas-mobile-bottom-nav{padding-top:3px;padding-bottom:3px;}}
+
+/* Control Center: compact, touch-first page rhythm, without changing chat or native desktop. */
+.nas-app .nas-control-stack{display:grid;gap:14px;min-width:0;width:100%}
+.nas-app .nas-control-log-author{display:flex;align-items:center;gap:9px}
+.nas-app .nas-control-log{overflow-wrap:anywhere}
+.nas-app .nas-control-feature-list{display:grid;gap:8px}
+.nas-app .nas-control-feature-list>span{display:flex;align-items:center;gap:9px;min-height:30px}
+.nas-app .nas-control-feature-list svg{flex-shrink:0;color:#a6d3ab}
+.nas-app .nas-control-unavailable-dot{width:9px;height:9px;margin:0 4px;border:1px solid #a88a7e;border-radius:50%;flex-shrink:0}
+.nas-app .nas-performance-mobile-models,.nas-app .nas-performance-mobile-metrics{display:none}
+.nas-mobile.settings-standalone .settings-body{font-size:14px;line-height:1.55}
+.nas-mobile.settings-standalone .settings-body:not(.settings-memory-view) :is(.control-form-section,.service-panel,.control-disclosure,.control-provider-pane){padding:14px;margin:0 0 12px;border-radius:14px;box-shadow:none;width:100%;max-width:100%}
+.nas-mobile.settings-standalone .settings-body .nas-control-stack :is(.control-form-section,.service-panel,.control-disclosure){margin:0}
+.nas-mobile.settings-standalone .settings-body .nas-control-stack>.settings-section-title{margin:4px 0 -5px;padding:0 2px 7px;font-size:14px}
+.nas-mobile.settings-standalone .settings-body .settings-section-title{margin:18px 0 10px;padding-bottom:8px;font-size:15px}
+.nas-mobile.settings-standalone .settings-body .control-page-note{display:flex;align-items:flex-start;gap:9px;padding:11px 12px;margin:0 0 12px;font-size:12.5px;line-height:1.5;border-radius:11px}
+.nas-mobile.settings-standalone .settings-body .nas-control-stack>.control-page-note{margin:0}
+.nas-mobile.settings-standalone .settings-body .control-page-note svg{flex-shrink:0;width:18px;height:18px}
+.nas-mobile.settings-standalone .settings-body .settings-note{padding:11px 12px;margin:10px 0;font-size:12.5px;line-height:1.55;border-radius:11px;box-shadow:none}
+.nas-mobile.settings-standalone .settings-body .setting-field{display:flex;flex-direction:column;align-items:stretch;gap:6px;margin:0 0 14px;min-width:0;font-size:13px}
+.nas-mobile.settings-standalone .settings-body .setting-field:last-child{margin-bottom:0}
+.nas-mobile.settings-standalone .settings-body .setting-field :is(input:not([type=checkbox]):not([type=range]):not([type=color]):not([type=file]),select,textarea){width:100%;min-width:0;max-width:100%;min-height:44px;padding:10px 12px}
+.nas-mobile.settings-standalone .settings-body .setting-field small{font-size:12px;line-height:1.45}
+.nas-mobile.settings-standalone .settings-body .settings-toggle{display:flex;align-items:flex-start;gap:10px;margin-bottom:12px}
+.nas-mobile.settings-standalone .settings-body .settings-toggle>span{min-width:0;flex:1}
+.nas-mobile.settings-standalone .settings-body .settings-toggle small{font-size:12px}
+.nas-mobile.settings-standalone .settings-body :is(.control-form-section,.service-panel) > p{overflow-wrap:anywhere;line-height:1.55}
+.nas-mobile.settings-standalone .settings-body :is(.control-form-section,.service-panel) > small{display:block;overflow-wrap:anywhere;line-height:1.5}
+.nas-mobile.settings-standalone .settings-body .nas-profile-actions{display:flex;flex-wrap:wrap;gap:8px;margin:8px 0}
+.nas-mobile.settings-standalone .settings-body .nas-profile-actions>button{flex:1 1 125px;min-width:0;width:auto}
+.nas-mobile.settings-standalone .settings-body .nas-save-row button{background:linear-gradient(135deg,#ffc18a,#ffa878);color:#38221b;border-color:#ffc18a;font-weight:700}
+.nas-mobile.settings-standalone .settings-body[data-control-page="personality"] .preset-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}
+.nas-mobile.settings-standalone .settings-body[data-control-page="personality"] .preset-button{min-width:0;min-height:66px;white-space:normal;padding:11px}
+.nas-mobile.settings-standalone .settings-body[data-control-page="personality"] .personality-field{padding:10px 12px;margin:0 0 8px;border-radius:11px;background:#302326;border:1px solid #684840}
+.nas-mobile.settings-standalone .settings-body[data-control-page="personality"] .personality-label{display:flex;justify-content:space-between;align-items:center}
+.nas-mobile.settings-standalone .settings-body[data-control-page="personality"] .personality-extremes{font-size:11px;gap:7px}
+.nas-mobile.settings-standalone .settings-body[data-control-page="personality"] .personality-field input[type=range]{width:100%;min-height:32px}
+.nas-mobile.settings-standalone .settings-body .nas-model-settings .nas-provider-tabs{grid-template-columns:repeat(2,minmax(0,1fr));margin:0;gap:7px}
+.nas-mobile.settings-standalone .settings-body .nas-model-settings .nas-provider-pane>section{display:grid;gap:12px}
+.nas-mobile.settings-standalone .settings-body .nas-model-settings .nas-provider-pane>section>.setting-field{margin:0}
+.nas-mobile.settings-standalone .settings-body .nas-model-settings .nas-model-field{min-width:0;display:grid;gap:6px}
+.nas-mobile.settings-standalone .settings-body .nas-model-settings .nas-model-field button{max-width:100%;min-width:0}
+.nas-mobile.settings-standalone .settings-body .nas-token-heading{flex-wrap:wrap}
+.nas-mobile.settings-standalone .settings-body .nas-token-heading select{width:100%;min-height:44px}
+.nas-mobile.settings-standalone .settings-body .nas-token-table{width:100%;table-layout:fixed}
+.nas-mobile.settings-standalone .settings-body .nas-token-table :is(th,td){white-space:normal;overflow-wrap:anywhere;padding:8px 5px}
+.nas-mobile.settings-standalone .settings-body .nas-knowledge-section{gap:12px}
+.nas-mobile.settings-standalone .settings-body .nas-knowledge-section .setting-field{margin:0}
+.nas-mobile.settings-standalone .settings-body .nas-knowledge-tabs{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}
+.nas-mobile.settings-standalone .settings-body .nas-knowledge-tabs button{width:100%;min-width:0}
+.nas-mobile.settings-standalone .settings-body .nas-knowledge-rows{max-height:none;overflow:visible}
+.nas-mobile.settings-standalone .settings-body .nas-knowledge-row{display:grid;gap:9px;padding:12px}
+.nas-mobile.settings-standalone .settings-body .nas-knowledge-actions button{min-width:44px;min-height:44px}
+.nas-mobile.settings-standalone .settings-body .nas-performance-desktop-table{display:none}
+.nas-mobile.settings-standalone .settings-body :is(.nas-performance-mobile-models,.nas-performance-mobile-metrics){display:grid;gap:8px}
+.nas-mobile.settings-standalone .settings-body .nas-performance-model-card{width:100%;text-align:left;font:inherit;color:var(--mem-ink);padding:12px;gap:10px}
+.nas-mobile.settings-standalone .settings-body .nas-performance-model-card[aria-pressed=true]{border-color:#f5ad78;background:linear-gradient(145deg,#4c3029,#312326)}
+.nas-mobile.settings-standalone .settings-body .nas-performance-card-title{display:grid;gap:3px;overflow-wrap:anywhere}
+.nas-mobile.settings-standalone .settings-body .nas-performance-card-stats{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}
+.nas-mobile.settings-standalone .settings-body .nas-performance-card-stats>span{padding:8px;background:#241b1d;border-radius:8px;min-width:0}
+.nas-mobile.settings-standalone .settings-body .nas-performance-card-stats strong{font-size:15px;font-variant-numeric:tabular-nums}
+.nas-mobile.settings-standalone .settings-body .nas-performance-heading{display:grid;grid-template-columns:repeat(2,minmax(0,1fr))}
+.nas-mobile.settings-standalone .settings-body .nas-performance-heading>strong{grid-column:1/-1;min-width:0}
+.nas-mobile.settings-standalone .settings-body .nas-performance-windows button{flex:1;padding:9px 6px;min-width:0;min-height:44px}
+.nas-mobile.settings-standalone .settings-body .nas-performance>section{display:grid;gap:12px}
+.nas-mobile.settings-standalone .settings-body .nas-performance .setting-field{margin:0}
+.nas-mobile.settings-standalone .settings-body .nas-brain-lab :is(.brain-workspace-view,.brain-eval-actionbar,.brain-eval-number-select){min-width:0;max-width:100%;gap:10px;padding:12px;border-radius:13px}
+.nas-mobile.settings-standalone .settings-body .nas-brain-lab .brain-workspace-header{gap:10px;padding:12px}
+.nas-mobile.settings-standalone .settings-body .nas-brain-lab .brain-workspace-header h2{font-size:20px}
+.nas-mobile.settings-standalone .settings-body .nas-brain-lab .brain-workspace-header p{font-size:12px;line-height:1.5}
+.nas-mobile.settings-standalone .settings-body .nas-brain-lab .brain-workspace-tabs{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:6px}
+.nas-mobile.settings-standalone .settings-body .nas-brain-lab .brain-workspace-tabs button{min-width:0;min-height:44px;padding:7px 5px;gap:4px;font-size:12px}
+.nas-mobile.settings-standalone .settings-body .nas-brain-lab .brain-workspace-tabs button svg{width:14px;flex-shrink:0}
+.nas-mobile.settings-standalone .settings-body .nas-brain-lab .brain-section-heading{flex-wrap:wrap;gap:4px;overflow-wrap:anywhere}
+.nas-mobile.settings-standalone .settings-body .nas-brain-lab .brain-eval-toolbar label{gap:6px;font-size:13px}
+.nas-mobile.settings-standalone .settings-body .nas-brain-lab .brain-eval-toolbar select{width:100%}
+.nas-mobile.settings-standalone .settings-body .nas-brain-lab .brain-eval-number-row button{flex:1;min-height:44px}
+.nas-mobile.settings-standalone .settings-body .nas-brain-lab :is(.brain-eval-select-actions,.brain-eval-actions,.brain-eval-action-buttons){display:flex;flex-wrap:wrap;gap:8px}
+.nas-mobile.settings-standalone .settings-body .nas-brain-lab :is(.brain-eval-select-actions,.brain-eval-actions,.brain-eval-action-buttons)>button{flex:1 1 115px;min-height:44px;margin:0;white-space:normal}
+.nas-mobile.settings-standalone .settings-body .nas-brain-lab .brain-scenario-pagination button{min-height:44px}
+.nas-mobile.settings-standalone .settings-body .nas-brain-lab .brain-eval-step{padding:12px 0;overflow-wrap:anywhere}
+.nas-mobile.settings-standalone .settings-body .nas-brain-lab .brain-eval-step small{font-size:12px;line-height:1.5}
+.nas-mobile.settings-standalone .settings-body .nas-brain-lab .brain-eval-metric strong{font-size:17px}
+.nas-mobile.settings-standalone .settings-body .nas-updates{display:grid;gap:12px}
+.nas-mobile.settings-standalone .settings-body .nas-updates .nas-channel-card{min-width:0;gap:9px;padding:12px}
+.nas-mobile.settings-standalone .settings-body .nas-updates .nas-channel-confirm-actions{display:flex;flex-wrap:wrap;gap:8px}
+.nas-mobile.settings-standalone .settings-body .nas-updates .nas-channel-confirm-actions>button{flex:1 1 115px;min-height:44px;white-space:normal}
+.nas-mobile.settings-standalone .settings-body .memory-body .memory-item{overflow-wrap:anywhere}
+.nas-mobile.settings-standalone .settings-body .memory-body .memory-item .memory-actions{display:flex;flex-wrap:wrap;gap:7px}
+.nas-mobile.settings-standalone .settings-body .memory-body .memory-actions button{min-height:44px}
+.nas-mobile.settings-standalone .settings-body .memory-body .memory-filter{grid-template-columns:minmax(0,1fr)}
+.nas-mobile.settings-standalone .settings-body .memory-body :is(.memory-filter,.memory-add) :is(input,textarea,select){width:100%;min-width:0}
+.nas-mobile.settings-standalone .settings-body .memory-body .memory-reviews{display:grid;gap:9px;min-width:0}
+.nas-mobile.settings-standalone .settings-body .memory-body .memory-reviews .memory-explainer{margin:0;font-size:12.5px}
+.nas-mobile.settings-standalone .settings-body .memory-body .memory-reviews select{display:block;width:100%;margin-top:5px}
+.nas-mobile.settings-standalone .settings-inner-panel .drawer-footer{font-size:11px;line-height:1.45;padding:8px 12px}
+@media(max-width:350px){
+  .nas-mobile.settings-standalone .settings-body[data-control-page="personality"] .preset-grid{grid-template-columns:minmax(0,1fr)}
+  .nas-mobile.settings-standalone .settings-body .nas-brain-lab .brain-workspace-tabs button svg{display:none}
+}
