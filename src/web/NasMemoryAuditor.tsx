@@ -44,9 +44,10 @@ export function NasMemoryAuditor({client,backend,onChanged,onInspect}:{client:Na
       </div>
       {draft&&<MemoryDisclosure title="Automatic review settings" description={status?.settings.enabled?"Enabled · runs while idle":"Paused until you enable it"}>
         <MemoryToggle label="Automatic audits" help="Review new and changed memories while Mikan is idle." checked={draft.enabled} disabled={busy} onChange={enabled=>setDraft({...draft,enabled})}/>
-        <MemoryField label="Reviewer"><select disabled={busy} value={draft.provider} onChange={e=>setDraft({...draft,provider:e.target.value as AuditSettings["provider"]})}><option value="groq">Groq · GPT-OSS 20B</option><option value="active">Current chat model</option></select></MemoryField>
+        <MemoryField label="Reviewer"><select disabled={busy} value={draft.provider} onChange={e=>setDraft({...draft,provider:e.target.value as AuditSettings["provider"]})}><option value="nvidia">NVIDIA · Nemotron Ultra 550B (recommended)</option><option value="groq">Groq · GPT-OSS 20B</option><option value="active">Current chat model</option></select></MemoryField>
         <MemoryField label="Daily batches" help="Up to 4 memories per automatic request. Shared provider quota."><input type="number" min={1} max={24} disabled={busy} value={draft.dailyBatches} onChange={e=>setDraft({...draft,dailyBatches:Number(e.target.value)})}/></MemoryField>
-        <small>{status?.batchesToday??0} submitted today (UTC). Original source excerpts may contain private information. No provider fallback.</small>
+        {status?.nextAttemptAt&&<p className="nas-mem-help">Next eligible attempt: {new Date(status.nextAttemptAt).toLocaleString()}. Runs when idle and quota permits.</p>}
+        <small>{status?.batchesToday??0} submitted today (UTC). Failed requests count toward the limit. Failed batches retry after an hour without switching providers. Original source excerpts may contain private information. No provider fallback.</small>
         <button type="button" className="save-button" disabled={busy||draft.dailyBatches<1||draft.dailyBatches>24} onClick={saveSettings}>Save review settings</button>
       </MemoryDisclosure>}
       <div className="nas-audit-section"><strong>Review inbox</strong>
