@@ -11,7 +11,7 @@ import org.json.JSONObject;
 /** Local, deterministic remarks; never consumes notification content or calls an AI. */
 final class MikanRemarks {
     private static final long ROTATE_MS=45000,WEATHER_TTL=30*60*1000L;
-    enum Action { NONE, APP, WEATHER, CALENDAR, FEAST, CINEMA }
+    enum Action { NONE, APP, WEATHER, CALENDAR, FEAST, CINEMA, BEHOLDER }
     static final class Remark {
         final String text,packageName,label;
         final Action action;
@@ -37,7 +37,7 @@ final class MikanRemarks {
         if(packages.contains(pkg))options.add(new Remark(label+" has a notification. Want to take a look?",Action.APP,pkg,label,MikanExpression.EXCITED));
     }
     void advance(){rotation.advance();}
-    Remark choose(SharedPreferences prefs,Set<String> packages,String agenda,int hour,LocalDate date,MikanPersonality.Line battery,MikanHealth webStatus,List<Remark> kitchen,List<Remark> cinema){
+    Remark choose(SharedPreferences prefs,Set<String> packages,String agenda,int hour,LocalDate date,MikanPersonality.Line battery,MikanHealth webStatus,List<Remark> kitchen,List<Remark> cinema,List<Remark> beholder){
         if(!prefs.getBoolean("mikanRemarks",true)){rotation.reset();return null;}
         List<Remark> options=new ArrayList<>();
         boolean batteryEnabled=prefs.getBoolean("mikanBatteryHints",true)&&battery!=null;
@@ -79,6 +79,7 @@ final class MikanRemarks {
         }
         if(kitchen!=null)options.addAll(kitchen);
         if(cinema!=null)options.addAll(cinema);
+        if(beholder!=null)options.addAll(beholder);
         for(MikanPersonality.Line line:MikanPersonality.idle(hour)){
             if(holiday!=null&&holiday.portraitAsset!=null&&line.expression==MikanExpression.DEFAULT)
                 options.add(local(new MikanPersonality.Line(line.key,line.text,line.expression,holiday.portraitAsset)));
