@@ -27,12 +27,19 @@ export function validateDecisions(batch,value){
   });
 }
 export function createMemoryAuditor({db,hindsight,now=Date.now,secretCheck=containsCredential}){
-  db.exec("CREATE TABLE IF NOT EXISTS nas_audit_settings (backend TEXT PRIMARY KEY, enabled INTEGER NOT NULL DEFAULT 0, provider TEXT NOT NULL DEFAULT 'groq', daily_batches INTEGER NOT NULL DEFAULT 12); CREATE TABLE IF NOT EXISTS nas_audit_reviews(backend TEXT NOT NULL,bank TEXT NOT NULL,memory_id TEXT NOT NULL,fingerprint TEXT NOT NULL,review_hash TEXT NOT NULL,action TEXT NOT NULL,status TEXT NOT NULL,payload TEXT NOT NULL,updated_at INTEGER NOT NULL,PRIMARY KEY(backend,bank,memory_id)); CREATE TABLE IF NOT EXISTS nas_audit_batches(backend TEXT PRIMARY KEY,payload TEXT NOT NULL); CREATE TABLE IF NOT EXISTS nas_audit_runs(backend TEXT NOT NULL,at INTEGER NOT NULL,status TEXT NOT NULL);");
+  db.exec("CREATE TABLE IF NOT EXISTS nas_audit_settings (backend TEXT PRIMARY KEY, enabled INTEGER NOT NULL DEFAULT 0, provider TEXT NOT NULL DEFAULT 'nvidia', daily_batches INTEGER NOT NULL DEFAULT 12); CREATE TABLE IF NOT EXISTS nas_audit_reviews(backend TEXT NOT NULL,bank TEXT NOT NULL,memory_id TEXT NOT NULL,fingerprint TEXT NOT NULL,review_hash TEXT NOT NULL,action TEXT NOT NULL,status TEXT NOT NULL,payload TEXT NOT NULL,updated_at INTEGER NOT NULL,PRIMARY KEY(backend,bank,memory_id)); CREATE TABLE IF NOT EXISTS nas_audit_batches(backend TEXT PRIMARY KEY,payload TEXT NOT NULL); CREATE TABLE IF NOT EXISTS nas_audit_runs(backend TEXT NOT NULL,at INTEGER NOT NULL,status TEXT NOT NULL);");
   db.exec("UPDATE nas_audit_reviews SET status='uncertain' WHERE status='applying'");
-  let running=false,lastError="",coverage=null,nextScanAt=0;
+  db.exec("CREATE TABLE IF NOT EXISTS nas_audit_retry(backend TEXT PRIMARY KEY,next_at INTEGER NOT NULL);");
+  // Interrupted calls count toward the daily budget; never lose the retry delay on restart.
+  db.prepare("INSERT INTO nas_audit_retry SELECT backend,? FROM nas_audit_runs WHERE status='submitted' GROUP BY backend ON CONFLICT(backend) DO UPDATE SET next_at=max(next_at,excluded.next_at)").run(now()+3600000);
+  db.exec("UPDATE nas_audit_runs SET status='interrupted' WHERE status='submitted'");
+  let running=false,lastError="",coverage=null;
+  const nextAttemptAt=()=>db.prepare("SELECT next_at FROM nas_audit_retry WHERE backend=?").get(backend())?.next_at??0;
+  const defer=(id,ms)=>db.prepare("INSERT INTO nas_audit_retry VALUES(?,?) ON CONFLICT(backend) DO UPDATE SET next_at=excluded.next_at").run(id,now()+ms);
+  const clearRetry=id=>db.prepare("DELETE FROM nas_audit_retry WHERE backend=?").run(id);
   const backend=()=>hindsight.backend?.()??"legacy";
   const active=()=>hindsight.config().mode==="hindsight";
-  const settings=()=>{const r=db.prepare("SELECT * FROM nas_audit_settings WHERE backend=?").get(backend());return {enabled:!!r?.enabled,provider:r?.provider??"groq",dailyBatches:r?.daily_batches??12};};
+  const settings=()=>{const r=db.prepare("SELECT * FROM nas_audit_settings WHERE backend=?").get(backend());return {enabled:!!r?.enabled,provider:r?.provider??"nvidia",dailyBatches:r?.daily_batches??12};};
   const assertActive=id=>{if(!active()||backend()!==id)fail("Active memory backend changed",409);};
   const pendingBatch=()=>{const r=db.prepare("SELECT payload FROM nas_audit_batches WHERE backend=?").get(backend());return r?JSON.parse(r.payload):null;};
   const dayStart=()=>Math.floor(now()/86400000)*86400000;
@@ -40,13 +47,13 @@ export function createMemoryAuditor({db,hindsight,now=Date.now,secretCheck=conta
   const status=()=>{
     const rows=db.prepare("SELECT action,status,count(*) AS count FROM nas_audit_reviews WHERE backend=? GROUP BY action,status").all(backend());
     const findings=db.prepare("SELECT payload,status,bank,memory_id AS id FROM nas_audit_reviews WHERE backend=? AND status IN ('pending','uncertain','stale') ORDER BY CASE status WHEN 'uncertain' THEN 0 WHEN 'pending' THEN 1 ELSE 2 END,updated_at DESC LIMIT 50").all(backend()).map(r=>({...JSON.parse(r.payload),status:r.status,bank:r.bank,id:r.id}));
-    return {backend:backend(),settings:settings(),running,lastError,coverage:coverage?.backend===backend()?coverage:null,reviewed:rows.reduce((n,r)=>n+r.count,0),pending:rows.filter(r=>r.status==="pending").reduce((n,r)=>n+r.count,0),findings,externalPending:!!pendingBatch(),batchesToday:used()};
+    return {backend:backend(),settings:settings(),running,lastError,coverage:coverage?.backend===backend()?coverage:null,reviewed:rows.reduce((n,r)=>n+r.count,0),pending:rows.filter(r=>r.status==="pending").reduce((n,r)=>n+r.count,0),findings,externalPending:!!pendingBatch(),batchesToday:used(),nextAttemptAt:nextAttemptAt()>now()?nextAttemptAt():null};
   };
   function save(v){
     if(running)fail("Audit operation in progress",409);
-    if(!v||typeof v.enabled!=="boolean"||!["groq","active"].includes(v.provider)||!Number.isInteger(v.dailyBatches)||v.dailyBatches<1||v.dailyBatches>24||v.enabled&&v.consent!==true)fail("Choose a reviewer, daily limit and explicitly approve sending private evidence to that provider");
+    if(!v||typeof v.enabled!=="boolean"||!["nvidia","groq","active"].includes(v.provider)||!Number.isInteger(v.dailyBatches)||v.dailyBatches<1||v.dailyBatches>24||v.enabled&&v.consent!==true)fail("Choose a reviewer, daily limit and explicitly approve sending private evidence to that provider");
     db.prepare("INSERT INTO nas_audit_settings VALUES(?,?,?,?) ON CONFLICT(backend) DO UPDATE SET enabled=excluded.enabled,provider=excluded.provider,daily_batches=excluded.daily_batches").run(backend(),+v.enabled,v.provider,v.dailyBatches);
-    nextScanAt=0;return status();
+    clearRetry(backend());return status();
   }
   async function scan(signal){
     const selected=backend();assertActive(selected);
@@ -109,15 +116,26 @@ export function createMemoryAuditor({db,hindsight,now=Date.now,secretCheck=conta
   async function importBatch(v){return exclusive(async()=>{const b=pendingBatch();if(!b||v?.schema!=="mikan-memory-audit-decisions"||v.version!==1||v.batchId!==b.batchId||v.backend!==b.backend)fail("This is not the correction file for the outstanding batch",409);const decisions=validateDecisions(b,v);if(secretCheck(JSON.stringify(decisions)))fail("Review contains a configured credential");commit(b,decisions,"external");db.prepare("DELETE FROM nas_audit_batches WHERE backend=?").run(b.backend);return status();});}
   function cancelBatch(){if(running)fail("Audit operation in progress",409);db.prepare("DELETE FROM nas_audit_batches WHERE backend=?").run(backend());return status();}
   async function tick(generate,signal){
-    if(!active()||running||pendingBatch()||!settings().enabled||used()>=settings().dailyBatches)return;
+    if(!active()||running||pendingBatch()||!settings().enabled||used()>=settings().dailyBatches||now()<nextAttemptAt())return;
     return exclusive(async()=>{
-      const b=await batch(4,signal,12000);if(!b.records.length){nextScanAt=now()+3600000;return;}
-      assertActive(b.backend);signal?.throwIfAborted();
-      db.prepare("INSERT INTO nas_audit_runs VALUES(?,?,'submitted')").run(b.backend,now());
-      const output=await generate({system:AUDIT_PROMPT,history:[{role:"user",content:JSON.stringify({records:b.records})}],temperature:0.1,maxTokens:2600,onDelta:()=>{},signal});
-      signal?.throwIfAborted();assertActive(b.backend);
-      let parsed;try{parsed=JSON.parse((typeof output==="string"?output:output?.content??"").trim().replace(/^\x60\x60\x60(?:json)?\s*|\s*\x60\x60\x60$/g,""));}catch{fail("Reviewer did not return valid JSON");}
-      const decisions=validateDecisions(b,parsed);if(secretCheck(JSON.stringify(decisions)))fail("Review contains a configured credential");commit(b,decisions,settings().provider);
+      const selected=backend(),reviewer=settings().provider;let runId=null;
+      try{
+        const b=await batch(4,signal,12000);
+        if(!b.records.length){defer(selected,3600000);return;}
+        assertActive(b.backend);signal?.throwIfAborted();
+        runId=db.prepare("INSERT INTO nas_audit_runs VALUES(?,?,'submitted')").run(b.backend,now()).lastInsertRowid;
+        const output=await generate({system:AUDIT_PROMPT,history:[{role:"user",content:JSON.stringify({records:b.records})}],temperature:0.1,maxTokens:reviewer==="nvidia"?8192:2600,onDelta:()=>{},signal});
+        signal?.throwIfAborted();assertActive(b.backend);
+        let parsed;try{parsed=JSON.parse((typeof output==="string"?output:output?.content??"").trim().replace(/^\x60\x60\x60(?:json)?\s*|\s*\x60\x60\x60$/g,""));}catch{fail("Reviewer did not return valid JSON");}
+        const decisions=validateDecisions(b,parsed);if(secretCheck(JSON.stringify(decisions)))fail("Review contains a configured credential");commit(b,decisions,reviewer);
+        db.prepare("UPDATE nas_audit_runs SET status='done' WHERE rowid=?").run(runId);
+        clearRetry(selected);
+      }catch(e){
+        if(runId!==null)db.prepare("UPDATE nas_audit_runs SET status=? WHERE rowid=?").run(signal?.aborted?"interrupted":"failed",runId);
+        // No fallback, no accepted decisions on failure. Try again once idle.
+        defer(selected,signal?.aborted?300000:3600000);
+        throw e;
+      }
     });
   }
   async function resolve(v){
@@ -149,5 +167,5 @@ export function createMemoryAuditor({db,hindsight,now=Date.now,secretCheck=conta
       return {results};
     });
   }
-  return {status,settings,save,exportBatch,importBatch,cancelBatch,tick,resolve,isRunning:()=>running,hasExternal:()=>!!pendingBatch(),eligible:()=>active()&&settings().enabled&&!pendingBatch()&&used()<settings().dailyBatches&&now()>=nextScanAt};
+  return {status,settings,save,exportBatch,importBatch,cancelBatch,tick,resolve,isRunning:()=>running,hasExternal:()=>!!pendingBatch(),eligible:()=>active()&&settings().enabled&&!pendingBatch()&&used()<settings().dailyBatches&&now()>=nextAttemptAt()};
 }
