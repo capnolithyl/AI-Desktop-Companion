@@ -1,6 +1,6 @@
 import {useState} from "react";
 import {Check,Download,RotateCw,X} from "lucide-react";
-import {saveNasJson,memoryDiagnosticsFilename} from "./nas-json-export";
+import {saveNasJson,saveNasJsonText,prepareMemoryDiagnostics,hasNativeJsonExport} from "./nas-json-export";
 import type {LearningStatus,NasClient} from "./nas-client";
 
 export function NasLearningReviews({status,client,onChanged}:{status:LearningStatus;client:NasClient;onChanged:()=>Promise<void>}){
@@ -9,10 +9,24 @@ export function NasLearningReviews({status,client,onChanged}:{status:LearningSta
   const [confirm,setConfirm]=useState<number|null>(null);
   const [exporting,setExporting]=useState(false);
   const [exportNote,setExportNote]=useState("");
+  const [exportError,setExportError]=useState("");
+  const [prepared,setPrepared]=useState<ReturnType<typeof prepareMemoryDiagnostics>|null>(null);
+  const [exportPath,setExportPath]=useState("");
   async function exportDiagnostics(){
-    if(exporting)return;setExporting(true);setError("");setExportNote("");
-    // The installed Android wrapper accepts only mikan-nas-chat-* and mikan-nas-brain-* JSON filenames.
-    try{const data=await client.memoryDiagnostics();const method=saveNasJson(memoryDiagnosticsFilename(),data);setExportNote(method==="native"?"Choose where to save the private diagnostic file.":"Download requested. Review before sharing.");}catch(e){setError(e instanceof Error?e.message:String(e));}finally{setExporting(false);}
+    if(exporting)return;setExporting(true);setExportError("");setExportNote("");setPrepared(null);setExportPath("");
+    try{const data=prepareMemoryDiagnostics(await client.memoryDiagnostics());setPrepared(data);setExportNote("Collection completed. Tap Save JSON to open the file picker.");}catch(e){setExportError("Collection failed: "+(e instanceof Error?e.message:String(e)));}finally{setExporting(false);}
+  }
+  function savePrepared(){
+    if(!prepared)return;setExportError("");
+    try{const method=saveNasJsonText(prepared.filename,prepared.text);setExportPath(method);setExportNote(method==="native"?"Sent to Android. If no document picker appears, test the small file or open Mikan in your browser.":"Browser download requested. Check your downloads.");}catch(e){setExportError("Save failed: "+(e instanceof Error?e.message:String(e)));}
+  }
+  async function sharePrepared(){
+    if(!prepared)return;setExportError("");
+    try{const file=new File([prepared.text],prepared.filename,{type:"application/json"});if(!navigator.canShare?.({files:[file]}))throw Error("File sharing is not supported here. Use Save JSON in your browser.");await navigator.share({files:[file]});setExportNote("Share dialog completed.");}catch(e){setExportError("Share: "+(e instanceof Error?e.message:String(e)));}
+  }
+  function testSave(){
+    setExportError("");
+    try{const method=saveNasJson("mikan-nas-brain-save-test.json",{schema:"mikan-save-test",message:"No personal information"});setExportNote(method==="native"?"Small test sent to Android. Did the document picker appear?":"Small test download requested.");setExportPath(method);}catch(e){setExportError("Test save failed: "+(e instanceof Error?e.message:String(e)));}
   }
   async function act(work:()=>Promise<unknown>){
     if(working)return;setWorking(true);setError("");
@@ -21,9 +35,21 @@ export function NasLearningReviews({status,client,onChanged}:{status:LearningSta
   const kind=(k:string)=>k==="fact"?"About you":k==="canon"?"About Mikan":"Interests";
   return <section className="memory-reviews" aria-label="NAS memory suggestions">
     <div className="memory-review-heading"><strong>Memory suggestions ({status.reviews.length})</strong><button className="secondary-action" disabled={working} onClick={()=>void act(async()=>{})}><RotateCw size={13}/> Refresh</button></div>
-    <button type="button" className="secondary-action" disabled={exporting} onClick={()=>void exportDiagnostics()}><Download size={15}/> {exporting?"Collecting memory diagnostics…":"Download memory diagnostics"}</button>
+    <button type="button" className="secondary-action" disabled={exporting} onClick={()=>void exportDiagnostics()}><Download size={15}/> {exporting?"Collecting memory diagnostics…":"Prepare memory diagnostics"}</button>
     <p className="memory-explainer">Includes private SQLite memories, Hindsight bank contents and coverage, recent memory events and provider performance. No automatic upload; review before sharing. Full chat transcripts are excluded.</p>
-    {exportNote&&<p role="status">{exportNote}</p>}
+    {exportError&&<p className="memory-error" role="alert">{exportError}</p>}
+    {prepared&&<div className="memory-item"><strong>Diagnostic file ready</strong><p>{prepared.bytes.toLocaleString()} bytes · server {prepared.commit.slice(0,7)} · {hasNativeJsonExport()?"Android bridge detected":"Browser download"}</p>
+      <button type="button" className="secondary-action" onClick={savePrepared}><Download size={15}/> Save JSON</button>
+      {typeof navigator.share==="function"&&<button type="button" className="secondary-action" onClick={()=>void sharePrepared()}>Share file</button>}
+      <button type="button" className="secondary-action" onClick={()=>{setPrepared(null);setExportNote("");setExportPath("");setExportError("");}}>Discard prepared file</button>
+    </div>}
+    {exportNote&&<p className="memory-explainer" role="status">{exportNote}{exportPath?" ("+exportPath+")":""}</p>}
+    <details className="memory-session-notes"><summary>Download troubleshooting</summary>
+      <p className="memory-explainer">Save JSON uses a separate tap after collection so browsers receive a fresh user gesture. The old Android bridge cannot confirm the picker opened.</p>
+      <button type="button" className="secondary-action" onClick={testSave}>Test small JSON download</button>
+      <p className="memory-explainer">If the test fails, open this same Mikan address in your regular browser and sign in there. No export or access key is included in the link.</p>
+      <a href={window.location.origin+"/"} target="_blank" rel="noopener noreferrer">Open Mikan in browser</a>
+    </details>
     <p className="memory-explainer">The model decides which durable memories to save, suggest for review or skip. Changes to established facts, interests or canon need your approval. Learning uses a separate cloud request for each privacy-eligible completed turn, only after at least 90 seconds of inactivity. Chat takes priority when it shares the extraction provider: interrupted memory jobs return to the queue. Evidence and permissions are validated before writing.</p>
     <label className="memory-explainer">Background extraction provider <select value={status.settings.extractionProvider??"active"} disabled={working} onChange={e=>void act(()=>client.saveLearning({...status.settings,extractionProvider:e.target.value==="groq"?"groq":"active"}))}><option value="active">Follow chat provider</option><option value="groq">Groq · GPT-OSS 20B (low reasoning)</option></select></label>
     <p className="memory-explainer">Groq uses your saved Groq API key and can finish background extraction while Arli replies. Groq runs at most one background request per minute, respecting cooldown. Repeated failures require manual retry; missing keys pause the queue. No automatic fallback to Arli. This does not change Hindsight’s own model or storage.</p>
