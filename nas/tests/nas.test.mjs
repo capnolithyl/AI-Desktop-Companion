@@ -1941,3 +1941,16 @@ test("private memory diagnostics export includes both stores without exporting c
     const serialized=JSON.stringify(data);assert.ok(!serialized.includes("Excluded full transcript"));assert.ok(!serialized.includes(key));assert.ok(!serialized.includes("not-a-real-provider-key"));
   }finally{await new Promise(resolve=>server.close(resolve));store.db.close();rmSync(root,{recursive:true,force:true});}
 });
+
+// Mirrors the installed Android wrapper's validExportFilename restriction.
+test("memory diagnostics uses the existing Android JSON export filename allowlist",async()=>{
+  const {memoryDiagnosticsFilename,saveNasJson}=await import("../../src/web/nas-json-export.ts");
+  const filename=memoryDiagnosticsFilename(new Date("2026-11-28T23:00:00Z"));
+  assert.match(filename,/^mikan-nas-(chat|brain)-[A-Za-z0-9_-]{1,100}\.json$/);
+  const previous=globalThis.window;let received;
+  try{
+    globalThis.window={MikanJsonExport:{postMessage:message=>{received=JSON.parse(message);}}};
+    assert.equal(saveNasJson(filename,{schema:"mikan-memory-diagnostics"}),"native");
+    assert.equal(received.filename,filename);assert.equal(JSON.parse(received.text).schema,"mikan-memory-diagnostics");
+  }finally{if(previous===undefined)delete globalThis.window;else globalThis.window=previous;}
+});
