@@ -444,7 +444,7 @@ test("NAS cloud settings API is authenticated, selects the next turn and records
     const r=await fetch(base+"/api/chat",{method:"POST",headers,body:JSON.stringify({conversationId:c.id,text:"Hello"})});
     assert.match(await r.text(),/event: done/);
     const {timing,...inference}=store.messages(c.id).at(-1).inference;
-    assert.deepEqual(inference,{provider:"openrouter",requestedModel:"openrouter/free",actualModel:"actual/free-model",outcome:"completed"});
+    assert.deepEqual(inference,{provider:"openrouter",requestedModel:"openrouter/free",actualModel:"actual/free-model",outcome:"completed",memoryEngine:"sqlite"});
     assert.equal(timing.modelCalls,1);assert.ok(timing.totalMs>=0);assert.equal(timing.stages.at(-1).stage,"answer");
   }finally{await new Promise(resolve=>server.close(resolve));store.db.close();rmSync(root,{recursive:true,force:true});}
 });
@@ -1614,14 +1614,16 @@ test("native temporal guidance applies even with web research disabled",async()=
 });
 
 
-test("primary memory path avoids SQLite semantic retrieval unless fallback is requested",async()=>{
+test("selected memory engine never reads legacy SQLite pins, topical context or embeddings",async()=>{
   const {retrieveNasMemory}=await import("../memory-library.mjs");
   let semantic=0,topical=0;const library={semanticRecall:async()=>{semantic++;return null;},context:(_q,_c,o)=>{if(o?.foundationalOnly)return {text:"pins",ids:[],auditLines:[]};topical++;return {text:"sqlite",ids:[],auditLines:[]};}};
   const args={store:{library},conversationId:"c",question:"hello"};
-  const primary=await retrieveNasMemory({...args,memoryEngine:async({base})=>({...base,engine:"hindsight"})});
-  assert.equal(primary.text,"pins");assert.equal(semantic,0);assert.equal(topical,0);
-  const fallback=await retrieveNasMemory({...args,memoryEngine:async({fallback})=>({...await fallback(),engine:"sqlite-fallback"})});
-  assert.equal(fallback.text,"sqlite");assert.equal(semantic,1);assert.equal(topical,1);
+  for(const scope of ["owner","character","editable"]){
+    const primary=await retrieveNasMemory({...args,scope,memoryEngine:async({base,fallback,scope:actual})=>{assert.equal(fallback,undefined);assert.equal(actual,scope==="editable"?"owner":scope);return {...base,engine:"hindsight"};}});
+    assert.equal(primary.text,"");assert.equal(semantic,0);assert.equal(topical,0);
+  }
+  const legacy=await retrieveNasMemory(args);
+  assert.equal(legacy.text,"sqlite");assert.equal(semantic,1);assert.equal(topical,1);
 });
 
 test("on-demand native agent skips eager retrieval and can explicitly recall",async()=>{
@@ -1630,8 +1632,9 @@ test("on-demand native agent skips eager retrieval and can explicitly recall",as
   let recalls=0,modelCalls=0;
   const c=store.newConversation(),question="I'm looking forward to a quiet evening.";
   store.append(c.id,"user",question);
+  store.library.execute("importFacts",{items:[{fact:"Legacy-only pinned detail",category:"profile",tags:[],pinned:true}]});
   const common={store,conversationId:c.id,selected:{provider:"nvidia",model:"test",historyChars:16000},mode:"off",publicAgent:true,retrievalStrategy:"on-demand",reserve:()=>{},canRequest:()=>true,memoryEngine:async({explicitRecall})=>{assert.equal(explicitRecall,true);recalls++;return {text:"Favorite band Cobalt Harbor",ids:[],auditLines:["Favorite band Cobalt Harbor"],engine:"hindsight"};}};
-  const casual=await executeNasTurn({...common,question,requestModel:async()=>({content:"Enjoy the quiet.",toolCalls:[]})});
+  const casual=await executeNasTurn({...common,question,requestModel:async args=>{assert.doesNotMatch(args.system,/Legacy-only pinned detail/);return {content:"Enjoy the quiet.",toolCalls:[]};}});
   assert.equal(casual.memory.engine,"on-demand");assert.equal(recalls,0);
   const ask="What is my favorite band?";store.append(c.id,"user",ask);
   const answer=await executeNasTurn({...common,question:ask,requestModel:async args=>++modelCalls===1?{content:"",toolCalls:[{id:"recall",type:"function",function:{name:"recall_memory",arguments:JSON.stringify({query:"favorite band"})}}]}:{content:"Cobalt Harbor.",toolCalls:[]}});
@@ -2002,4 +2005,49 @@ test("memory diagnostics works with production provider manager and both Hindsig
     assert.ok(!serialized.includes(key));assert.ok(!serialized.includes(providerKey));assert.ok(!serialized.includes("private network error"));
     assert.ok(serialized.includes("[credential removed]"));
   }finally{await new Promise(resolve=>server.close(resolve));store.db.close();}
+});
+
+test("selected Hindsight engine exposes only its native bank, pauses legacy learning and preserves rollback",async()=>{
+  const store=openStore(":memory:"),key="0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef";
+  const {createHindsightRouter}=await import("../hindsight.mjs");
+  const calls=[];
+  const client={health:async()=>({status:"healthy",database:"connected"}),recall:async(bank)=>({results:[{id:"memory-1",type:"world",text:"Native memory"}]}),
+    listMemories:async(bank,opts)=>{calls.push({bank,...opts});return {items:[{id:"memory-1",fact_type:"world",text:"Native memory"}],total:1};},
+    getMemory:async(bank,id)=>({id,fact_type:"world",text:"Native memory"}),curationSupported:async()=>true,curate:async(bank,id,body)=>{calls.push({bank,id,body});}};
+  const hindsight=createHindsightRouter({db:store.db,legacyClient:client,localClient:client});
+  const server=makeServer({store,key,config:{provider:"nvidia",model:"test",key:"synthetic-provider-key"},hindsight,memoryIdleMs:99999999,generate:async({onDelta,system})=>{assert.doesNotMatch(system,/Legacy only fact/);onDelta("My favorite color is orange.");return "My favorite color is orange.";}});
+  const headers={Authorization:"Bearer "+key,"Content-Type":"application/json"};
+  try{
+    await new Promise(r=>server.listen(0,"127.0.0.1",r));
+    const base="http://127.0.0.1:"+server.address().port+"/api/";
+    const req=(path,method="GET",body)=>fetch(base+path,{headers,method,...(body===undefined?{}:{body:JSON.stringify(body)})});
+    store.library.execute("addFact",{fact:"Legacy only fact"});
+    store.learning.setSettings({user:true,character:true});
+    const old=store.newConversation(),u=store.append(old.id,"user","I enjoy jazz."),v=store.append(old.id,"assistant","Nice.");
+    store.learning.enqueue(u,v,old.id);
+    const prefs={backend:"local",mode:"hindsight",capture:true,captureCharacter:true,dreams:false,dailyBatches:5,dailyDreams:0};
+    assert.equal((await req("hindsight","PUT",prefs)).status,200);
+    assert.equal((await (await req("status")).json()).memoryEngine,"hindsight");
+    const library="hindsight/library?backend=local&scope=character";
+    assert.equal((await fetch(base+library)).status,401);
+    assert.equal((await req("hindsight/library?backend=legacy")).status,409);
+    assert.equal((await req("hindsight/library?backend=local&scope=arbitrary")).status,400);
+    assert.equal((await req("hindsight/library?backend=local&limit=1000")).status,400);
+    const page=await (await req(library+"&q=orange&type=world&limit=25")).json();
+    assert.equal(page.total,1);assert.equal(page.items[0].text,"Native memory");assert.equal(calls[0].bank,"mikan-experimental-character");assert.equal(calls[0].q,"orange");
+    assert.equal((await req(library+"&id=memory-1","PATCH",{action:"invalidate"})).status,400);
+    assert.equal((await req(library+"&id=memory-1","PATCH",{action:"invalidate",confirm:true})).status,200);
+    assert.equal(calls.at(-1).body.state,"invalidated");
+    assert.equal((await req("library","POST",{action:"addFact",args:{fact:"Should not be written"}})).status,409);
+    assert.equal((await req("learning","PUT",{user:false,character:false})).status,409);
+    const chat=store.newConversation();const response=await req("chat","POST",{conversationId:chat.id,text:"What's your favorite color?"});assert.equal(response.status,200);assert.match(await response.text(),/event: done/);
+    assert.equal(store.learning.getStatus().queued,1);
+    assert.equal(hindsight.status().queued,2);
+    assert.equal((await req("hindsight","PUT",{...prefs,mode:"sqlite"})).status,200);
+    assert.equal((await (await req("status")).json()).memoryEngine,"sqlite");
+    assert.equal((await req(library)).status,409);
+    assert.equal(hindsight.status().queued,2);
+    assert.equal(store.learning.getStatus().queued,1);
+    assert.ok(store.library.execute("snapshot",{}).facts.some(f=>f.fact==="Legacy only fact"));
+  }finally{await new Promise(r=>server.close(r));store.db.close();}
 });

@@ -22,6 +22,7 @@ import {NasResearch} from "./NasResearch";
 import {NasKnowledge} from "./NasKnowledge";
 import {NasBrainLab} from "./NasBrainLab";
 import {NasHindsight} from "./NasHindsight";
+import {NasHindsightLibrary} from "./NasHindsightLibrary";
 import {NasTiming} from "./NasTiming";
 import {NasModels,NasTokenUsage} from "./NasModels";
 import {NasPerformance} from "./NasPerformance";
@@ -475,8 +476,9 @@ export function NasApp(){
           <label className="setting-field"><span>Follow cursor <input type="checkbox" checked={draft.followCursor} onChange={event=>setDraft(current=>({...current,followCursor:event.target.checked}))}/></span></label>
           {rigError&&<p role="alert">{rigError}</p>}
           <small>Bundled outfits are shared with desktop. Custom imported rigs are not yet supported in NAS mode.</small></section></>}
-        {(page==="memory"||page==="history")&&<MemoryPanel embedded nasMode key={page} initialTab={page==="history"?"chats":"facts"}
-          conversations={chats} sessionSummaries={library.sessionSummaries} facts={library.facts} characterFacts={library.characterFacts} interests={library.interests}
+        {page==="memory"&&status?.memoryEngine==="hindsight"&&<NasHindsightLibrary key={status.hindsightBackend??"legacy"} client={client} backend={status.hindsightBackend??"legacy"} learning={learning} onChanged={refreshLibrary} onSettings={()=>openPage("hindsight")}/>}
+        {(page==="history"||page==="memory"&&status?.memoryEngine!=="hindsight")&&<MemoryPanel embedded nasMode historyOnly={status?.memoryEngine==="hindsight"} key={page+":"+status?.memoryEngine} initialTab={page==="history"?"chats":"facts"}
+          conversations={chats} sessionSummaries={status?.memoryEngine==="hindsight"?[]:library.sessionSummaries} facts={status?.memoryEngine==="hindsight"?[]:library.facts} characterFacts={status?.memoryEngine==="hindsight"?[]:library.characterFacts} interests={status?.memoryEngine==="hindsight"?[]:library.interests}
           onImportInterests={items=>mutate<{inserted:number;duplicates:number}>("importInterests",{items})}
           onEditInterest={(id,item)=>changeMemory("editInterest",{id,item})} onDeleteInterest={id=>changeMemory("deleteInterest",{id})}
           onMoveFactToInterest={(id,item)=>changeMemory("moveFact",{id,item})}
@@ -496,7 +498,7 @@ export function NasApp(){
         {page==="models"&&status?.providers&&<NasModels models={status} client={client} onChanged={applyModels} busy={busy||switching||status.busy}/>}
         {page==="performance"&&status?.providers&&<NasPerformance models={status} client={client} onChanged={applyModels} busy={busy||switching||status.busy}/>}
         {page==="brain-lab"&&status?.providers&&<NasBrainLab client={client} models={status} busy={busy||!!status.busy||!!status.memoryBusy}/>}
-        {page==="hindsight"&&<NasHindsight client={client}/>}
+        {page==="hindsight"&&<NasHindsight client={client} onSaved={async()=>{setStatus(await client.status());await refreshLibrary();}}/>}
         {page==="knowledge"&&<NasKnowledge client={client} busy={busy||!!status?.busy||!!status?.memoryBusy}/>}
         {page==="research"&&<NasResearch client={client} busy={busy||!!status?.busy||!!status?.memoryBusy}/>}
         {page==="updates"&&<NasUpdates client={client}/>}

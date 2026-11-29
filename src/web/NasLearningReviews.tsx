@@ -3,7 +3,7 @@ import {Check,Download,RotateCw,X} from "lucide-react";
 import {saveNasJson,saveNasJsonText,prepareMemoryDiagnostics,hasNativeJsonExport} from "./nas-json-export";
 import type {LearningStatus,NasClient} from "./nas-client";
 
-export function NasLearningReviews({status,client,onChanged}:{status:LearningStatus;client:NasClient;onChanged:()=>Promise<void>}){
+export function NasLearningReviews({status,client,onChanged,diagnosticsOnly=false}:{status:LearningStatus;client:NasClient;onChanged:()=>Promise<void>;diagnosticsOnly?:boolean}){
   const [working,setWorking]=useState(false);
   const [error,setError]=useState("");
   const [confirm,setConfirm]=useState<number|null>(null);
@@ -34,7 +34,7 @@ export function NasLearningReviews({status,client,onChanged}:{status:LearningSta
   }
   const kind=(k:string)=>k==="fact"?"About you":k==="canon"?"About Mikan":"Interests";
   return <section className="memory-reviews" aria-label="NAS memory suggestions">
-    <div className="memory-review-heading"><strong>Memory suggestions ({status.reviews.length})</strong><button className="secondary-action" disabled={working} onClick={()=>void act(async()=>{})}><RotateCw size={13}/> Refresh</button></div>
+    {!diagnosticsOnly&&<div className="memory-review-heading"><strong>Memory suggestions ({status.reviews.length})</strong><button className="secondary-action" disabled={working} onClick={()=>void act(async()=>{})}><RotateCw size={13}/> Refresh</button></div>}
     <button type="button" className="secondary-action" disabled={exporting} onClick={()=>void exportDiagnostics()}><Download size={15}/> {exporting?"Collecting memory diagnostics…":"Prepare memory diagnostics"}</button>
     <p className="memory-explainer">Includes private SQLite memories, Hindsight bank contents and coverage, recent memory events and provider performance. No automatic upload; review before sharing. Full chat transcripts are excluded.</p>
     {exportError&&<p className="memory-error" role="alert">{exportError}</p>}
@@ -50,7 +50,7 @@ export function NasLearningReviews({status,client,onChanged}:{status:LearningSta
       <p className="memory-explainer">If the test fails, open this same Mikan address in your regular browser and sign in there. No export or access key is included in the link.</p>
       <a href={window.location.origin+"/"} target="_blank" rel="noopener noreferrer">Open Mikan in browser</a>
     </details>
-    <p className="memory-explainer">The model decides which durable memories to save, suggest for review or skip. Changes to established facts, interests or canon need your approval. Learning uses a separate cloud request for each privacy-eligible completed turn, only after at least 90 seconds of inactivity. Chat takes priority when it shares the extraction provider: interrupted memory jobs return to the queue. Evidence and permissions are validated before writing.</p>
+    {!diagnosticsOnly&&<><p className="memory-explainer">The model decides which durable memories to save, suggest for review or skip. Changes to established facts, interests or canon need your approval. Learning uses a separate cloud request for each privacy-eligible completed turn, only after at least 90 seconds of inactivity. Chat takes priority when it shares the extraction provider: interrupted memory jobs return to the queue. Evidence and permissions are validated before writing.</p>
     <label className="memory-explainer">Background extraction provider <select value={status.settings.extractionProvider??"active"} disabled={working} onChange={e=>void act(()=>client.saveLearning({...status.settings,extractionProvider:e.target.value==="groq"?"groq":"active"}))}><option value="active">Follow chat provider</option><option value="groq">Groq · GPT-OSS 20B (low reasoning)</option></select></label>
     <p className="memory-explainer">Groq uses your saved Groq API key and can finish background extraction while Arli replies. Groq runs at most one background request per minute, respecting cooldown. Repeated failures require manual retry; missing keys pause the queue. No automatic fallback to Arli. This does not change Hindsight’s own model or storage.</p>
     <label className="memory-explainer"><input type="checkbox" checked={status.settings.sessions??false} disabled={working} onChange={e=>void act(()=>client.saveLearning({...status.settings,sessions:e.target.checked}))}/> Automatically summarize past conversations using the background extraction provider</label>
@@ -75,5 +75,6 @@ export function NasLearningReviews({status,client,onChanged}:{status:LearningSta
       </div>
     </article>)}
     {!!status.history.length&&<details className="memory-session-notes"><summary>Approved corrections ({status.history.length})</summary>{status.history.map(h=><p key={h.id}><small>{kind(h.kind)}</small> {h.previous} → {h.replacement}</p>)}</details>}
+    </>}
   </section>;
 }

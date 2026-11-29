@@ -35,7 +35,7 @@ export type UpdateChannel="stable"|"preview";
 export type UpdateAction="check"|"install"|"switch-stable"|"switch-preview";
 export type UpdateRecord={channel?:UpdateChannel;phase:UpdatePhase;installed:string|null;available:string|null;at:number};
 export type NasUpdateStatus={build:NasBuild;pending:UpdateAction|null;host:(UpdateRecord&{checkedAt:number|null;lastBackup:number|null;history:UpdateRecord[]})|null};
-export type NasOperations={busy:boolean;memoryBusy?:boolean;activeChat?:{id:string;stopping:boolean}|null};
+export type NasOperations={busy:boolean;memoryEngine?:"sqlite"|"hindsight";hindsightBackend?:"legacy"|"local";memoryBusy?:boolean;activeChat?:{id:string;stopping:boolean}|null};
 export type NasStatus=NasModels&NasOperations&{build?:NasBuild};
 export type FailureDiagnostic={kind:string;httpStatus?:number|null;code?:string|null;elapsedMs?:number;timeoutMs?:number;headersMs?:number;firstOutputMs?:number;inputChars?:number|null;attempt?:number;quotaHeaders?:Record<string,string>};
 export type LearningEvent={id:number;conversationId:string|null;assistantId:string|null;kind:"outcome"|"failed"|"queued"|"skipped"|"recall"|"search"|"deferred";createdAt:number;payload:{saved?:number;reviewQueued?:number;entries?:{description:string;status:string;kind:string}[];stage?:string;diagnostic?:FailureDiagnostic;provider?:string;requestedModel?:string;validated?:number;proposed?:number;reason?:string;lines?:string[];title?:string;detail?:string}};
@@ -43,8 +43,11 @@ export type ImportCategory="facts"|"interests"|"character"|"summaries"|"messages
 export type ImportCounts={queued:number;sending:number;done:number;uncertain:number;skipped:number};
 export type HindsightImportStatus=ImportCounts&{enabled:boolean;archivePending?:boolean;byCategory:Record<ImportCategory,ImportCounts>;issues:{key:string;status:string;reason:string;documentId:string;bank:string}[]};
 export type HindsightImportPreview={digest:string;ready:number;total:number;page:number;pages:number;counts:Partial<Record<ImportCategory,{total:number;ready:number;blocked:number}>>;rows:{key:string;category:ImportCategory;status:string;reason:string|null;text:string|null}[]};
-export type HindsightSettings={backend?:"legacy"|"local";mode:"sqlite"|"hindsight";retrievalStrategy?:"automatic"|"on-demand";capture:boolean;dreams:boolean;dailyBatches:number;dailyDreams:number};
+export type HindsightSettings={backend?:"legacy"|"local";mode:"sqlite"|"hindsight";retrievalStrategy?:"automatic"|"on-demand";capture:boolean;captureCharacter?:boolean;dreams:boolean;dailyBatches:number;dailyDreams:number};
 export type HindsightStatus=HindsightSettings&{selectedBackend?:"legacy"|"local";busy:boolean;lastError:string|null;lastRecallMs:number|null;lastRecallBanks?:{bank:string;status:string;elapsedMs:number;count:number;diagnostic?:FailureDiagnostic}[];lastProbe:boolean|null;queued:number;uncertain:number;batchesToday:number;dreamsToday:number;models:{id:string;name:string;content:string;lastRefreshedAt:string|null}[];runs:{kind:string;at:number;status:string;detail:unknown;modelId:string|null}[]};
+export type HindsightMemory={id:string;text:string;fact_type?:string;type?:string;state?:string;context?:string;document_id?:string|null;mentioned_at?:string|null;occurred_start?:string|null;occurred_end?:string|null;created_at?:string|null;edited_at?:string|null;tags?:string[];metadata?:Record<string,unknown>;source_fact_ids?:string[];source_memory_ids?:string[];entities?:unknown[]};
+export type HindsightLibraryPage={backend:"legacy"|"local";scope:"owner"|"character";offset:number;limit:number;total:number|null;items:HindsightMemory[]};
+export type HindsightLibraryFilters={backend:"legacy"|"local";scope:"owner"|"character";offset?:number;limit?:number;q?:string;type?:string};
 export type BrainScenario={id:string;number:number;label:string;group:string;turns:number;supported:boolean};
 export type BrainStep={hindsightEvidence?:string[];memoryEngine?:string;user:string;researchTask?:unknown;answer?:string;error?:string;timing:NasTiming;actualModel:string|null;selectedMemoryIds?:number[];sources?:(NasSource&{content:string})[];events:{title:string;detail:string;lines:string[]}[]};
 export type ProviderQuota={provider:CloudProvider;observedAt:number;requestsLastMinute:number;minuteLimit:number|null;remainingMinute:number|null;requestsToday:number|null;dayLimit:number|null;remainingDay:number|null;cooldownUntil:number|null;waitMs:number;reason:string|null;lastResponse:ProviderResponse|null;lastRejection:ProviderResponse|null};
@@ -68,6 +71,12 @@ export class NasClient {
   private async json<T>(path:string,options?:RequestInit):Promise<T>{return (await this.request(path,options)).json();}
   memoryDiagnostics(){return this.json<unknown>("diagnostics/memory-export",{signal:AbortSignal.timeout(90000)});}
   hindsight(){return this.json<HindsightStatus>("hindsight");}
+  private hindsightLibraryPath(filters:HindsightLibraryFilters,suffix="",id?:string){const q=new URLSearchParams({backend:filters.backend,scope:filters.scope,...(filters.offset!==undefined?{offset:String(filters.offset)}:{}),...(filters.limit!==undefined?{limit:String(filters.limit)}:{}),...(filters.q?{q:filters.q}:{}),...(filters.type?{type:filters.type}:{}),...(id?{id}:{})});return "hindsight/library"+suffix+"?"+q;}
+  hindsightLibrary(filters:HindsightLibraryFilters,signal?:AbortSignal){return this.json<HindsightLibraryPage>(this.hindsightLibraryPath(filters),{signal});}
+  hindsightMemory(filters:HindsightLibraryFilters,id:string){return this.json<{item:HindsightMemory}>(this.hindsightLibraryPath(filters,"",id));}
+  hindsightCuration(filters:HindsightLibraryFilters){return this.json<{curate:boolean}>(this.hindsightLibraryPath(filters,"/capabilities"));}
+  hindsightCurate(filters:HindsightLibraryFilters,id:string,action:"edit"|"invalidate"|"restore",text?:string){return this.json<{ok:boolean}>(this.hindsightLibraryPath(filters,"",id),{method:"PATCH",body:JSON.stringify({action,text,confirm:true})});}
+  hindsightRecall(filters:HindsightLibraryFilters,query:string){return this.json<{items:HindsightMemory[];diagnostics:{bank:string;status:string;count:number;elapsedMs:number}[]}>(this.hindsightLibraryPath(filters,"/recall"),{method:"POST",body:JSON.stringify({query})});}
   hindsightImport(){return this.json<HindsightImportStatus>("hindsight/import");}
   previewHindsightImport(categories:ImportCategory[],page=0){return this.json<HindsightImportPreview>("hindsight/import",{method:"POST",body:JSON.stringify({action:"preview",categories,page})});}
   changeHindsightImport(action:string,args:object={}){return this.json<HindsightImportStatus>("hindsight/import",{method:"POST",body:JSON.stringify({action,...args})});}

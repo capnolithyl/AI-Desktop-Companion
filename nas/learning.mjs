@@ -288,6 +288,9 @@ export function createLearning(db,library){
     for(const chat of chats){
       const last=db.prepare("SELECT MAX(rowid) AS id FROM messages WHERE conversation_id=? AND role='assistant' AND length(content)>0").get(chat.id).id;
       if(!last||last<=chat.previous)continue;
+      // Do not retroactively extract Hindsight-era turns when switching to legacy.
+      // Shared original chats remain available; mixed-engine chats are not auto-summarized.
+      if(db.prepare("SELECT 1 FROM messages WHERE conversation_id=? AND rowid>? AND role='assistant' AND json_valid(metadata_json) AND json_extract(metadata_json,'$.nasInference.memoryEngine')='hindsight' LIMIT 1").get(chat.id,chat.previous))continue;
       // Keep reference discussions out of automatic personal session notes.
       if(db.prepare("SELECT 1 FROM messages WHERE conversation_id=? AND role='assistant' AND (metadata_json LIKE '%\"kind\":\"notion\"%' OR metadata_json LIKE '%\"kind\":\"cached-web\"%') LIMIT 1").get(chat.id))continue;
       const rows=db.prepare("SELECT rowid,content FROM messages WHERE conversation_id=? AND role='user' AND rowid>? AND rowid<? ORDER BY rowid LIMIT 16").all(chat.id,chat.previous,last);

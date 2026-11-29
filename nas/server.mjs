@@ -1,3 +1,4 @@
+import {eligibleTurn} from "./learning.mjs";
 import {performanceReport} from "./performance.mjs";
 import { createServer } from "node:http";
 import { readFileSync, existsSync } from "node:fs";
@@ -77,7 +78,7 @@ export function makeServer({store,config,key,promptFile="",maintenanceFile="/dat
     try{await Promise.race([task,new Promise((_,reject)=>{listener=()=>reject(signal.reason);signal.addEventListener("abort",listener,{once:true});})]);}
     finally{signal.removeEventListener("abort",listener);}
   };
-  const operations=()=>({busy:foregroundUnavailable(),memoryBusy:store.learning.isRunning()||!!memoryTask,activeChat:activeChat?{id:activeChat.id,stopping:activeChat.controller.signal.aborted}:null});
+  const operations=()=>({memoryEngine:hindsight.config().mode,hindsightBackend:hindsight.backend?.()??"legacy",busy:foregroundUnavailable(),memoryBusy:store.learning.isRunning()||!!memoryTask,activeChat:activeChat?{id:activeChat.id,stopping:activeChat.controller.signal.aborted}:null});
   const requestModel=async(args,source="chat")=>{
     const startedAt=Date.now();let usage=null,failed=true,headersMs=null,firstOutputMs=null,actualModel=null,streamed=null,responseMetadata=null;
     try{
@@ -140,6 +141,58 @@ export function makeServer({store,config,key,promptFile="",maintenanceFile="/dat
         if(Buffer.byteLength(JSON.stringify(clean,null,2),"utf8")>8*1024*1024)return json(res,413,{error:"Memory diagnostic export exceeds 8 MB. No file was downloaded; use smaller individual chat exports for now."});
         return json(res,200,clean);
       }
+      // Owner-authenticated native Hindsight library. Never accept arbitrary bank names.
+      if(path.startsWith("/api/hindsight/library")){
+        if(hindsight.config().mode!=="hindsight")return json(res,409,{error:"Select Hindsight as the active memory engine"});
+        const q=new URL(req.url,"http://localhost").searchParams,scope=q.get("scope")??"owner",backend=hindsight.backend?.()??"legacy";
+        if(!["owner","character"].includes(scope))return json(res,400,{error:"Invalid memory bank"});
+        if(q.get("backend")!==backend)return json(res,409,{error:"Memory backend changed. Refresh the library."});
+        const bank=scope==="character"?"mikan-experimental-character":"mikan-experimental-user";
+        const checkBackend=()=>hindsight.config().mode==="hindsight"&&(hindsight.backend?.()??"legacy")===backend;
+        const id=q.get("id");
+        if(id!==null&&!/^[A-Za-z0-9_-]{1,128}$/.test(id))return json(res,400,{error:"Invalid memory ID"});
+        if(req.method==="GET"&&path==="/api/hindsight/library"){
+          if(id){
+            const item=await hindsight.client.getMemory(bank,id);
+            if(!checkBackend())return json(res,409,{error:"Memory backend changed"});
+            return json(res,200,{backend,item});
+          }
+          const offset=Number(q.get("offset")??0),limit=Number(q.get("limit")??25),query=(q.get("q")??"").trim(),type=q.get("type")??"";
+          if(!Number.isSafeInteger(offset)||offset<0||offset>1000000||!Number.isSafeInteger(limit)||limit<1||limit>100||query.length>400||!["","world","experience","observation"].includes(type))return json(res,400,{error:"Invalid memory filters"});
+          const result=await hindsight.client.listMemories(bank,{offset,limit,q:query,type});
+          const items=result?.items??result?.memories;
+          if(!Array.isArray(items)||items.length>limit)return json(res,502,{error:"Hindsight returned an invalid library page"});
+          if(!checkBackend())return json(res,409,{error:"Memory backend changed"});
+          return json(res,200,{backend,scope,offset,limit,total:Number.isSafeInteger(result.total)?result.total:null,items});
+        }
+        if(req.method==="GET"&&path==="/api/hindsight/library/capabilities"){
+          let curate=false;try{curate=await hindsight.client.curationSupported();}catch{/* unsupported or unavailable */}
+          if(!checkBackend())return json(res,409,{error:"Memory backend changed"});
+          return json(res,200,{curate});
+        }
+        if(req.method==="POST"&&path==="/api/hindsight/library/recall"){
+          const body=await readJson(req,4096);
+          if(typeof body?.query!=="string"||!body.query.trim()||body.query.length>400||containsCredential(body.query)||!eligibleTurn(body.query,"",{user:true,character:false}).user)return json(res,400,{error:"Recall query is empty, too long or blocked by the privacy filter"});
+          if(!checkBackend())return json(res,409,{error:"Memory backend changed"});
+          const result=await hindsight.context({question:body.query,history:[],scope,explicitRecall:true});
+          if(!checkBackend())return json(res,409,{error:"Memory backend changed"});
+          return json(res,200,{items:result.auditLines.map(line=>JSON.parse(line)),diagnostics:result.recallDiagnostics});
+        }
+        if(req.method==="PATCH"&&path==="/api/hindsight/library"&&id){
+          if(unavailable())return json(res,409,{error:"Wait for the current memory or chat operation"});
+          const body=await readJson(req,12000);
+          if(body?.confirm!==true||!["edit","invalidate","restore"].includes(body.action))return json(res,400,{error:"Explicit memory curation confirmation required"});
+          if(body.action==="edit"&&(typeof body.text!=="string"||!body.text.trim()||body.text.length>4000||containsCredential(body.text)))return json(res,400,{error:"Memory text must be 1–4000 characters without credentials"});
+          if(!await hindsight.client.curationSupported())return json(res,409,{error:"Installed Hindsight API does not advertise memory curation"});
+          if(!checkBackend())return json(res,409,{error:"Memory backend changed"});
+          const item=await hindsight.client.getMemory(bank,id);
+          if(!["world","experience"].includes(item?.fact_type??item?.type))return json(res,400,{error:"Derived observations cannot be edited directly. Curate their source facts."});
+          if(!checkBackend()||unavailable())return json(res,409,{error:"Memory backend changed or became busy"});
+          await hindsight.client.curate(bank,id,body.action==="edit"?{text:body.text.trim()}:{state:body.action==="invalidate"?"invalidated":"valid"});
+          return json(res,200,{ok:true});
+        }
+        return json(res,404,{error:"Unknown library operation"});
+      }
       if(req.method==="GET"&&path==="/api/hindsight")return json(res,200,hindsight.status());
       if(path==="/api/hindsight/import"){
         if(!hindsight.importer)return json(res,404,{error:"Local importer unavailable"});
@@ -162,7 +215,7 @@ export function makeServer({store,config,key,promptFile="",maintenanceFile="/dat
         }
       }
       if(req.method==="POST"&&path==="/api/hindsight/probe"){const body=await readJson(req,1024);return json(res,200,await hindsight.probe(body?.backend));}
-      if(req.method==="PUT"&&path==="/api/hindsight"){const body=await readJson(req,2048);if(unavailable())return json(res,409,{error:"Wait for current operation"});return json(res,200,await hindsight.save(body));}
+      if(req.method==="PUT"&&path==="/api/hindsight"){const body=await readJson(req,2048);if(unavailable()||activeWrites>1)return json(res,409,{error:"Wait for current operation"});return json(res,200,await hindsight.save(body));}
       if(req.method==="GET"&&path==="/api/updates")return json(res,200,{build:BUILD,...updates.get()});
       if(req.method==="POST"&&path==="/api/updates"){
         const body=await readJson(req,1024);
@@ -259,11 +312,13 @@ export function makeServer({store,config,key,promptFile="",maintenanceFile="/dat
       if(req.method==="GET"&&diagnostics)return json(res,200,{events:store.learning.diagnostics(diagnostics[1])});
       if(req.method==="GET"&&path==="/api/learning")return json(res,200,store.learning.getStatus());
       if(req.method==="PUT"&&path==="/api/learning"){
+        if(hindsight.config().mode!=="sqlite")return json(res,409,{error:"SQLite Legacy is inactive; change Hindsight capture in memory engine settings."});
         const value=await readJson(req,2048);
         return json(res,200,store.learning.setSettings(value));
       }
-      if(req.method==="POST"&&path==="/api/learning/retry")return json(res,200,store.learning.retry());
+      if(req.method==="POST"&&path==="/api/learning/retry"){if(hindsight.config().mode!=="sqlite")return json(res,409,{error:"SQLite Legacy is inactive"});return json(res,200,store.learning.retry());}
       if(req.method==="POST"&&path==="/api/learning/review"){
+        if(hindsight.config().mode!=="sqlite")return json(res,409,{error:"SQLite Legacy is inactive"});
         const body=await readJson(req,2048);
         if(unavailable())return json(res,409,{error:"Wait for the current model request"});
         return json(res,200,store.learning.resolve(body.id,body.action));
@@ -274,11 +329,13 @@ export function makeServer({store,config,key,promptFile="",maintenanceFile="/dat
         const body=await readJson(req,3500000);
         if(unavailable()) return json(res,409,{error:"Wait for the current model request before changing memories"});
         if(!body||typeof body.action!=="string")return json(res,400,{error:"Invalid memory request"});
+        if(hindsight.config().mode==="hindsight"&&body.action!=="deleteChat")return json(res,409,{error:"SQLite Legacy is inactive; switch engines to edit its library."});
         return json(res,200,store.library.execute(body.action,body.args??{}));
       }
       if (req.method==="GET" && path==="/api/memories")
         return json(res,200,{memories:store.listMemories()});
       if (req.method==="POST" && path==="/api/memories") {
+        if(hindsight.config().mode==="hindsight")return json(res,409,{error:"SQLite Legacy is inactive"});
         const body=await readJson(req,2048);
         if (typeof body.fact!=="string" || !body.fact.trim() || body.fact.length>800)
           return json(res,400,{error:"Memory must be 1-800 characters"});
@@ -347,11 +404,11 @@ export function makeServer({store,config,key,promptFile="",maintenanceFile="/dat
             canRequest:(slots=1)=>models.available(selected.provider,slots),reserve:()=>models.reserve(selected.provider),
             streamNative:body.streamNative===true&&selected.nativeStreaming!==false&&["arli","nvidia","groq","cerebras","custom"].includes(selected.provider),onPreview:part=>sse(res,"preview",{text:part}),onDelta:part=>sse(res,"delta",{text:part}),activity:event=>{try{store.learning.recordSearch(conversationId,user.id,event);}catch{console.error("Could not record NAS research activity");}}});
           signal.throwIfAborted();
-          const saved=store.append(conversationId,"assistant",answer,{provider:selected.provider,requestedModel:selected.model,actualModel:trace.actualModel(),outcome:"completed",timing:trace.snapshot(),...(researched.task?{researchTask:researched.task}:{}),...(researched.agentEvidence?.length?{agentEvidence:researched.agentEvidence}:{}),...(researched.sources.length?{sources:researched.sources.map(({content,...source})=>source)}:{})});
+          const saved=store.append(conversationId,"assistant",answer,{provider:selected.provider,requestedModel:selected.model,actualModel:trace.actualModel(),outcome:"completed",memoryEngine:hindsight.config().mode,timing:trace.snapshot(),...(researched.task?{researchTask:researched.task}:{}),...(researched.agentEvidence?.length?{agentEvidence:researched.agentEvidence}:{}),...(researched.sources.length?{sources:researched.sources.map(({content,...source})=>source)}:{})});
           if(retryUser?.inference?.outcome==="failed")store.recordInference(user.id,null);
           store.library.markRecalled(memory.ids);
           try{store.learning.recordRecall(conversationId,saved.id,memory.auditLines);}catch{console.error('Could not record NAS memory recall activity');}
-          try{if(researched.local||store.messages(conversationId,80).some(m=>m.inference?.sources?.some(s=>s.kind==="notion"||s.kind==="cached-web")))store.learning.recordKnowledgeSkip(conversationId,saved.id);else {const useHindsight=hindsight.config().mode==="hindsight";if(useHindsight)hindsight.enqueue(user,conversationId,store.learning.getStatus().settings.user);store.learning.enqueue(user,saved,conversationId,prior?.role==="assistant"?prior.content:"",{skipUser:useHindsight});}}catch{console.error("Could not queue NAS memory extraction");}
+          try{if(researched.local||store.messages(conversationId,80).some(m=>m.inference?.sources?.some(s=>s.kind==="notion"||s.kind==="cached-web")))store.learning.recordKnowledgeSkip(conversationId,saved.id);else {const useHindsight=hindsight.config().mode==="hindsight";if(useHindsight){const prefs=hindsight.config();hindsight.enqueue(user,conversationId,prefs.capture);if(prefs.captureCharacter&&eligibleTurn(user.content,saved.content,{user:false,character:true}).character)hindsight.enqueue(saved,conversationId,true,"mikan-experimental-character");}else store.learning.enqueue(user,saved,conversationId,prior?.role==="assistant"?prior.content:"");}}catch{console.error("Could not queue NAS memory extraction");}
           sse(res,"done",{message:saved});
         } catch(error) {
           // Do not leak upstream response bodies or credentials to the browser.
@@ -376,7 +433,7 @@ export function makeServer({store,config,key,promptFile="",maintenanceFile="/dat
   });
   server.requestTimeout=30000;
   const timer=setInterval(()=>{
-    if(maintenance()||unavailable()||hindsight.status().busy||activeWrites>0||Date.now()-lastInteractionAt<memoryIdleMs)return;
+    if(hindsight.config().mode!=="sqlite"||maintenance()||unavailable()||activeWrites>0||Date.now()-lastInteractionAt<memoryIdleMs)return;
     let selected;try{
       selected=store.learning.settings().extractionProvider==="groq"
         ?{...models.configFor("groq","openai/gpt-oss-20b"),reasoningEffort:"low"}
@@ -399,7 +456,7 @@ export function makeServer({store,config,key,promptFile="",maintenanceFile="/dat
     });
   },memoryPollMs);
   timer.unref();
-  const dreamTimer=setInterval(()=>{if(maintenance()||unavailable()||activeWrites)return;const allowLlm=models.available(hindsight.backend?.()==="local"?models.view().provider:"nvidia",3);if(!allowLlm&&hindsight.backend?.()!=="local")return;void hindsight.tick({idleMs:Date.now()-lastInteractionAt,consent:store.learning.getStatus().settings.user,allowLlm}).catch(()=>console.error("Hindsight background worker failed"));},30000);
+  const dreamTimer=setInterval(()=>{if(maintenance()||unavailable()||activeWrites)return;const allowLlm=models.available(hindsight.backend?.()==="local"?models.view().provider:"nvidia",3);if(!allowLlm&&hindsight.backend?.()!=="local")return;void hindsight.tick({idleMs:Date.now()-lastInteractionAt,consent:hindsight.config().capture,characterConsent:hindsight.config().captureCharacter,allowLlm}).catch(()=>console.error("Hindsight background worker failed"));},30000);
   dreamTimer.unref();server.once("close",()=>{clearInterval(timer);clearInterval(dreamTimer);memoryAbort?.abort();});
   return server;
 }

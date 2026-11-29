@@ -52,7 +52,7 @@ export async function executeNasTurn({store,conversationId,question,selected,mod
     return {history:boundedHistory(rawHistory,selected.historyChars),rawHistory};
   });
   const onDemand=modelLed&&!!memoryEngine&&retrievalStrategy==="on-demand";
-  const initialMemory=onDemand?{...store.library.context(question,conversationId,{modelLed:true,foundationalOnly:true,includeSessions:false}),engine:"on-demand"}:await retrieveNasMemory({store,conversationId,question,history,modelLed,memoryEngine,signal,activity,trace});
+  const initialMemory=onDemand?{text:"",ids:[],auditLines:[],engine:"on-demand"}:await retrieveNasMemory({store,conversationId,question,history,modelLed,memoryEngine,signal,activity,trace});
   if(onDemand)activity({title:"Memory engine",detail:"on-demand · no automatic recall",lines:[]});
   if(modelLed)return companionTurn({store,conversationId,question,history,rawHistory,memory:initialMemory,memoryEngine,profile:currentProfile(promptFile,store),selected,mode,requestModel,reserve,canRequest,search,read,knowledge,trace,onDelta,activity,signal,now,onPreview,streamNative});
   // Explicit compatibility engine for providers without native tool support.
