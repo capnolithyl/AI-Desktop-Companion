@@ -1,6 +1,6 @@
 # Mikan Launcher — living feature reference
 
-**Source baseline:** v1.3.0 (versionCode 61), Mikan Cinema Jellyfin widget, 2026-11-29. See Git history for implementation commit.
+**Source baseline:** v1.4.0 (versionCode 62), optional two-dimensional Home map, 2026-11-29. See Git history for implementation commit.
 **Development:** [PR #117](https://github.com/capnolithyl/AI-Desktop-Companion/pull/117), branch `feature/mikan-launcher-v01`. Check current branch and Gradle version before changing this document.
 **Purpose:** a free, personal, offline-first Android launcher inspired by the Mikan OS home-screen mockup. Separate from Pocket Mikan, desktop Mikan and the NAS. This document tracks the launcher only.
 
@@ -399,3 +399,8 @@ This is the canonical launcher feature inventory alongside the code; Trello trac
 - Metadata stays in memory, bounded image response and decode dimensions, 6 MiB memory poster cache, no video decoding or streaming by launcher. Foreground relevant refresh every five minutes, manual refresh, selected view fetch on demand; expired/failed status surfaced. Opens matching Jellyfin web details or home; browser login may be required separately. Native playback deep linking deferred.
 - Optional Mikan cinema remarks (default off) use fresh selected-view media only, with local expressions and tap-to-open; no inference, no Beholder dependency. No private credentials, filter data or media included in portable layout backup.
 - Device validation pending: supported server version, trusted HTTPS/Tailscale access, login and relaunch, library filters, episode progress and artwork, empty states and paging, random unwatched, details links, disconnect and remarks. No NAS or server configuration change.
+
+### v1.4.0 — Spatial Home
+- Optional Settings > Home > 2D home pages (off by default); Arrange page map opens a 5 × 5 map, tap a page then a square to move or swap its position. Existing numeric page content, widgets and slots are unchanged. Default starts Home in the middle, with the next four pages right, below, left and above. Up to 25 pages supported by spatial mode (existing editor page limit unchanged); larger restored layouts fall back to horizontal. No automatic creation or deletion of pages by the map.
+- Directional swipe transitions and arrow controls near dock. Vertical swipes navigate only if started in the Home viewport at the relevant scroll boundary; otherwise normal scrolling wins. Drawer swipe remains available from the dock/search region. Existing task folder strip, music slider, native widget protections retained. Center map button jumps directly to any page; long-press to arrange. Gaps are skipped along the current row or column; isolated pages can still be reached by map. Home/Back returns to page 1. Map positions are portable in layout backup; turning mode off restores original horizontal navigation.
+- Phone validation pending: both layout modes, vertical/horizontal swipes, scrollable widgets, drawer gesture, animation and reduced-motion behavior, add/remove pages, map swaps, backup restore and existing page content. Unit coverage added for page map and edge-scroll rules.
