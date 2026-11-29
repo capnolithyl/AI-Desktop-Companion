@@ -141,6 +141,58 @@ export function makeServer({store,config,key,promptFile="",maintenanceFile="/dat
         if(Buffer.byteLength(JSON.stringify(clean,null,2),"utf8")>8*1024*1024)return json(res,413,{error:"Memory diagnostic export exceeds 8 MB. No file was downloaded; use smaller individual chat exports for now."});
         return json(res,200,clean);
       }
+      // Owner-authenticated native Hindsight library. Never accept arbitrary bank names.
+      if(path.startsWith("/api/hindsight/library")){
+        if(hindsight.config().mode!=="hindsight")return json(res,409,{error:"Select Hindsight as the active memory engine"});
+        const q=new URL(req.url,"http://localhost").searchParams,scope=q.get("scope")??"owner",backend=hindsight.backend?.()??"legacy";
+        if(!["owner","character"].includes(scope))return json(res,400,{error:"Invalid memory bank"});
+        if(q.get("backend")!==backend)return json(res,409,{error:"Memory backend changed. Refresh the library."});
+        const bank=scope==="character"?"mikan-experimental-character":"mikan-experimental-user";
+        const checkBackend=()=>hindsight.config().mode==="hindsight"&&(hindsight.backend?.()??"legacy")===backend;
+        const id=q.get("id");
+        if(id!==null&&!/^[A-Za-z0-9_-]{1,128}$/.test(id))return json(res,400,{error:"Invalid memory ID"});
+        if(req.method==="GET"&&path==="/api/hindsight/library"){
+          if(id){
+            const item=await hindsight.client.getMemory(bank,id);
+            if(!checkBackend())return json(res,409,{error:"Memory backend changed"});
+            return json(res,200,{backend,item});
+          }
+          const offset=Number(q.get("offset")??0),limit=Number(q.get("limit")??25),query=(q.get("q")??"").trim(),type=q.get("type")??"";
+          if(!Number.isSafeInteger(offset)||offset<0||offset>1000000||!Number.isSafeInteger(limit)||limit<1||limit>100||query.length>400||!["","world","experience","observation"].includes(type))return json(res,400,{error:"Invalid memory filters"});
+          const result=await hindsight.client.listMemories(bank,{offset,limit,q:query,type});
+          const items=result?.items??result?.memories;
+          if(!Array.isArray(items)||items.length>limit)return json(res,502,{error:"Hindsight returned an invalid library page"});
+          if(!checkBackend())return json(res,409,{error:"Memory backend changed"});
+          return json(res,200,{backend,scope,offset,limit,total:Number.isSafeInteger(result.total)?result.total:null,items});
+        }
+        if(req.method==="GET"&&path==="/api/hindsight/library/capabilities"){
+          let curate=false;try{curate=await hindsight.client.curationSupported();}catch{/* unsupported or unavailable */}
+          if(!checkBackend())return json(res,409,{error:"Memory backend changed"});
+          return json(res,200,{curate});
+        }
+        if(req.method==="POST"&&path==="/api/hindsight/library/recall"){
+          const body=await readJson(req,4096);
+          if(typeof body.query!=="string"||!body.query.trim()||body.query.length>400||containsCredential(body.query)||!eligibleTurn(body.query,"",{user:true,character:false}).user)return json(res,400,{error:"Recall query is empty, too long or blocked by the privacy filter"});
+          if(!checkBackend())return json(res,409,{error:"Memory backend changed"});
+          const result=await hindsight.context({question:body.query,history:[],scope,explicitRecall:true});
+          if(!checkBackend())return json(res,409,{error:"Memory backend changed"});
+          return json(res,200,{items:result.auditLines.map(line=>JSON.parse(line)),diagnostics:result.recallDiagnostics});
+        }
+        if(req.method==="PATCH"&&path==="/api/hindsight/library"&&id){
+          if(unavailable())return json(res,409,{error:"Wait for the current memory or chat operation"});
+          const body=await readJson(req,12000);
+          if(body?.confirm!==true||!["edit","invalidate","restore"].includes(body.action))return json(res,400,{error:"Explicit memory curation confirmation required"});
+          if(body.action==="edit"&&(typeof body.text!=="string"||!body.text.trim()||body.text.length>4000||containsCredential(body.text)))return json(res,400,{error:"Memory text must be 1–4000 characters without credentials"});
+          if(!await hindsight.client.curationSupported())return json(res,409,{error:"Installed Hindsight API does not advertise memory curation"});
+          if(!checkBackend())return json(res,409,{error:"Memory backend changed"});
+          const item=await hindsight.client.getMemory(bank,id);
+          if(!["world","experience"].includes(item?.fact_type??item?.type))return json(res,400,{error:"Derived observations cannot be edited directly. Curate their source facts."});
+          if(!checkBackend()||unavailable())return json(res,409,{error:"Memory backend changed or became busy"});
+          await hindsight.client.curate(bank,id,body.action==="edit"?{text:body.text.trim()}:{state:body.action==="invalidate"?"invalidated":"valid"});
+          return json(res,200,{ok:true});
+        }
+        return json(res,404,{error:"Unknown library operation"});
+      }
       if(req.method==="GET"&&path==="/api/hindsight")return json(res,200,hindsight.status());
       if(path==="/api/hindsight/import"){
         if(!hindsight.importer)return json(res,404,{error:"Local importer unavailable"});
@@ -163,7 +215,7 @@ export function makeServer({store,config,key,promptFile="",maintenanceFile="/dat
         }
       }
       if(req.method==="POST"&&path==="/api/hindsight/probe"){const body=await readJson(req,1024);return json(res,200,await hindsight.probe(body?.backend));}
-      if(req.method==="PUT"&&path==="/api/hindsight"){const body=await readJson(req,2048);if(unavailable())return json(res,409,{error:"Wait for current operation"});return json(res,200,await hindsight.save(body));}
+      if(req.method==="PUT"&&path==="/api/hindsight"){const body=await readJson(req,2048);if(unavailable()||activeWrites>1)return json(res,409,{error:"Wait for current operation"});return json(res,200,await hindsight.save(body));}
       if(req.method==="GET"&&path==="/api/updates")return json(res,200,{build:BUILD,...updates.get()});
       if(req.method==="POST"&&path==="/api/updates"){
         const body=await readJson(req,1024);
@@ -348,7 +400,7 @@ export function makeServer({store,config,key,promptFile="",maintenanceFile="/dat
             canRequest:(slots=1)=>models.available(selected.provider,slots),reserve:()=>models.reserve(selected.provider),
             streamNative:body.streamNative===true&&selected.nativeStreaming!==false&&["arli","nvidia","groq","cerebras","custom"].includes(selected.provider),onPreview:part=>sse(res,"preview",{text:part}),onDelta:part=>sse(res,"delta",{text:part}),activity:event=>{try{store.learning.recordSearch(conversationId,user.id,event);}catch{console.error("Could not record NAS research activity");}}});
           signal.throwIfAborted();
-          const saved=store.append(conversationId,"assistant",answer,{provider:selected.provider,requestedModel:selected.model,actualModel:trace.actualModel(),outcome:"completed",timing:trace.snapshot(),...(researched.task?{researchTask:researched.task}:{}),...(researched.agentEvidence?.length?{agentEvidence:researched.agentEvidence}:{}),...(researched.sources.length?{sources:researched.sources.map(({content,...source})=>source)}:{})});
+          const saved=store.append(conversationId,"assistant",answer,{provider:selected.provider,requestedModel:selected.model,actualModel:trace.actualModel(),outcome:"completed",memoryEngine:hindsight.config().mode,timing:trace.snapshot(),...(researched.task?{researchTask:researched.task}:{}),...(researched.agentEvidence?.length?{agentEvidence:researched.agentEvidence}:{}),...(researched.sources.length?{sources:researched.sources.map(({content,...source})=>source)}:{})});
           if(retryUser?.inference?.outcome==="failed")store.recordInference(user.id,null);
           store.library.markRecalled(memory.ids);
           try{store.learning.recordRecall(conversationId,saved.id,memory.auditLines);}catch{console.error('Could not record NAS memory recall activity');}
