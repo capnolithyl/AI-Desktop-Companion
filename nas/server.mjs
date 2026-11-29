@@ -78,7 +78,7 @@ export function makeServer({store,config,key,promptFile="",maintenanceFile="/dat
     try{await Promise.race([task,new Promise((_,reject)=>{listener=()=>reject(signal.reason);signal.addEventListener("abort",listener,{once:true});})]);}
     finally{signal.removeEventListener("abort",listener);}
   };
-  const operations=()=>({memoryEngine:hindsight.config().mode,busy:foregroundUnavailable(),memoryBusy:store.learning.isRunning()||!!memoryTask,activeChat:activeChat?{id:activeChat.id,stopping:activeChat.controller.signal.aborted}:null});
+  const operations=()=>({memoryEngine:hindsight.config().mode,hindsightBackend:hindsight.backend?.()??"legacy",busy:foregroundUnavailable(),memoryBusy:store.learning.isRunning()||!!memoryTask,activeChat:activeChat?{id:activeChat.id,stopping:activeChat.controller.signal.aborted}:null});
   const requestModel=async(args,source="chat")=>{
     const startedAt=Date.now();let usage=null,failed=true,headersMs=null,firstOutputMs=null,actualModel=null,streamed=null,responseMetadata=null;
     try{
@@ -172,7 +172,7 @@ export function makeServer({store,config,key,promptFile="",maintenanceFile="/dat
         }
         if(req.method==="POST"&&path==="/api/hindsight/library/recall"){
           const body=await readJson(req,4096);
-          if(typeof body.query!=="string"||!body.query.trim()||body.query.length>400||containsCredential(body.query)||!eligibleTurn(body.query,"",{user:true,character:false}).user)return json(res,400,{error:"Recall query is empty, too long or blocked by the privacy filter"});
+          if(typeof body?.query!=="string"||!body.query.trim()||body.query.length>400||containsCredential(body.query)||!eligibleTurn(body.query,"",{user:true,character:false}).user)return json(res,400,{error:"Recall query is empty, too long or blocked by the privacy filter"});
           if(!checkBackend())return json(res,409,{error:"Memory backend changed"});
           const result=await hindsight.context({question:body.query,history:[],scope,explicitRecall:true});
           if(!checkBackend())return json(res,409,{error:"Memory backend changed"});
@@ -315,8 +315,9 @@ export function makeServer({store,config,key,promptFile="",maintenanceFile="/dat
         const value=await readJson(req,2048);
         return json(res,200,store.learning.setSettings(value));
       }
-      if(req.method==="POST"&&path==="/api/learning/retry")return json(res,200,store.learning.retry());
+      if(req.method==="POST"&&path==="/api/learning/retry"){if(hindsight.config().mode!=="sqlite")return json(res,409,{error:"SQLite Legacy is inactive"});return json(res,200,store.learning.retry());}
       if(req.method==="POST"&&path==="/api/learning/review"){
+        if(hindsight.config().mode!=="sqlite")return json(res,409,{error:"SQLite Legacy is inactive"});
         const body=await readJson(req,2048);
         if(unavailable())return json(res,409,{error:"Wait for the current model request"});
         return json(res,200,store.learning.resolve(body.id,body.action));
@@ -327,11 +328,13 @@ export function makeServer({store,config,key,promptFile="",maintenanceFile="/dat
         const body=await readJson(req,3500000);
         if(unavailable()) return json(res,409,{error:"Wait for the current model request before changing memories"});
         if(!body||typeof body.action!=="string")return json(res,400,{error:"Invalid memory request"});
+        if(hindsight.config().mode==="hindsight"&&body.action!=="deleteChat")return json(res,409,{error:"SQLite Legacy is inactive; switch engines to edit its library."});
         return json(res,200,store.library.execute(body.action,body.args??{}));
       }
       if (req.method==="GET" && path==="/api/memories")
         return json(res,200,{memories:store.listMemories()});
       if (req.method==="POST" && path==="/api/memories") {
+        if(hindsight.config().mode==="hindsight")return json(res,409,{error:"SQLite Legacy is inactive"});
         const body=await readJson(req,2048);
         if (typeof body.fact!=="string" || !body.fact.trim() || body.fact.length>800)
           return json(res,400,{error:"Memory must be 1-800 characters"});
