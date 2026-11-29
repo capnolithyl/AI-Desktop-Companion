@@ -12,12 +12,12 @@ import org.json.*;
 /** Deliberately limited to portable launcher configuration, not private endpoints or artwork. */
 final class LauncherBackup {
     private static final int LIMIT=1024*1024;
-    private static final Set<String> BOOL=new HashSet<>(Arrays.asList("themed","showFavoritesLabel","floatingDock","pairWidgets","pairTop","pairBottom","weatherF","agendaTitles","badges","showSystemStats","mikanRemarks","mikanNotifyHints","mikanWeatherHints","mikanCalendarHints","mikanExpressions","mikanBatteryHints","mikanHolidayHints","mikanDeliveryHints","mikanWebHints","mixedHome","drawerIndex","briefingNotify","dreamHoliday","dreamBattery","dreamShift","dreamWeather","dreamAlarm","driveAuto"));
+    private static final Set<String> BOOL=new HashSet<>(Arrays.asList("themed","showFavoritesLabel","floatingDock","pairWidgets","pairTop","pairBottom","weatherF","agendaTitles","badges","showSystemStats","mikanRemarks","mikanNotifyHints","mikanWeatherHints","mikanCalendarHints","mikanExpressions","mikanBatteryHints","mikanHolidayHints","mikanDeliveryHints","mikanWebHints","mixedHome","spatialHome","drawerIndex","briefingNotify","dreamHoliday","dreamBattery","dreamShift","dreamWeather","dreamAlarm","driveAuto"));
     private static final Set<String> PAGES=new HashSet<>(Arrays.asList("clockPage","mikanPage","musicPage","weatherPage","agendaPage","devicePage","tasksPage","briefingPage","contactsPage","feastPage","cinemaPage"));
     private static final String ICON="iconStyle:";
     private static boolean component(String key){return key.length()<=512&&ComponentName.unflattenFromString(key)!=null&&!key.contains("\n")&&!key.contains("\r");}
     private static boolean folder(String key){return key.matches("folder:[0-9a-fA-F-]{36}");}
-    private static boolean known(String k){return BOOL.contains(k)||PAGES.contains(k)||Arrays.asList("columns","dockCount","minPages","homeRows","iconSize","sectionOrder","wallpaper","favorites","foldersV1","homeSlotsV1","mixedGridV1","drawerSort","drawerColumns","drawerHiddenV1","drawerCategoriesV1","dreamArtMode","dreamStyle","dreamClockSize","dreamArtworkSize","dreamBackground","dreamBlend","dreamMotion").contains(k);}
+    private static boolean known(String k){return BOOL.contains(k)||PAGES.contains(k)||Arrays.asList("columns","dockCount","minPages","homeRows","iconSize","sectionOrder","wallpaper","favorites","foldersV1","homeSlotsV1","spatialMapV1","mixedGridV1","drawerSort","drawerColumns","drawerHiddenV1","drawerCategoriesV1","dreamArtMode","dreamStyle","dreamClockSize","dreamArtworkSize","dreamBackground","dreamBlend","dreamMotion").contains(k);}
     private static int integer(Object value,int min,int max)throws IOException{
         if(!(value instanceof Number))throw new IOException("Expected integer");
         double n=((Number)value).doubleValue();if(n!=Math.rint(n)||n<min||n>max)throw new IOException("Out of range");
@@ -48,6 +48,9 @@ final class LauncherBackup {
             }
             case "drawerCategoriesV1":{
                 if(!(v instanceof String))throw new IOException("Invalid categories");Map<String,String> categories=DrawerData.categories((String)v);for(String item:categories.keySet())if(!component(item))throw new IOException("Invalid app");return DrawerData.encode(categories);
+            }
+            case "spatialMapV1":{
+                if(!(v instanceof String))throw new IOException("Invalid page map");return HomePageMap.checked((String)v);
             }
             case "mixedGridV1":{
                 if(!(v instanceof String))throw new IOException("Invalid mixed grid");MixedLayout layout=MixedLayout.parse((String)v);
