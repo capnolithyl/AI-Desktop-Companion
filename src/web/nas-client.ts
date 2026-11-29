@@ -48,6 +48,12 @@ export type HindsightStatus=HindsightSettings&{selectedBackend?:"legacy"|"local"
 export type HindsightMemory={id:string;text:string;fact_type?:string;type?:string;state?:string;context?:string;document_id?:string|null;mentioned_at?:string|null;occurred_start?:string|null;occurred_end?:string|null;created_at?:string|null;edited_at?:string|null;tags?:string[];metadata?:Record<string,unknown>;source_fact_ids?:string[];source_memory_ids?:string[];entities?:unknown[]};
 export type HindsightLibraryPage={backend:"legacy"|"local";scope:"owner"|"character";offset:number;limit:number;total:number|null;items:HindsightMemory[]};
 export type HindsightLibraryFilters={backend:"legacy"|"local";scope:"owner"|"character";offset?:number;limit?:number;q?:string;type?:string};
+export type AuditSettings={enabled:boolean;provider:"groq"|"active";dailyBatches:number};
+export type AuditEvidence={kind:string;role:string;date:string|null;text:string;truncated?:boolean};
+export type AuditRecord={id:string;bank:string;memory:HindsightMemory;fingerprint:string;reviewHash:string;evidence:AuditEvidence[];sources:{id:string;text:string;evidence:AuditEvidence[]}[];sourceCount:number};
+export type AuditBatch={schema:"mikan-memory-audit-batch";version:1;batchId:string;backend:"legacy"|"local";createdAt:string;instructions:string;records:AuditRecord[]};
+export type AuditFinding={id:string;bank:string;fingerprint:string;action:"correct"|"retire"|"review";status:"pending"|"uncertain"|"stale";reason:string;evidence:string;correction:string;record:AuditRecord;reviewer:string};
+export type AuditStatus={backend:"legacy"|"local";settings:AuditSettings;running:boolean;lastError:string;coverage:{total:number;reviewed:number;remaining:number;blocked:number;scannedAt:number}|null;reviewed:number;pending:number;findings:AuditFinding[];externalPending:boolean;batchesToday:number};
 export type BrainScenario={id:string;number:number;label:string;group:string;turns:number;supported:boolean};
 export type BrainStep={hindsightEvidence?:string[];memoryEngine?:string;user:string;researchTask?:unknown;answer?:string;error?:string;timing:NasTiming;actualModel:string|null;selectedMemoryIds?:number[];sources?:(NasSource&{content:string})[];events:{title:string;detail:string;lines:string[]}[]};
 export type ProviderQuota={provider:CloudProvider;observedAt:number;requestsLastMinute:number;minuteLimit:number|null;remainingMinute:number|null;requestsToday:number|null;dayLimit:number|null;remainingDay:number|null;cooldownUntil:number|null;waitMs:number;reason:string|null;lastResponse:ProviderResponse|null;lastRejection:ProviderResponse|null};
@@ -77,6 +83,8 @@ export class NasClient {
   hindsightCuration(filters:HindsightLibraryFilters){return this.json<{curate:boolean}>(this.hindsightLibraryPath(filters,"/capabilities"));}
   hindsightCurate(filters:HindsightLibraryFilters,id:string,action:"edit"|"invalidate"|"restore",text?:string){return this.json<{ok:boolean}>(this.hindsightLibraryPath(filters,"",id),{method:"PATCH",body:JSON.stringify({action,text,confirm:true})});}
   hindsightRecall(filters:HindsightLibraryFilters,query:string){return this.json<{items:HindsightMemory[];diagnostics:{bank:string;status:string;count:number;elapsedMs:number}[]}>(this.hindsightLibraryPath(filters,"/recall"),{method:"POST",body:JSON.stringify({query})});}
+  memoryAudit(){return this.json<AuditStatus>("hindsight/audit");}
+  auditAction<T=AuditStatus>(backend:"legacy"|"local",action:string,args:object={}){return this.json<T>("hindsight/audit",{method:"POST",body:JSON.stringify({backend,action,...args}),signal:AbortSignal.timeout(180000)});}
   hindsightImport(){return this.json<HindsightImportStatus>("hindsight/import");}
   previewHindsightImport(categories:ImportCategory[],page=0){return this.json<HindsightImportPreview>("hindsight/import",{method:"POST",body:JSON.stringify({action:"preview",categories,page})});}
   changeHindsightImport(action:string,args:object={}){return this.json<HindsightImportStatus>("hindsight/import",{method:"POST",body:JSON.stringify({action,...args})});}
