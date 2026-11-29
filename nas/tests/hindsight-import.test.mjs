@@ -47,14 +47,14 @@ test("local preview, explicit consent, source preservation and distinct banks",a
     const base={text:"Pinned context",ids:[],auditLines:[]};
     const fallback=async()=>{fallbackCalls++;return {text:"fallback",ids:[],auditLines:[]};};
     const result=await h.context({question:"favorite color",history:[],base,fallback});
-    assert.match(result.text,/Owner likes metal/);assert.doesNotMatch(result.text,/Mikan likes orange|fallback/);
+    assert.match(result.text,/Owner likes metal/);assert.doesNotMatch(result.text,/Mikan likes orange|fallback|Pinned context/);
     assert.equal(fallbackCalls,0);assert.equal(result.recallDiagnostics[0].bank,"owner");
     const self=await h.context({question:"favorite color",history:[],base,fallback,scope:"character",explicitRecall:true});
     assert.match(self.text,/MIKAN CHARACTER MEMORY/);assert.match(self.text,/Mikan likes orange/);
     assert.doesNotMatch(self.text,/Owner likes metal/);assert.equal(fallbackCalls,0);assert.equal(self.recallDiagnostics[0].bank,"character");
-    ownerMode="empty";const empty=await h.context({question:"unrelated topic",history:[],base,fallback});assert.equal(empty.text,"Pinned context");assert.equal(empty.engine,"hindsight");assert.equal(fallbackCalls,0);assert.equal(empty.recallDiagnostics[0].status,"empty");
-    const explicit=await h.context({question:"missing fact",history:[],base,fallback,explicitRecall:true});assert.equal(explicit.engine,"sqlite-fallback");assert.equal(fallbackCalls,1);
-    ownerMode="timeout";const timed=await h.context({question:"missing fact",history:[],base,fallback});assert.equal(timed.engine,"sqlite-fallback");assert.equal(timed.recallDiagnostics[0].status,"timeout");assert.equal(fallbackCalls,2);assert.equal(h.status().lastRecallBanks[0].status,"timeout");
+    ownerMode="empty";const empty=await h.context({question:"unrelated topic",history:[],base,fallback});assert.equal(empty.text,"");assert.equal(empty.engine,"hindsight");assert.equal(fallbackCalls,0);assert.equal(empty.recallDiagnostics[0].status,"empty");
+    const explicit=await h.context({question:"missing fact",history:[],base,fallback,explicitRecall:true});assert.equal(explicit.engine,"hindsight");assert.equal(explicit.text,"");assert.equal(fallbackCalls,0);
+    ownerMode="timeout";const timed=await h.context({question:"missing fact",history:[],base,fallback});assert.equal(timed.engine,"hindsight");assert.equal(timed.text,"");assert.equal(timed.recallDiagnostics[0].status,"timeout");assert.equal(fallbackCalls,0);assert.equal(h.status().lastRecallBanks[0].status,"timeout");
   }finally{store.db.close();}
 });
 test("preview invalidation, changed sources, pause/resume and interrupted submissions",()=>{
