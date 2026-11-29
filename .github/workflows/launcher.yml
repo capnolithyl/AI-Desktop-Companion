@@ -70,6 +70,12 @@ jobs:
           mkdir -p /tmp/mikan-spatial-tests
           javac -d /tmp/mikan-spatial-tests launcher/app/src/main/java/dev/capnolithyl/mikan/launcher/HomePageMap.java launcher/tests/HomePageMapTest.java
           java -cp /tmp/mikan-spatial-tests dev.capnolithyl.mikan.launcher.HomePageMapTest
+      - name: Test ChatGPT link validation and exporter syntax
+        run: |
+          mkdir -p /tmp/mikan-chatgpt-tests
+          javac -d /tmp/mikan-chatgpt-tests launcher/app/src/main/java/dev/capnolithyl/mikan/launcher/ChatGptLinks.java launcher/tests/ChatGptLinksTest.java
+          java -cp /tmp/mikan-chatgpt-tests dev.capnolithyl.mikan.launcher.ChatGptLinksTest
+          node --check launcher/chatgpt-sidebar-extension/popup.js
       - name: Test Mikan Cinema rules
         run: |
           mkdir -p /tmp/mikan-cinema-tests
