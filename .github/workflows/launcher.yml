@@ -65,6 +65,11 @@ jobs:
           mkdir -p /tmp/mikan-task-tests
           javac -d /tmp/mikan-task-tests launcher/app/src/main/java/dev/capnolithyl/mikan/launcher/LocalTasks.java launcher/tests/LocalTasksTest.java
           java -cp /tmp/mikan-task-tests dev.capnolithyl.mikan.launcher.LocalTasksTest
+      - name: Test Heroes Feast kitchen rules
+        run: |
+          mkdir -p /tmp/mikan-feast-tests
+          javac -d /tmp/mikan-feast-tests launcher/app/src/main/java/dev/capnolithyl/mikan/launcher/FeastRules.java launcher/tests/FeastRulesTest.java
+          java -cp /tmp/mikan-feast-tests dev.capnolithyl.mikan.launcher.FeastRulesTest
       - name: Test daily briefing rules
         run: |
           mkdir -p /tmp/mikan-briefing-tests
