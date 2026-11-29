@@ -35,6 +35,17 @@ public final class HomePageMapTest {
             int next=loop.neighbor(page,dir[0],dir[1],true);
             if(next>=0)check(next!=page&&loop.neighbor(next,-dir[0],-dir[1],true)==page);
         }
+        HomePageMap.Names names=HomePageMap.Names.parse("");
+        check(names.label(0).equals("Page 1"));
+        names.set(0,"  Home  ");names.set(2,"Cinema: films");names.set(4,"Beholder");
+        check(HomePageMap.Names.checked(names.encode()).label(2).equals("Cinema: films"));
+        names.swap(0,2);check(names.label(0).equals("Cinema: films")&&names.label(2).equals("Home"));
+        names.remove(1);check(names.label(1).equals("Home")&&names.label(3).equals("Beholder"));
+        names.set(0,"");check(names.label(0).equals("Page 1"));
+        for(String bad:Arrays.asList("0:a\n0:b","-1:a","1000:a","0:","0:hello\rworld","0:1234567890123456789012345")){
+            try{HomePageMap.Names.checked(bad);throw new AssertionError("Accepted "+bad);}catch(IllegalArgumentException expected){}
+        }
+        check(HomePageMap.Names.parse("bad").label(0).equals("Page 1"));
         System.out.println("HomePageMap tests passed");
     }
 }

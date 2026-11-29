@@ -432,14 +432,14 @@ public class HomeActivity extends Activity {
         LinearLayout dots=horizontal();dots.setGravity(Gravity.CENTER);
         if(count>8){
             TextView counter=text((homePage+1)+" / "+count,13,MUTED,true);counter.setGravity(Gravity.CENTER);counter.setPadding(dp(12),0,dp(12),0);
-            counter.setContentDescription("Page "+(homePage+1)+" of "+count+". Choose page");counter.setOnClickListener(v->{String[] labels=new String[count];for(int i=0;i<count;i++)labels[i]="Page "+(i+1);new AlertDialog.Builder(this).setTitle("Go to page").setSingleChoiceItems(labels,homePage,(dialog,i)->{dialog.dismiss();goToPage(i);}).setNegativeButton("Cancel",null).show();});
+            counter.setContentDescription("Page "+(homePage+1)+" of "+count+". Choose page");counter.setOnClickListener(v->{String[] labels=new String[count];for(int i=0;i<count;i++)labels[i]=pageLabel(i);new AlertDialog.Builder(this).setTitle("Go to page").setSingleChoiceItems(labels,homePage,(dialog,i)->{dialog.dismiss();goToPage(i);}).setNegativeButton("Cancel",null).show();});
             dots.addView(counter,new LinearLayout.LayoutParams(-2,-1));
         }else for(int i=0;i<count;i++){
             final int target=i;boolean selected=i==homePage;
             FrameLayout hit=new FrameLayout(this);View dot=new View(this);dot.setBackground(shape(selected?PEACH:0xff967a69,10,false));
             int diameter=dp(selected?9:6);hit.addView(dot,new FrameLayout.LayoutParams(diameter,diameter,Gravity.CENTER));
             dots.addView(hit,new LinearLayout.LayoutParams(dp(30),-1));hit.setSelected(selected);hit.setFocusable(true);
-            hit.setContentDescription("Page "+(i+1)+" of "+count+(selected?", current page":""));
+            hit.setContentDescription(pageLabel(i)+", "+(i+1)+" of "+count+(selected?", current page":""));
             hit.setOnClickListener(v->goToPage(target));
         }
         nav.addView(dots,new LinearLayout.LayoutParams(-2,dp(36)));
@@ -1054,7 +1054,7 @@ public class HomeActivity extends Activity {
                 settingsUi.row(body,"Manage local tasks","Add, edit or complete tasks",tasks::manage);
                 settingsUi.heading(body,"ANDROID WIDGETS");
                 settingsUi.row(body,"Add Android widget","Choose an installed app's widget",()->chooseNativeWidgetPage());
-                for(NativeWidgets.Entry entry:nativeWidgets.entries())settingsUi.row(body,nativeWidgets.label(entry),"Page "+entry.page+" · "+entry.height+" dp",()->nativeWidgetOptions(entry));
+                for(NativeWidgets.Entry entry:nativeWidgets.entries())settingsUi.row(body,nativeWidgets.label(entry),pageLabel(entry.page-1)+" · "+entry.height+" dp",()->nativeWidgetOptions(entry));
                 settingsUi.note(body,"In mixed layout, move and resize Android widgets in Home edit mode. In section layout, widgets appear below the home grid. Manage page and removal here.");
                 settingsUi.heading(body,"TAP SHORTCUTS");
                 for(String kind:new String[]{"music","weather","clock"})settingsUi.row(body,widgetName(kind)+" opens",widgetTargetLabel(kind),()->chooseWidgetApp(kind,false));
@@ -1543,7 +1543,8 @@ public class HomeActivity extends Activity {
         LinearLayout bar=horizontal();bar.addView(action("Done",this::finishHomeEdit));TextView title=text("  Edit Home",21,CREAM,true);bar.addView(title,new LinearLayout.LayoutParams(0,-2,1));page.addView(bar);
         gap(page,8);page.addView(text("Drag or tap to move shortcuts. Tap − to remove. Changes save immediately.",13,MUTED,false));gap(page,10);
         page.addView(action(prefs.getBoolean("mixedHome",false)?"Back to live grid":"Move apps & widgets",()->{if(!prefs.getBoolean("mixedHome",false)){new AlertDialog.Builder(this).setTitle("Enable mixed grid?").setMessage("Apps and widgets share a scrollable grid. Your existing section layout remains available in Home settings.").setNegativeButton("Cancel",null).setPositiveButton("Enable",(d,i)->{enableMixedLayout();editingHome=false;editingMixed=true;mixedScrollY=0;showHome();}).show();}else{editingHome=false;editingMixed=true;mixedScrollY=0;showHome();}}));gap(page,6);
-        LinearLayout nav=horizontal();nav.addView(action("‹",()->editorPage(-1)));TextView position=text("Page "+(homePage+1)+" / "+editorPageCount(),15,CREAM,true);position.setGravity(Gravity.CENTER);nav.addView(position,new LinearLayout.LayoutParams(0,-2,1));nav.addView(action("›",()->editorPage(1)));page.addView(nav);gap(page,8);
+        LinearLayout nav=horizontal();nav.addView(action("‹",()->editorPage(-1)));TextView position=text(pageLabel(homePage)+" · "+(homePage+1)+"/"+editorPageCount(),15,CREAM,true);position.setMaxLines(2);position.setEllipsize(android.text.TextUtils.TruncateAt.END);position.setOnLongClickListener(v->{renameHomePage(homePage,this::showHomeEditor);return true;});position.setGravity(Gravity.CENTER);nav.addView(position,new LinearLayout.LayoutParams(0,-2,1));nav.addView(action("›",()->editorPage(1)));page.addView(nav);gap(page,8);
+        page.addView(action("Rename page",()->renameHomePage(homePage,this::showHomeEditor)));gap(page,6);
         if(spatialPages()){page.addView(action("Arrange 2D page map",()->openSpatialMap(true)));gap(page,6);}
         if(selectedSlot>=0){String selected=homeSlots.at(selectedSlot);App app=selected==null?null:find(selected);page.addView(text(app==null?"Select a shortcut":"Moving "+app.label+" · tap a cell",13,PEACH,true));gap(page,6);}
         ScrollView scroll=new ScrollView(this);LinearLayout body=vertical();scroll.addView(body);page.addView(scroll,new LinearLayout.LayoutParams(-1,0,1));
@@ -1644,6 +1645,7 @@ public class HomeActivity extends Activity {
         nativeWidgets.removePage(homePage+1);
         homeSlots.removeEmptyPage(homePage,slotCapacity());SharedPreferences.Editor changes=prefs.edit().putInt("minPages",count-1);
         if(count<=HomePageMap.CAPACITY)changes.putString("spatialMapV1",HomePageMap.resolve(prefs.getString("spatialMapV1",""),count).without(homePage));
+        HomePageMap.Names names=pageNames();names.remove(homePage);changes.putString("homePageNamesV1",names.encode());
         for(String key:WIDGET_PAGES){int value=widgetPage(key);if(value>homePage+1)changes.putInt(key,value-1);}
         changes.putString("homeSlotsV1",homeSlots.encode()).apply();selectedSlot=-1;homePage=Math.min(homePage,count-2);showHomeEditor();
     }
@@ -1651,17 +1653,18 @@ public class HomeActivity extends Activity {
         int other=homePage+direction;if(other<0||other>=editorPageCount())return;
         nativeWidgets.swapPages(homePage+1,other+1);
         homeSlots.swapPages(homePage,other,slotCapacity());SharedPreferences.Editor changes=prefs.edit().putInt("minPages",editorPageCount());
+        HomePageMap.Names names=pageNames();names.swap(homePage,other);changes.putString("homePageNamesV1",names.encode());
         for(String key:WIDGET_PAGES){int value=widgetPage(key);if(value==homePage+1)changes.putInt(key,other+1);else if(value==other+1)changes.putInt(key,homePage+1);}
         changes.putString("homeSlotsV1",homeSlots.encode()).apply();selectedSlot=-1;homePage=other;showHomeEditor();
     }
     private void chooseNativeWidgetPage(){
         int count=Math.min(20,Math.max(1,pageCount()));String[] pages=new String[count];
-        for(int i=0;i<count;i++)pages[i]="Page "+(i+1);
+        for(int i=0;i<count;i++)pages[i]=pageLabel(i);
         new AlertDialog.Builder(this).setTitle("Add Android widget to").setItems(pages,(d,i)->nativeWidgets.pick(i+1)).setNegativeButton("Cancel",null).show();
     }
     private void nativeWidgetOptions(NativeWidgets.Entry entry){
         new AlertDialog.Builder(this).setTitle(nativeWidgets.label(entry)).setItems(new String[]{"Move to page","Adjust height","Remove widget"},(d,i)->{
-            if(i==0){int count=Math.min(20,Math.max(1,pageCount()));String[] pages=new String[count];for(int j=0;j<count;j++)pages[j]="Page "+(j+1);
+            if(i==0){int count=Math.min(20,Math.max(1,pageCount()));String[] pages=new String[count];for(int j=0;j<count;j++)pages[j]=pageLabel(j);
                 new AlertDialog.Builder(this).setTitle("Move Android widget").setItems(pages,(dd,j)->{nativeWidgets.move(entry.id,j+1);refreshScreen();}).setNegativeButton("Cancel",null).show();
             }else if(i==1){
                 int[] sizes={96,128,160,200,240,320,400,480,600};String[] labels=new String[sizes.length];
@@ -1671,11 +1674,28 @@ public class HomeActivity extends Activity {
         }).setNegativeButton("Cancel",null).show();
     }
     private void moveEditorWidget(String key,String name){
-        String[] choices=new String[editorPageCount()];for(int i=0;i<choices.length;i++)choices[i]="Page "+(i+1);
+        String[] choices=new String[editorPageCount()];for(int i=0;i<choices.length;i++)choices[i]=pageLabel(i);
         new AlertDialog.Builder(this).setTitle("Move "+name).setItems(choices,(d,i)->{prefs.edit().putInt(key,i+1).apply();showHomeEditor();}).setNegativeButton("Cancel",null).show();
     }
     private int slotCapacity(){return prefs.getInt("columns",4)*prefs.getInt("homeRows",2);}
     private boolean spatialPages(){return prefs.getBoolean("spatialHome",false)&&pageCount()<=HomePageMap.CAPACITY;}
+    private HomePageMap.Names pageNames(){return HomePageMap.Names.parse(prefs.getString("homePageNamesV1",""));}
+    private String pageLabel(int page){return pageNames().label(page);}
+    private void renameHomePage(int target,Runnable onSaved){
+        HomePageMap.Names names=pageNames();
+        EditText input=new EditText(this);input.setSingleLine(true);input.setHint("Page "+(target+1));input.setText(names.custom(target));
+        input.setFilters(new android.text.InputFilter[]{new android.text.InputFilter.LengthFilter(HomePageMap.Names.MAX_LENGTH)});input.selectAll();
+        LinearLayout content=vertical();content.setPadding(dp(18),dp(8),dp(18),dp(8));content.addView(input);content.addView(text("Leave blank to restore the page number.",12,MUTED,false));
+        AlertDialog rename=new AlertDialog.Builder(this,R.style.MikanTaskDialog).setTitle("Rename page").setView(content).setNegativeButton("Cancel",null).setPositiveButton("Save",null).create();
+        rename.setOnShowListener(d->{
+            rename.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(v->{
+                try{names.set(target,input.getText().toString());}
+                catch(IllegalArgumentException ex){input.setError("Use a single line, up to 24 characters.");return;}
+                prefs.edit().putString("homePageNamesV1",names.encode()).apply();rename.dismiss();onSaved.run();
+            });
+        });
+        rename.show();
+    }
     private HomePageMap spatialMap(){return HomePageMap.resolve(prefs.getString("spatialMapV1",""),pageCount());}
     private int pageNeighbor(int dx,int dy){
         boolean wrap=prefs.getBoolean("wrapHomePages",true);
@@ -1688,9 +1708,9 @@ public class HomeActivity extends Activity {
     }
     private View spatialNavigation(){
         LinearLayout row=horizontal();row.setGravity(Gravity.CENTER);
-        TextView map=text("▦  "+(homePage+1)+"/"+pageCount(),13,PEACH,true);
+        String name=pageNames().custom(homePage);TextView map=text("▦  "+(name.isEmpty()?"":name+" · ")+(homePage+1)+"/"+pageCount(),13,PEACH,true);map.setSingleLine(true);map.setEllipsize(android.text.TextUtils.TruncateAt.END);map.setMaxWidth(dp(280));
         map.setGravity(Gravity.CENTER);map.setPadding(dp(8),0,dp(8),0);map.setBackground(panelShape(14));
-        map.setContentDescription("Open page map, current page "+(homePage+1)+" of "+pageCount());
+        map.setContentDescription("Open page map, "+pageLabel(homePage)+", "+(homePage+1)+" of "+pageCount());
         map.setFocusable(true);map.setOnClickListener(v->openSpatialMap(false));
         map.setOnLongClickListener(v->{openSpatialMap(true);return true;});
         row.addView(map,new LinearLayout.LayoutParams(-2,dp(38)));
@@ -1706,15 +1726,16 @@ public class HomeActivity extends Activity {
         AlertDialog dialog=new AlertDialog.Builder(this,R.style.MikanTaskDialog).setTitle("Home page map ♡").setView(body).setNegativeButton("Close",null).setNeutralButton("Arrange",null).setPositiveButton("Enable 2D",null).create();
         Runnable[] redraw={null};
         redraw[0]=()->{
-            description.setText(editing[0]?(selection[0]<0?"Choose a page, then tap its new square. Occupied squares swap.":"Moving page "+(selection[0]+1)+" · choose its destination"):"Tap any page to jump there. "+(prefs.getBoolean("wrapHomePages",true)?"Map edges wrap around. ":"")+"Long-press the map button to arrange.");
+            HomePageMap.Names names=pageNames();description.setText(editing[0]?(selection[0]<0?"Tap a page and its destination to move it. Hold a page to rename.":"Moving "+names.label(selection[0])+" · choose its destination"):"Tap a page to jump there. Hold a page to rename. "+(prefs.getBoolean("wrapHomePages",true)?"Map edges wrap around.":""));
             grid.removeAllViews();
             for(int y=0;y<HomePageMap.SIDE;y++){
                 LinearLayout line=horizontal();
                 for(int x=0;x<HomePageMap.SIDE;x++){
                     final int cell=y*HomePageMap.SIDE+x,p=map.at(cell);
                     boolean selected=p>=0&&p==selection[0],current=p>=0&&p==homePage;
-                    TextView tile=text(p<0?"·":(p==0?"⌂ ":"")+(p+1),14,p<0?MUTED:CREAM,true);tile.setGravity(Gravity.CENTER);tile.setBackground(shape(selected?0xff8b563b:current?0xff674635:p<0?0x443c2a27:0xff49332f,12,p>=0));tile.setAlpha(p<0?.7f:1f);tile.setFocusable(true);
-                    tile.setContentDescription(p<0?"Empty square "+(x+1)+", "+(y+1):"Page "+(p+1)+(current?", current":""));
+                    String custom=p<0?"":names.custom(p);TextView tile=text(p<0?"·":custom.isEmpty()?(p==0?"⌂ ":"")+(p+1):custom,custom.isEmpty()?14:11,p<0?MUTED:CREAM,true);tile.setMaxLines(2);tile.setEllipsize(android.text.TextUtils.TruncateAt.END);tile.setPadding(dp(2),0,dp(2),0);tile.setGravity(Gravity.CENTER);tile.setBackground(shape(selected?0xff8b563b:current?0xff674635:p<0?0x443c2a27:0xff49332f,12,p>=0));tile.setAlpha(p<0?.7f:1f);tile.setFocusable(true);
+                    tile.setContentDescription(p<0?"Empty square "+(x+1)+", "+(y+1):names.label(p)+(current?", current":"")+", hold to rename");
+                    if(p>=0)tile.setOnLongClickListener(v->{renameHomePage(p,()->{selection[0]=-1;changed[0]=true;redraw[0].run();});return true;});
                     tile.setOnClickListener(v->{
                         if(!editing[0]){
                             if(p>=0){jumping[0]=true;dialog.dismiss();if(settings||editingHome){homePage=p;settings=false;editingHome=false;showHome();}else goToPage(p);}
@@ -1764,8 +1785,8 @@ public class HomeActivity extends Activity {
         super.dispatchTouchEvent(cancel);cancel.recycle();
     }
     private void widgetSetting(LinearLayout body,String label,String key,int def){
-        int p=prefs.getInt(key,def);setting(body,label+": "+(p==0?"Hidden":"Page "+p),()->{
-            int count=Math.max(5,pageCount());String[] options=new String[count+1];options[0]="Hidden";for(int i=1;i<=count;i++)options[i]="Page "+i;
+        int p=prefs.getInt(key,def);setting(body,label+": "+(p==0?"Hidden":pageLabel(p-1)),()->{
+            int count=Math.max(5,pageCount());String[] options=new String[count+1];options[0]="Hidden";for(int i=1;i<=count;i++)options[i]=pageLabel(i-1);
             new AlertDialog.Builder(this).setTitle(label+" placement").setItems(options,(d,i)->{prefs.edit().putInt(key,i).apply();showSettings();}).show();
         });
     }

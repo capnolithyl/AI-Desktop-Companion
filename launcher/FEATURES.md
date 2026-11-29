@@ -1,6 +1,6 @@
 # Mikan Launcher — living feature reference
 
-**Source baseline:** v1.6.0 (versionCode 68), ChatGPT workspace widget, 2026-11-29. See Git history for implementation commit.
+**Source baseline:** v1.6.1 (versionCode 69), custom Home page names, 2026-11-29.
 **Development:** [PR #117](https://github.com/capnolithyl/AI-Desktop-Companion/pull/117), branch `feature/mikan-launcher-v01`. Check current branch and Gradle version before changing this document.
 **Purpose:** a free, personal, offline-first Android launcher inspired by the Mikan OS home-screen mockup. Separate from Pocket Mikan, desktop Mikan and the NAS. This document tracks the launcher only.
 
@@ -16,6 +16,7 @@ Build success, release publication, installation and individual feature verifica
 
 | Feature | Introduced | Current implementation / use | Evidence |
 | --- | --- | --- | --- |
+| Custom Home page names | v1.6.1 | Hold an occupied map tile or use Rename page in Home editor; saved locally and backed up. | Implemented; CI and phone validation pending. |
 | Independent Android home app | 0.1 | HOME/DEFAULT role and normal launch entry; Settings > Default home app to select or switch home. | Initial install and home UI observed; stock fallback and cold boot still pending. |
 | Header system stats | 0.11.6 | Subtle two-line RAM and internal data storage used/total beside Mikan OS; tap for details and available values. Enabled by default, toggle in Home screen settings. Uses Android MemoryInfo/StatFs, local asynchronous snapshots at most every 30 seconds while Home visible; no new permission or persistent service. RAM is an estimate, storage is usable data filesystem. Display preference included in backup. | Implemented; device and layout validation pending. |
 | Quick app search | 0.12.0 | Tap Home search bar for bottom overlay and keyboard, without initializing drawer or rebuilding Home. Local ranked results (exact, prefix, word prefix, substring, multiple terms, package fallback); up to five results, Go/Enter launches first match, tap launches chosen result. Empty query suggests recent then pinned apps. Close/outside/Back dismiss; IME Back behavior can vary. Bounded local recent list (12 launcher-observed successful launches), excluded from layout backup; no system usage permission, AI or network. | Implemented; automated rank cases and device validation pending. |
@@ -425,3 +426,8 @@ This is the canonical launcher feature inventory alongside the code; Trello trac
 
 ## ChatGPT workspace (v1.6.0)
 Optional page widget in both layouts: Projects / Chats / Alerts, pinned links, three entries per page, private sidebar snapshot importer, open app or ChatGPT home. Native notification capture reuses existing listener; explicit opt-in, up to 40 local entries, unread/read, clear and disable, optional preview text off by default, active notification content intent when available and app fallback. Existing Mikan generic ChatGPT notification remarks are unchanged. Layout backup includes widget placement only, never private metadata or history. Experimental Vivaldi extension at launcher/chatgpt-sidebar-extension exports visible sidebar links with explicit user interaction, no network requests or credentials. No official live chat/project sync, NAS sync or guaranteed deep-link routing. Source implemented; CI and device/browser validation pending.
+
+### v1.6.1 — Named Home pages
+- Hold any occupied map square in Browse or Arrange mode to rename it; tap still jumps or arranges as before. Home editor also offers Rename page. Names appear in map tiles, the spatial footer, page editor and widget placement selectors. Up to 24 characters; blank resets to the numbered default. Long map names can truncate visually; accessibility retains the full label.
+- Local sparse page-ID metadata, independent of spatial coordinates; explicit page deletion shifts labels and linear editor swaps move labels with contents. Existing unlabeled layouts remain unchanged; backup includes validated names, and older backups restore numbered defaults. No new permission, network request or dependency.
+- Regression cases added to HomePageMapTest for normalization, roundtrip, swap/removal, blank reset and invalid backup input. CI, APK publication, physical map layout and gesture/restart/backup validation pending. Existing 3D transitions, wraparound and page contents unchanged.

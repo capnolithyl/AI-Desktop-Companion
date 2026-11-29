@@ -5,6 +5,7 @@
 Offline-first native Android home app, same package ID and signing key. Optional web shortcut and updater remain independent of core home functions.
 
 ## Home pages & folders
+In v1.6.1, hold an occupied tile in the 2D page map to rename it, or choose Rename page in the Home editor. Names are local, included in layout backups and shown in the map and spatial footer; blank restores the page number.
 Favorites retain their old order; first N valid entries remain dock items, remaining entries flow into 1–4 configurable rows per page. Swipe left/right or tap arrows. Settings > Minimum home pages adds empty pages. Settings > Create app folder picks installed apps, preserving existing shortcuts; folders are additional shortcuts and can be edited, renamed, moved or deleted. Manage favorites and drag onto a visible pinned tile to reorder; cross-page movement via menu. No free-position grid or drag-to-create-folder yet.
 
 ## Built-in widgets

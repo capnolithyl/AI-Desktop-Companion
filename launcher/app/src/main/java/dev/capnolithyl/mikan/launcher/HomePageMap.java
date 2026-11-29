@@ -57,6 +57,57 @@ final class HomePageMap {
     String without(int page){
         StringJoiner out=new StringJoiner(",");for(int i=0;i<cells.length;i++)if(i!=page)out.add(Integer.toString(cells[i]));return out.toString();
     }
+    // Sparse labels keyed by numeric page ID, not spatial cell. Blank names reset to defaults.
+    static final class Names {
+        static final int MAX_LENGTH=24;
+        private final TreeMap<Integer,String> values=new TreeMap<>();
+        static Names parse(String raw){
+            try{return checked(raw);}catch(IllegalArgumentException e){return new Names();}
+        }
+        static Names checked(String raw){
+            Names names=new Names();
+            if(raw==null||raw.length()>30000)throw new IllegalArgumentException("Invalid page names");
+            if(raw.isEmpty())return names;
+            for(String line:raw.split("\n",-1)){
+                int sep=line.indexOf(':');
+                if(sep<1)throw new IllegalArgumentException("Invalid page name");
+                int page=Integer.parseInt(line.substring(0,sep));
+                String name=line.substring(sep+1);
+                if(names.values.containsKey(page)||name.isEmpty())throw new IllegalArgumentException("Invalid page name");
+                names.set(page,name);
+                if(!name.equals(names.custom(page)))throw new IllegalArgumentException("Invalid page name");
+            }
+            return names;
+        }
+        String custom(int page){return values.getOrDefault(page,"");}
+        String label(int page){String name=custom(page);return name.isEmpty()?"Page "+(page+1):name;}
+        void set(int page,String raw){
+            if(page<0||page>=1000||raw==null)throw new IllegalArgumentException("Invalid page");
+            String name=raw.trim();
+            if(name.length()>MAX_LENGTH)throw new IllegalArgumentException("Name too long");
+            for(int i=0;i<raw.length();i++){
+                char c=raw.charAt(i);
+                if(Character.isISOControl(c)||c==0x2028||c==0x2029)throw new IllegalArgumentException("Single line names only");
+            }
+            if(name.isEmpty())values.remove(page);else values.put(page,name);
+        }
+        void remove(int page){
+            TreeMap<Integer,String> next=new TreeMap<>();
+            for(Map.Entry<Integer,String> entry:values.entrySet()){
+                int id=entry.getKey();if(id!=page)next.put(id>page?id-1:id,entry.getValue());
+            }
+            values.clear();values.putAll(next);
+        }
+        void swap(int first,int second){
+            String a=custom(first),b=custom(second);
+            set(first,b);set(second,a);
+        }
+        String encode(){
+            StringJoiner out=new StringJoiner("\n");
+            for(Map.Entry<Integer,String> entry:values.entrySet())out.add(entry.getKey()+":"+entry.getValue());
+            return out.toString();
+        }
+    }
     static int axis(float dx,float dy,int slop){
         if(Math.abs(dx)>slop*1.5f&&Math.abs(dx)>Math.abs(dy)*1.35f)return 1;
         if(Math.abs(dy)>slop*1.5f&&Math.abs(dy)>Math.abs(dx)*1.35f)return 2;
