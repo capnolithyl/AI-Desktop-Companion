@@ -11,7 +11,8 @@ export function NasLearningReviews({status,client,onChanged}:{status:LearningSta
   const [exportNote,setExportNote]=useState("");
   async function exportDiagnostics(){
     if(exporting)return;setExporting(true);setError("");setExportNote("");
-    try{const data=await client.memoryDiagnostics();const method=saveNasJson("mikan-memory-diagnostics-"+new Date().toISOString().slice(0,10)+".json",data);setExportNote(method==="native"?"Choose where to save the private diagnostic file.":"Download requested. Review before sharing.");}catch(e){setError(e instanceof Error?e.message:String(e));}finally{setExporting(false);}
+    // The installed Android wrapper accepts only mikan-nas-chat-* and mikan-nas-brain-* JSON filenames.
+    try{const data=await client.memoryDiagnostics();const method=saveNasJson("mikan-nas-brain-memory-diagnostics-"+new Date().toISOString().slice(0,10)+".json",data);setExportNote(method==="native"?"Choose where to save the private diagnostic file.":"Download requested. Review before sharing.");}catch(e){setError(e instanceof Error?e.message:String(e));}finally{setExporting(false);}
   }
   async function act(work:()=>Promise<unknown>){
     if(working)return;setWorking(true);setError("");
