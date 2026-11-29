@@ -1,0 +1,130 @@
+package dev.capnolithyl.mikan.launcher;
+import android.app.Activity;
+import android.app.AlertDialog;
+import android.content.*;
+import android.content.res.ColorStateList;
+import android.graphics.Typeface;
+import android.graphics.drawable.GradientDrawable;
+import android.net.Uri;
+import android.os.SystemClock;
+import android.text.InputType;
+import android.text.TextUtils;
+import android.view.*;
+import android.widget.*;
+import org.json.*;
+import java.util.*;
+import java.util.concurrent.*;
+
+/** Private infrastructure dashboard. Only samples while relevant, no background service. */
+final class BeholderPanel {
+    private static final int CREAM=0xffffe9d5,MUTED=0xffe1bda9,PEACH=0xffffbf88,GREEN=0xffb8ce91,BLUE=0xffa9ccec,RED=0xffff9c86;
+    private final Activity activity;
+    private final SharedPreferences prefs;
+    private final BeholderClient client;
+    private final ExecutorService worker=Executors.newSingleThreadExecutor();
+    private LinearLayout card;
+    private JSONObject data;
+    private boolean busy,closed,failed;
+    private long received,lastAttempt=-1;
+    private String status="";
+    private int tab;
+    BeholderPanel(Activity a,SharedPreferences p){activity=a;prefs=p;client=new BeholderClient(p);tab=Math.max(0,Math.min(1,p.getInt("beholderTab",0)));}
+    boolean connected(){return client.connected();}
+    void detach(){card=null;}
+    void close(){closed=true;card=null;worker.shutdownNow();}
+    boolean fresh(){return data!=null&&!failed&&SystemClock.elapsedRealtime()-received<=120000;}
+    void tick(boolean relevant){if(!closed&&!busy&&relevant&&connected()&&(lastAttempt<0||SystemClock.elapsedRealtime()-lastAttempt>=60000))refresh(false);}
+    private interface Job{JSONObject run()throws Exception;}
+    private void execute(Job job,boolean clear){
+        if(busy||closed)return;busy=true;status="";lastAttempt=SystemClock.elapsedRealtime();if(clear)data=null;render();
+        worker.execute(()->{
+            JSONObject next=null;String issue="";
+            try{next=job.run();}catch(BeholderClient.Failure e){issue=e.getMessage();}catch(Exception e){issue="Cannot reach Beholder securely.";}
+            final JSONObject value=next;final String error=issue;
+            activity.runOnUiThread(()->{if(closed)return;busy=false;failed=!error.isEmpty();status=error;if(!connected())data=null;else if(value!=null){data=value;received=SystemClock.elapsedRealtime();}render();if(clear&&failed)Toast.makeText(activity,status,Toast.LENGTH_LONG).show();});
+        });
+    }
+    private void refresh(boolean manual){if(!connected()){if(manual)connection();return;}execute(client::refresh,false);}
+    void connection(){
+        if(busy)return;
+        if(connected()){
+            new AlertDialog.Builder(activity,R.style.MikanTaskDialog).setTitle("Beholder connection").setMessage("Connected to "+client.base()+". Only an encrypted stats-only credential is stored.")
+                .setNegativeButton("Close",null).setNeutralButton("Refresh",(d,w)->refresh(true)).setPositiveButton("Disconnect",(d,w)->{client.disconnect();data=null;failed=false;status="";render();}).show();return;
+        }
+        LinearLayout body=vertical();body.setPadding(dp(20),dp(8),dp(20),dp(8));
+        body.addView(text("Your little server guardian ♡",16,CREAM,true));
+        body.addView(text("Use your existing private HTTPS Mikan NAS address and access key. The key is used locally to derive a stats-only credential; the original key is not stored or transmitted.",13,MUTED,false));
+        EditText address=new EditText(activity);address.setHint("https://beholder.your-tailnet.ts.net");address.setSingleLine(true);address.setInputType(InputType.TYPE_CLASS_TEXT|InputType.TYPE_TEXT_VARIATION_URI);body.addView(address);
+        EditText secret=new EditText(activity);secret.setHint("Mikan NAS access key");secret.setSingleLine(true);secret.setInputType(InputType.TYPE_CLASS_TEXT|InputType.TYPE_TEXT_VARIATION_PASSWORD);secret.setFilters(new android.text.InputFilter[]{new android.text.InputFilter.LengthFilter(512)});body.addView(secret);
+        AlertDialog dialog=new AlertDialog.Builder(activity,R.style.MikanTaskDialog).setTitle("Connect Beholder").setView(body).setNegativeButton("Cancel",null).setPositiveButton("Connect",null).create();
+        dialog.setOnShowListener(d->dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(v->{
+            String base=CinemaRules.base(address.getText().toString()),key=secret.getText().toString().trim();
+            if(base.isEmpty()){address.setError("Enter the HTTPS server base URL.");return;}if(key.length()<32){secret.setError("Enter your NAS access key.");return;}
+            secret.setText("");dialog.dismiss();execute(()->client.connect(base,key),true);
+        }));
+        dialog.show();if(dialog.getWindow()!=null)dialog.getWindow().addFlags(WindowManager.LayoutParams.FLAG_SECURE);
+    }
+    private int dp(float n){return Math.round(n*activity.getResources().getDisplayMetrics().density);}
+    private LinearLayout vertical(){LinearLayout l=new LinearLayout(activity);l.setOrientation(LinearLayout.VERTICAL);return l;}
+    private LinearLayout horizontal(){LinearLayout l=new LinearLayout(activity);l.setGravity(Gravity.CENTER_VERTICAL);return l;}
+    private TextView text(String s,int size,int color,boolean bold){TextView t=new TextView(activity);t.setText(s);t.setTextSize(size);t.setTextColor(color);t.setIncludeFontPadding(false);if(bold)t.setTypeface(Typeface.DEFAULT,Typeface.BOLD);return t;}
+    private GradientDrawable surface(int color,int border,int radius){GradientDrawable d=new GradientDrawable();d.setColor(color);d.setCornerRadius(dp(radius));if(border!=0)d.setStroke(dp(1),border);return d;}
+    private TextView button(String s,String desc,boolean selected,Runnable run){TextView t=text(s,13,selected?CREAM:PEACH,true);t.setGravity(Gravity.CENTER);t.setMinHeight(dp(44));t.setSingleLine(true);t.setEllipsize(TextUtils.TruncateAt.END);t.setPadding(dp(6),dp(4),dp(6),dp(4));t.setBackground(surface(selected?0xff654636:0xff382a29,0x887e563d,12));t.setContentDescription(desc);t.setFocusable(true);t.setOnClickListener(v->run.run());return t;}
+    private void weight(LinearLayout row,View v){LinearLayout.LayoutParams p=new LinearLayout.LayoutParams(0,-2,1);p.setMargins(dp(2),0,dp(2),0);row.addView(v,p);}
+    private void gap(int n){card.addView(new View(activity),new LinearLayout.LayoutParams(1,dp(n)));}
+    View view(){card=vertical();card.setPadding(dp(12),dp(10),dp(12),dp(10));card.setBackground(MikanTheme.panel(activity,22));render();return card;}
+    private JSONObject object(JSONObject obj,String key){return obj==null?null:obj.optJSONObject(key);}
+    private double number(JSONObject obj,String key){return obj==null||obj.isNull(key)?Double.NaN:obj.optDouble(key,Double.NaN);}
+    private boolean valid(double n){return Double.isFinite(n)&&n>=0;}
+    private String size(double n){if(!valid(n))return "—";double gib=n/1073741824d;return gib>=1024?String.format(Locale.US,"%.2f TiB",gib/1024):String.format(Locale.US,"%.1f GiB",gib);}
+    private String uptime(){double n=number(data,"uptimeSeconds");if(!valid(n))return "—";long mins=(long)n/60;return mins/1440+"d "+mins/60%24+"h "+mins%60+"m";}
+    private void metric(String label,double used,double total,boolean bytes){
+        LinearLayout section=vertical();section.setPadding(dp(7),dp(6),dp(7),dp(6));section.setBackground(surface(0xff382b2b,0,12));
+        boolean known=valid(used)&&valid(total)&&total>0&&used<=total;
+        double percent=known?100*used/total:0;
+        LinearLayout header=horizontal();TextView name=text(label,13,CREAM,true);header.addView(name,new LinearLayout.LayoutParams(0,-2,1));
+        TextView value=text(known?String.format(Locale.US,"%.0f%%",percent):"—",13,known&&percent>=90?RED:PEACH,true);header.addView(value);section.addView(header);
+        TextView detail=text(known?(bytes?size(used)+" / "+size(total):"Kernel CPU utilization"):"Metric unavailable",11,MUTED,false);detail.setSingleLine(true);detail.setEllipsize(TextUtils.TruncateAt.END);section.addView(detail);
+        ProgressBar bar=new ProgressBar(activity,null,android.R.attr.progressBarStyleHorizontal);bar.setMax(100);bar.setProgress((int)Math.round(percent));bar.setProgressTintList(ColorStateList.valueOf(percent>=90?RED:PEACH));bar.setProgressBackgroundTintList(ColorStateList.valueOf(0xff584039));LinearLayout.LayoutParams p=new LinearLayout.LayoutParams(-1,dp(7));p.topMargin=dp(5);section.addView(bar,p);card.addView(section);gap(5);
+    }
+    private void service(String label,String detail,int color){
+        LinearLayout row=horizontal();row.setPadding(dp(8),dp(5),dp(8),dp(5));row.setMinimumHeight(dp(52));row.setBackground(surface(0xff382b2b,0,12));
+        LinearLayout words=vertical();words.addView(text(label,14,CREAM,true));TextView value=text(detail,12,color,false);value.setMaxLines(2);value.setEllipsize(TextUtils.TruncateAt.END);words.addView(value);row.addView(words,new LinearLayout.LayoutParams(0,-2,1));card.addView(row);gap(5);
+    }
+    private void render(){
+        if(card==null)return;card.removeAllViews();LinearLayout header=horizontal(),title=vertical();title.addView(text("Beholder ♡",17,CREAM,true));
+        String state=busy?"Checking the server…":failed?status:!connected()?"Connect your NAS":fresh()?"Connected · metrics refreshed":"Last reading · refresh";
+        TextView sub=text(state,11,failed?RED:fresh()?GREEN:MUTED,false);sub.setSingleLine(true);sub.setEllipsize(TextUtils.TruncateAt.END);sub.setContentDescription(state);title.addView(sub);header.addView(title,new LinearLayout.LayoutParams(0,-2,1));
+        TextView reload=button("↻","Refresh Beholder",false,()->refresh(true));reload.setEnabled(!busy);header.addView(reload,new LinearLayout.LayoutParams(dp(44),dp(44)));card.addView(header);gap(6);
+        LinearLayout tabs=horizontal();weight(tabs,button("Overview","Show server metrics",tab==0,()->select(0)));weight(tabs,button("Services","Show service state",tab==1,()->select(1)));card.addView(tabs);gap(7);
+        JSONObject mem=object(data,"memory"),disk=object(data,"storage"),services=object(data,"services"),hs=object(services,"hindsight");
+        if(tab==0){
+            metric("CPU",number(data,"cpuPercent"),100,false);metric("Memory",number(mem,"used"),number(mem,"total"),true);metric("Data volume",number(disk,"used"),number(disk,"total"),true);
+            service("Uptime",uptime(),BLUE);
+        }else{
+            String m=services==null?"":services.optString("mikan","");
+            service("Mikan Brain",m.equals("ready")?"Ready":m.equals("busy")?"Working":m.equals("maintenance")?"Updating":"Unknown",m.equals("ready")?GREEN:PEACH);
+            boolean known=hs!=null&&!hs.isNull("lastProbe");
+            String health=known?(hs.optBoolean("lastProbe")?"Last probe passed":"Last probe failed"):"Not probed / unknown";
+            service("Hindsight",health,known?(hs.optBoolean("lastProbe")?GREEN:RED):MUTED);
+            service("Memory queue",hs==null||hs.isNull("queued")?"Unknown":hs.optLong("queued")+" queued"+(hs.optBoolean("busy")?" · working":""),BLUE);
+            service("Host diagnostics","Disk health / temperature / containers: not connected",MUTED);
+        }
+        card.addView(new View(activity),new LinearLayout.LayoutParams(1,0,1));
+        LinearLayout footer=horizontal();weight(footer,button(connected()?"Open Mikan ↗":"Connect Beholder","Open or connect Beholder",true,()->{if(connected())open();else connection();}));weight(footer,button("Connection","Manage Beholder connection",false,this::connection));card.addView(footer);
+    }
+    private void select(int next){tab=next;prefs.edit().putInt("beholderTab",tab).apply();render();}
+    private void open(){String base=client.base();if(base.isEmpty())return;try{activity.startActivity(new Intent(Intent.ACTION_VIEW,Uri.parse(base+"/")).addCategory(Intent.CATEGORY_BROWSABLE));}catch(RuntimeException e){Toast.makeText(activity,"No browser available.",Toast.LENGTH_SHORT).show();}}
+    List<MikanRemarks.Remark> hints(){
+        if(!prefs.getBoolean("mikanBeholderHints",false)||!connected()||!fresh())return Collections.emptyList();
+        JSONObject mem=object(data,"memory"),disk=object(data,"storage");
+        double mu=number(mem,"used"),mt=number(mem,"total"),du=number(disk,"used"),dt=number(disk,"total");
+        String msg="",key="";MikanExpression expression=MikanExpression.DEFAULT;
+        if(valid(du)&&valid(dt)&&dt>0&&du/dt>=.9){msg="Beholder's data volume is getting full. Maybe check on him?";key="storage";expression=MikanExpression.CONCERNED;}
+        else if(valid(mu)&&valid(mt)&&mt>0&&mu/mt>=.9){msg="Beholder's memory is pretty busy right now.";key="memory";expression=MikanExpression.CONCERNED;}
+        else if(valid(mu)&&valid(mt)&&mt>0&&valid(du)&&valid(dt)&&dt>0&&valid(number(data,"cpuPercent"))){msg="Beholder is answering and his resource usage looks okay ♡";key="ready";}
+        if(msg.isEmpty())return Collections.emptyList();
+        return Collections.singletonList(new MikanRemarks.Remark(msg,MikanRemarks.Action.BEHOLDER,"","Beholder",expression,"beholder:"+key));
+    }
+    boolean openRemark(MikanRemarks.Remark remark){for(MikanRemarks.Remark current:hints())if(current.key().equals(remark.key())){open();return true;}return false;}
+}
