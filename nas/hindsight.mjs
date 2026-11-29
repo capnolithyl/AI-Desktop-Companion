@@ -134,7 +134,12 @@ export function createHindsight({db,client=createHindsightClient(),now=Date.now,
     "CREATE TABLE IF NOT EXISTS nas_hindsight_runs (id INTEGER PRIMARY KEY,kind TEXT NOT NULL,day TEXT NOT NULL,at INTEGER NOT NULL,status TEXT NOT NULL,detail TEXT,model_id TEXT,operation_id TEXT,revision INTEGER NOT NULL DEFAULT 0);");
   if(!db.prepare("PRAGMA table_info(nas_hindsight_config)").all().some(c=>c.name==="retrieval_strategy"))db.exec("ALTER TABLE nas_hindsight_config ADD COLUMN retrieval_strategy TEXT NOT NULL DEFAULT 'on-demand'");
   if(!db.prepare("PRAGMA table_info(nas_hindsight_queue)").all().some(c=>c.name==="bank"))db.exec("ALTER TABLE nas_hindsight_queue ADD COLUMN bank TEXT NOT NULL DEFAULT 'mikan-experimental-user'");
-  if(!db.prepare("PRAGMA table_info(nas_hindsight_config)").all().some(c=>c.name==="capture_character"))db.exec("ALTER TABLE nas_hindsight_config ADD COLUMN capture_character INTEGER NOT NULL DEFAULT 0");
+  if(!db.prepare("PRAGMA table_info(nas_hindsight_config)").all().some(c=>c.name==="capture_character")){
+    db.exec("ALTER TABLE nas_hindsight_config ADD COLUMN capture_character INTEGER NOT NULL DEFAULT 0");
+    // The previous version required both Hindsight capture and legacy user
+    // consent. Preserve an existing opt-out when decoupling the two engines.
+    if(rawDb.prepare("SELECT 1 FROM sqlite_master WHERE type='table' AND name='nas_learning_settings'").get()&&!rawDb.prepare("SELECT capture_user FROM nas_learning_settings WHERE id=1").get()?.capture_user)db.exec("UPDATE nas_hindsight_config SET capture=0");
+  }
   db.exec("UPDATE nas_hindsight_queue SET status='uncertain' WHERE status='sending'; UPDATE nas_hindsight_runs SET status='uncertain' WHERE status='sending'");
   const importer=namespace==="local"?createHindsightImporter({db:rawDb}):null;
   let running=false,cache=[],cacheLoaded=false,lastError=null,lastRecallMs=null,lastProbe=null,lastRecallBanks=[];
@@ -216,7 +221,8 @@ export function createHindsight({db,client=createHindsightClient(),now=Date.now,
       if(!c.capture||!consent)db.prepare("DELETE FROM nas_hindsight_queue WHERE status='queued' AND bank=?").run(BANK);
       if(!c.captureCharacter||!characterConsent)db.prepare("DELETE FROM nas_hindsight_queue WHERE status='queued' AND bank=?").run(CHARACTER_BANK);
       if((c.capture&&consent||c.captureCharacter&&characterConsent)&&idleMs>=60000&&count("retain")<c.dailyBatches){
-        const rows=db.prepare("SELECT q.*,m.content FROM nas_hindsight_queue q JOIN messages m ON m.id=q.user_id WHERE q.status='queued' ORDER BY q.created_at LIMIT 4").all();
+        const head=db.prepare("SELECT bank,conversation_id FROM nas_hindsight_queue WHERE status='queued' ORDER BY created_at LIMIT 1").get();
+        const rows=head?db.prepare("SELECT q.*,m.content FROM nas_hindsight_queue q JOIN messages m ON m.id=q.user_id WHERE q.status='queued' AND q.bank=? AND q.conversation_id=? ORDER BY q.created_at LIMIT 4").all(head.bank,head.conversation_id):[];
         if(rows.length){
           const selected=rows.filter(r=>r.conversation_id===rows[0].conversation_id&&r.bank===rows[0].bank&&safe(r.content));
           if(!selected.length){db.prepare("DELETE FROM nas_hindsight_queue WHERE user_id=?").run(rows[0].user_id);return;}
