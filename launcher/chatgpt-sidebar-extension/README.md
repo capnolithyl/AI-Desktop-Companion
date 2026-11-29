@@ -1,6 +1,3 @@
-# Mikan ChatGPT Sidebar
-Experimental explicit snapshot exporter, no API keys, private endpoints, cookies, background page polling or network requests.
-1. On desktop Vivaldi open vivaldi://extensions, enable Developer mode, Load unpacked and select this directory.
-2. Sign in to chatgpt.com normally and expand the sidebar. Click the extension, Capture sidebar, Copy snapshot.
-3. Transfer the JSON privately (it contains private project/chat titles and URLs). In Mikan Launcher Settings > Widgets > Manage ChatGPT workspace > Import sidebar snapshot, paste and import.
-The snapshot replaces the earlier import; pinned links remain. Only links present in the visible sidebar DOM are available, so expand/scroll the relevant sections first. Order is sidebar order, not independently verified timestamps. The selector is experimental and may break with UI changes. Native Android app link routing depends on Android and ChatGPT app support; browser fallback may require login. No NAS/automatic sync in this release.
+# Mikan ChatGPT Sidebar v1.0.1
+Load unpacked in Vivaldi extensions. On chatgpt.com, expand sidebar, capture, copy, paste into Mikan Launcher > ChatGPT > Manage > Import sidebar snapshot.
+Project discovery now checks visible project anchors beyond desktop navigation selectors, recognizes bare project routes, and counts matches. If projects are navigation buttons rather than links, open the project landing page, expand Projects missing? in the popup, enter a name and Add open project. Repeat as needed; explicitly saved projects are retained locally in the extension and combined with the next chat capture. Clear saved projects removes this local list. No new permissions, network requests, cookies, transcripts or API credentials. Imported snapshot replaces the prior snapshot, pins remain. Mobile project routing and capture still require device verification.
