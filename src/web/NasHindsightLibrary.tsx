@@ -1,12 +1,15 @@
 import {useEffect,useState} from "react";
-import {Brain,Search,RotateCw,ChevronLeft,ChevronRight,Settings2} from "lucide-react";
+import {Brain,Search,RotateCw,ChevronLeft,ChevronRight,Settings2,FlaskConical,Download,BookOpen,ChevronDown} from "lucide-react";
 import type {NasClient,HindsightMemory,HindsightLibraryPage,HindsightLibraryFilters,LearningStatus} from "./nas-client";
 import {NasLearningReviews} from "./NasLearningReviews";
+import {MemoryDisclosure,MemoryField} from "./NasMemoryUI";
 
 type Scope="owner"|"character";
 const kind=(m:HindsightMemory)=>m.fact_type??m.type??"unknown";
 const date=(v?:string|null)=>v&&Number.isFinite(Date.parse(v))?new Date(v).toLocaleString():null;
 const PAGE_SIZE=25;
+const kindLabel=(m:HindsightMemory)=>(({world:"World fact",experience:"Experience",observation:"Observation"} as Record<string,string>)[kind(m)]??kind(m));
+const shortDate=(v?:string|null)=>v&&Number.isFinite(Date.parse(v))?new Date(v).toLocaleDateString(undefined,{month:"short",day:"numeric",year:"numeric"}):null;
 
 export function NasHindsightLibrary({client,backend,learning,onChanged,onSettings}:{client:NasClient;backend:"legacy"|"local";learning:LearningStatus|null;onChanged:()=>Promise<void>;onSettings:()=>void}){
   const [scope,setScope]=useState<Scope>("owner");
@@ -59,30 +62,31 @@ export function NasHindsightLibrary({client,backend,learning,onChanged,onSetting
     try{setRecallResults(await client.hindsightRecall({backend,scope},recallQuery.trim()));}catch(e){setError(e instanceof Error?e.message:String(e));}finally{setRecalling(false);}
   }
   const locked=working||detailLoading||recalling;
-  return <section className="drawer settings-inner-panel" aria-label="Hindsight memory library">
-    <header className="drawer-header"><div className="drawer-title"><strong><Brain size={17}/> Hindsight memory library</strong><span>{backend==="local"?"Local retrieval on Beholder":"Original cloud retrieval"} · Active engine</span></div><button type="button" className="secondary-action" disabled={locked||loading} onClick={refresh}><RotateCw size={14}/> Refresh</button></header>
+  return <section className="drawer settings-inner-panel nas-mem-workspace nas-mem-library" aria-label="Hindsight memory library">
+    <header className="drawer-header"><div className="drawer-title"><strong>Hindsight memory library</strong><span>{backend==="local"?"Local retrieval on Beholder":"Original cloud retrieval"} · Active engine</span></div><button type="button" className="secondary-action" disabled={locked||loading} onClick={refresh}><RotateCw size={14}/> Refresh</button></header>
     <nav className="memory-tabs" aria-label="Hindsight memory banks"><button type="button" disabled={locked} className={scope==="owner"?"active":""} onClick={()=>selectScope("owner")}>About you</button><button type="button" disabled={locked} className={scope==="character"?"active":""} onClick={()=>selectScope("character")}>About Mikan</button></nav>
-    <div className="memory-body">
-      <p className="memory-explainer">Hindsight's own memories, not a copy of the SQLite Legacy library. Browse original extracted facts and derived observations.</p>
-      <button type="button" className="secondary-action" onClick={onSettings}><Settings2 size={14}/> Memory engine settings</button>
-      {learning&&<details className="memory-session-notes"><summary>Memory diagnostics</summary>
-        <p className="memory-explainer">Hindsight capture permissions are in Memory engine &amp; dreaming. Legacy extraction is paused.</p>
-        <NasLearningReviews status={learning} client={client} onChanged={onChanged} diagnosticsOnly/>
-      </details>}
-      <form onSubmit={e=>{e.preventDefault();setQuery(input.trim());setOffset(0);refresh();}}>
-        <label>Search stored text <input aria-label="Search memories" maxLength={400} value={input} onChange={e=>setInput(e.target.value)} placeholder="Search Hindsight…"/></label>
-        <label>Memory type <select disabled={locked} value={type} onChange={e=>{setType(e.target.value);setOffset(0);}}><option value="">All types</option><option value="world">World facts</option><option value="experience">Experiences</option><option value="observation">Observations</option></select></label>
-        <button type="submit" className="secondary-action" disabled={locked||loading}><Search size={14}/> Search</button>
-        {query&&<button type="button" disabled={locked} className="secondary-action" onClick={()=>{setInput("");setQuery("");setOffset(0);}}>Clear</button>}
+    <div className="memory-body nas-mem-library-body">
+      <div className="nas-mem-library-intro"><div><small>{scope==="owner"?"Owner bank":"Character bank"}</small><h3>{scope==="owner"?"What Mikan remembers":"Who Mikan is"}</h3></div><button type="button" className="secondary-action" onClick={onSettings}><Settings2 size={16}/> Settings</button></div>
+      {learning&&<button type="button" className="nas-mem-utility-link" onClick={()=>{const panel=document.getElementById("nas-memory-diagnostics");if(panel instanceof HTMLDetailsElement){panel.open=true;panel.scrollIntoView({block:"start"});panel.querySelector("summary")?.focus({preventScroll:true});}}}><Download size={14}/> Diagnostics &amp; export</button>}
+      <form className="nas-mem-search" onSubmit={e=>{e.preventDefault();setQuery(input.trim());setOffset(0);refresh();}}>
+        <MemoryField label="Search stored text"><input aria-label="Search memories" maxLength={400} value={input} onChange={e=>setInput(e.target.value)} placeholder="Find a memory…"/></MemoryField>
+        <div className="nas-mem-search-controls"><MemoryField label="Memory type"><select disabled={locked} value={type} onChange={e=>{setType(e.target.value);setOffset(0);}}><option value="">All types</option><option value="world">World facts</option><option value="experience">Experiences</option><option value="observation">Observations</option></select></MemoryField>
+        <button type="submit" className="save-button" disabled={locked||loading}><Search size={16}/> Search</button>
+        {query&&<button type="button" disabled={locked} className="secondary-action" onClick={()=>{setInput("");setQuery("");setOffset(0);}}>Clear</button>}</div>
       </form>
+      <MemoryDisclosure title="Test semantic recall" description="See what she retrieves without chatting" icon={<FlaskConical size={17}/>} >
+        <p className="nas-mem-help">Same bounded recall as chat, in the selected bank. No message or memory is saved.</p>
+        <form className="nas-mem-recall-form" onSubmit={e=>{e.preventDefault();void recall();}}><input aria-label="Recall query" maxLength={400} value={recallQuery} onChange={e=>setRecallQuery(e.target.value)} placeholder="What should she remember?"/><button type="submit" className="secondary-action" disabled={locked||!recallQuery.trim()}>{recalling?"Recalling…":"Test recall"}</button></form>
+        {recallResults&&<><p>{recallResults.diagnostics.map(d=>d.status+" · "+d.count+" memories · "+d.elapsedMs+" ms").join(" / ")}</p>{recallResults.items.map(m=><article key={m.id} className="memory-item"><small>{kind(m)}</small><p>{m.text}</p></article>)}</>}
+      </MemoryDisclosure>
       {error&&<p className="memory-error" role="alert">{error}</p>}
       {notice&&<p role="status">{notice}</p>}
       {loading?<p role="status">Loading memories…</p>:page&&<>
-        <p className="memory-explainer">{page.total===null?"Total not reported":page.total.toLocaleString()+" matching memories"} · {page.items.length?offset+1:0}–{offset+page.items.length}</p>
-        {!page.items.length&&<p>No matching memories in this bank.</p>}
-        {page.items.map(m=><article className="memory-item" key={m.id}><small>{kind(m)}{m.state==="invalidated"?" · retired":""}{date(m.mentioned_at)?" · mentioned "+date(m.mentioned_at):""}</small><p style={{whiteSpace:"pre-wrap",overflowWrap:"anywhere"}}>{m.text}</p>
-          <button type="button" className="secondary-action" disabled={locked} onClick={()=>void show(m)}>View details</button>
-          {selected?.id===m.id&&<div className="memory-session-notes">
+        <div className="nas-mem-results"><strong>{page.total===null?"Memories":page.total.toLocaleString()+" memories"}</strong><small>Showing {page.items.length?offset+1:0}–{offset+page.items.length}</small></div>
+        {!page.items.length&&<div className="nas-mem-empty"><BookOpen size={24}/><strong>No matching memories</strong><small>Try a different search or memory type.</small></div>}
+        {page.items.map(m=><article className="memory-item nas-mem-record" key={m.id}><div className="nas-mem-record-meta"><span className="nas-mem-kind">{kindLabel(m)}{m.state==="invalidated"?" · retired":""}</span>{shortDate(m.mentioned_at)&&<small title={date(m.mentioned_at)??undefined}>Mentioned {shortDate(m.mentioned_at)}</small>}</div><p className="nas-mem-record-text">{m.text}</p>
+          <button type="button" className="nas-mem-detail-button" disabled={locked} aria-expanded={selected?.id===m.id} onClick={()=>{if(selected?.id===m.id){setSelected(null);setEdit(null);setConfirm(null);}else void show(m);}}>{selected?.id===m.id?"Hide details":"View details"} <ChevronDown size={15}/></button>
+          {selected?.id===m.id&&<div className="memory-session-notes nas-mem-record-detail">
             <p><strong>Memory ID</strong> {selected.id}</p>
             {selected.document_id&&<p><strong>Source document</strong> {selected.document_id}</p>}
             {selected.context&&<p><strong>Context:</strong> {selected.context}</p>}
@@ -98,14 +102,11 @@ export function NasHindsightLibrary({client,backend,learning,onChanged,onSetting
             <button type="button" className="secondary-action" disabled={locked} onClick={()=>{setSelected(null);setEdit(null);setConfirm(null);}}>Close details</button>
           </div>}
         </article>)}
-        <div className="memory-actions"><button type="button" disabled={locked||offset===0} onClick={()=>setOffset(v=>Math.max(0,v-PAGE_SIZE))}><ChevronLeft size={14}/> Previous</button><button type="button" disabled={locked||(page.total===null?page.items.length<PAGE_SIZE:offset+page.items.length>=page.total)} onClick={()=>setOffset(v=>v+PAGE_SIZE)}>Next <ChevronRight size={14}/></button></div>
+        <div className="memory-actions nas-mem-pagination"><button type="button" disabled={locked||offset===0} onClick={()=>setOffset(v=>Math.max(0,v-PAGE_SIZE))}><ChevronLeft size={14}/> Previous</button><button type="button" disabled={locked||(page.total===null?page.items.length<PAGE_SIZE:offset+page.items.length>=page.total)} onClick={()=>setOffset(v=>v+PAGE_SIZE)}>Next <ChevronRight size={14}/></button></div>
       </>}
-      <details className="memory-session-notes"><summary>Test semantic recall</summary>
-        <p className="memory-explainer">Runs the same bounded recall as chat in the selected bank. This is not a chat message or a memory write.</p>
-        <form onSubmit={e=>{e.preventDefault();void recall();}}><input aria-label="Recall query" maxLength={400} value={recallQuery} onChange={e=>setRecallQuery(e.target.value)} placeholder="What should she remember?"/><button type="submit" className="secondary-action" disabled={locked||!recallQuery.trim()}>{recalling?"Recalling…":"Test recall"}</button></form>
-        {recallResults&&<><p>{recallResults.diagnostics.map(d=>d.status+" · "+d.count+" memories · "+d.elapsedMs+" ms").join(" / ")}</p>{recallResults.items.map(m=><article key={m.id} className="memory-item"><small>{kind(m)}</small><p>{m.text}</p></article>)}</>}
-      </details>
+
+      {learning&&<MemoryDisclosure id="nas-memory-diagnostics" title="Memory diagnostics" description="Private export & download troubleshooting" icon={<Download size={17}/>}><p className="nas-mem-help">Capture permissions are in memory engine settings. Legacy extraction is paused.</p><NasLearningReviews status={learning} client={client} onChanged={onChanged} diagnosticsOnly/></MemoryDisclosure>}
+      <p className="nas-mem-library-footnote"><Brain size={15}/> SQLite Legacy is preserved but inactive. Hindsight memories and original chat transcripts are separate.</p>
     </div>
-    <footer className="drawer-footer">SQLite Legacy is preserved but inactive. Derived observations and chat transcripts are separate from the selected memory bank.</footer>
   </section>;
 }
