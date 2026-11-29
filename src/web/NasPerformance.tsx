@@ -1,5 +1,6 @@
 import {useEffect,useState} from "react";
 import {Check,Copy,RefreshCw,Activity} from "lucide-react";
+import {MemoryToggle,MemoryMetric,MemoryDisclosure} from "./NasMemoryUI";
 import type {NasClient,NasModels,PerformanceReport,PerformanceGroup,TimingDistribution} from "./nas-client";
 const seconds=(ms:number|null|undefined)=>ms==null?"—":(ms/1000).toFixed(2)+"s";
 const key=(g:PerformanceGroup)=>JSON.stringify([g.provider,g.model]);
@@ -19,11 +20,11 @@ export function NasPerformance({models,client,onChanged,busy}:{models:NasModels;
  async function toggle(value:boolean){setSaving(true);setSaveError("");try{onChanged(await client.saveModels({provider:models.provider,nativeStreaming:value}));}catch(e){setSaveError(e instanceof Error?e.message:String(e));}finally{setSaving(false);}}
  const trend=selected?.daily.filter(d=>currentMetric&&d.metrics[currentMetric])??[];
  const max=Math.max(1,...trend.map(d=>d.metrics[currentMetric!].mean??0));
- return <div className="nas-performance">
+ return <div className="nas-performance nas-mem-workspace nas-control-stack">
   <div className="control-page-note"><Activity size={20}/> Compare real Beholder response times, not advertised provider speed.</div>
   <section className="control-form-section">
     <strong>Native reply streaming</strong>
-    <label className="nas-performance-toggle"><input type="checkbox" checked={models.nativeStreaming!==false} disabled={busy||saving} onChange={e=>void toggle(e.target.checked)}/><span>Stream native-agent replies as text arrives</span></label>
+    <MemoryToggle label="Stream replies" help="Show native-agent text as it arrives." checked={models.nativeStreaming!==false} disabled={busy||saving} onChange={value=>void toggle(value)}/>
     <small>Applies to new chats and Brain Lab turns using NVIDIA, Groq, Cerebras or Arli. Disable for a model with incompatible streamed tools. No automatic retry or change of model.</small>
     {saveError&&<p role="alert">{saveError}</p>}
   </section>
@@ -34,7 +35,8 @@ export function NasPerformance({models,client,onChanged,busy}:{models:NasModels;
     {data&&<><small>Last {data.days===1?"24 hours":data.days+" days"} · {data.coverage.calls} API attempts · {data.coverage.chatTraces} chat traces · {data.coverage.brainLabTraces} Brain Lab traces · {new Date(data.observedAt).toLocaleString()}</small>
     {data.truncated&&<small>Report sample limit reached. Showing newest measurements in each source.</small>}
     {!groups.length?<p>No performance data for this period yet.</p>:<>
-     <div className="nas-performance-scroll"><table><thead><tr><th>Model</th><th>Calls</th><th>Chat mean</th><th>First text</th><th>Chat p95</th><th>Failed calls</th></tr></thead><tbody>{groups.map(g=><tr key={key(g)} className={selected&&key(g)===key(selected)?"nas-performance-selected":""}><th scope="row"><button type="button" className="nas-performance-model" onClick={()=>setChoice(key(g))}><strong>{modelName(g.model)}</strong><small>{providerNames[g.provider]??g.provider} · {g.model}</small></button></th><td>{g.calls}</td><td>{seconds(g.metrics["Turn / chat"]?.mean)}</td><td>{seconds(g.metrics["First visible text / chat"]?.mean)}</td><td>{seconds(g.metrics["Turn / chat"]?.p95)}</td><td>{g.failedCalls}</td></tr>)}</tbody></table></div>
+     <div className="nas-performance-mobile-models">{groups.map(g=><button type="button" key={key(g)} className="nas-mem-card nas-performance-model-card" aria-pressed={!!selected&&key(g)===key(selected)} onClick={()=>setChoice(key(g))}><span className="nas-performance-card-title"><strong>{modelName(g.model)}</strong><small>{providerNames[g.provider]??g.provider} · {g.model}</small></span><span className="nas-performance-card-stats"><span><small>Chat mean</small><strong>{seconds(g.metrics["Turn / chat"]?.mean)}</strong></span><span><small>First text</small><strong>{seconds(g.metrics["First visible text / chat"]?.mean)}</strong></span><span><small>Chat p95</small><strong>{seconds(g.metrics["Turn / chat"]?.p95)}</strong></span><span><small>Calls / failed</small><strong>{g.calls} / {g.failedCalls}</strong></span></span><small>{selected&&key(g)===key(selected)?"Selected for details below":"Tap to inspect"}</small></button>)}</div>
+     <div className="nas-performance-scroll nas-performance-desktop-table"><table><thead><tr><th>Model</th><th>Calls</th><th>Chat mean</th><th>First text</th><th>Chat p95</th><th>Failed calls</th></tr></thead><tbody>{groups.map(g=><tr key={key(g)} className={selected&&key(g)===key(selected)?"nas-performance-selected":""}><th scope="row"><button type="button" className="nas-performance-model" onClick={()=>setChoice(key(g))}><strong>{modelName(g.model)}</strong><small>{providerNames[g.provider]??g.provider} · {g.model}</small></button></th><td>{g.calls}</td><td>{seconds(g.metrics["Turn / chat"]?.mean)}</td><td>{seconds(g.metrics["First visible text / chat"]?.mean)}</td><td>{seconds(g.metrics["Turn / chat"]?.p95)}</td><td>{g.failedCalls}</td></tr>)}</tbody></table></div>
     </>}
     </>}
   </section>
@@ -44,7 +46,7 @@ export function NasPerformance({models,client,onChanged,busy}:{models:NasModels;
    <label className="setting-field">Daily trend<select value={currentMetric??""} onChange={e=>setMetric(e.target.value)}>{metricKeys.map(k=><option key={k}>{k}</option>)}</select></label>
    <div className="nas-performance-trend">{trend.map(day=>{const d=day.metrics[currentMetric!];return <div key={day.date}><span>{day.date}</span><div className="nas-performance-bar"><i style={{width:(d.mean??0)/max*100+"%"}}/></div><strong>{seconds(d.mean)}</strong><small>{d.count} samples</small></div>;})}</div>
    <small>Daily mean duration · UTC dates · days without samples omitted</small>
-   <div className="nas-performance-scroll"><table><thead><tr><th>Measurement</th><th>N</th><th>Mean</th><th>P50</th><th>P95</th><th>Min</th><th>Max</th></tr></thead><tbody>{Object.entries(selected.metrics).map(([name,d])=><DistributionRow key={name} name={name} d={d}/>)}</tbody></table></div>
+   <div className="nas-performance-mobile-metrics">{Object.entries(selected.metrics).map(([name,d])=><MemoryDisclosure key={name} title={name} description={seconds(d.mean)+" mean · "+d.count+" samples"}><div className="nas-mem-grid"><MemoryMetric label="P50" value={seconds(d.p50)}/><MemoryMetric label="P95" value={seconds(d.p95)}/><MemoryMetric label="Min" value={seconds(d.min)}/><MemoryMetric label="Max" value={seconds(d.max)}/></div></MemoryDisclosure>)}</div><div className="nas-performance-scroll nas-performance-desktop-table"><table><thead><tr><th>Measurement</th><th>N</th><th>Mean</th><th>P50</th><th>P95</th><th>Min</th><th>Max</th></tr></thead><tbody>{Object.entries(selected.metrics).map(([name,d])=><DistributionRow key={name} name={name} d={d}/>)}</tbody></table></div>
   </section>}
   {data&&<details className="service-panel"><summary>What is measured?</summary>{data.notes.map((note,i)=><p key={i}>{note}</p>)}</details>}
  </div>;
