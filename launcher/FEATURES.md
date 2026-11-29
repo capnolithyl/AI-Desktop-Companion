@@ -1,6 +1,6 @@
 # Mikan Launcher — living feature reference
 
-**Source baseline:** v1.1.1 (versionCode 58), inline project navigation and themed task sheet, 2026-11-29. See Git history for implementation commit.
+**Source baseline:** v1.2.0 (versionCode 59), Heroes' Feast kitchen widget, 2026-11-29. See Git history for implementation commit.
 **Development:** [PR #117](https://github.com/capnolithyl/AI-Desktop-Companion/pull/117), branch `feature/mikan-launcher-v01`. Check current branch and Gradle version before changing this document.
 **Purpose:** a free, personal, offline-first Android launcher inspired by the Mikan OS home-screen mockup. Separate from Pocket Mikan, desktop Mikan and the NAS. This document tracks the launcher only.
 
@@ -376,3 +376,13 @@ This is the canonical launcher feature inventory alongside the code; Trello trac
 - Home is a navigable folder browser: swipe the folder strip, tap a folder, use the parent arrow or tap the heading to return to the root. Selection persists; preview shows direct open tasks, with 2 per page beside child folders or 3 per page in leaves. Previous/next page controls expose all direct tasks. Links, completion and editing work on Home. Horizontal folder-strip gestures do not switch Home pages.
 - Rounded espresso/plum bottom sheet replaces the gray manager; live cross-project search, Open/All/Done/Urgent/Today filters (Today includes overdue), priority chips, folder progress, themed editors and controls. Search and filters are local. No storage migration or reseeding.
 - Source committed; test Home navigation/gestures, link taps, task completion, nested folder renames, compact and resized widgets, search with IME, and sheet layout on device after CI.
+
+
+### v1.2.0 — Heroes' Feast kitchen
+- Optional native full-width built-in widget, hidden by default; Settings > Widgets > Heroes' Feast to place it on a page, and Connect Heroes' Feast to authorize. Both home layouts supported, last view remembered.
+- Four views: Monday–Sunday meal plan with today highlight and week navigation; categorized grocery list with quantities, progress, server-confirmed check/uncheck and pagination; coffee collection with daily suggestion and shuffle; Isaac's Inn with collection pagination and earliest-age tag filtering (not medical safety certification).
+- Explicit HTTPS website origin and existing family PIN login; session ID encrypted using Android Keystore AES-GCM, scoped to that origin. No PIN, import token, recipe data or connection credentials in launcher layout backup. No hostname hardcoded in public repo. Native session separate from browser; expiry requires reconnect. Disconnect attempts logout and always removes local session.
+- Existing API only; refresh on relevant visible Home page at most every five minutes plus manual refresh and explicit actions. In-memory last snapshot only (not disk); stale/error indication, no offline grocery writes, no background service. Bounded responses/timeouts and no redirects. No AI provider receives data.
+- Optional Settings > Widgets > Mikan kitchen remarks, default off: fresh actual dinner, unchecked grocery count, coffee suggestion and little-adventurer hints with contextual portraits. Tap opens relevant website collection. Stale/expired data excluded.
+- Recipe links use existing website collection hashes plus optional new/recipe query; direct editor/detail requires Heroes' Feast website deep-link PR #26 deployed; before deployment the collection opens normally.
+- Validation pending: CI APK build, live PIN/session/relaunch/logout, network failure, server check/uncheck and cross-device sync, deep links after website deployment, different home sizes, week transition and optional remarks. No app data or server schema migration.
