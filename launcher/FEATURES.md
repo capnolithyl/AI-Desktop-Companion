@@ -1,6 +1,6 @@
 # Mikan Launcher — living feature reference
 
-**Source baseline:** v1.2.0 (versionCode 59), Heroes' Feast kitchen widget, 2026-11-29. See Git history for implementation commit.
+**Source baseline:** v1.2.1 (versionCode 60), stable Heroes' Feast week widget height, 2026-11-29. See Git history for implementation commit.
 **Development:** [PR #117](https://github.com/capnolithyl/AI-Desktop-Companion/pull/117), branch `feature/mikan-launcher-v01`. Check current branch and Gradle version before changing this document.
 **Purpose:** a free, personal, offline-first Android launcher inspired by the Mikan OS home-screen mockup. Separate from Pocket Mikan, desktop Mikan and the NAS. This document tracks the launcher only.
 
@@ -386,3 +386,7 @@ This is the canonical launcher feature inventory alongside the code; Trello trac
 - Optional Settings > Widgets > Mikan kitchen remarks, default off: fresh actual dinner, unchecked grocery count, coffee suggestion and little-adventurer hints with contextual portraits. Tap opens relevant website collection. Stale/expired data excluded.
 - Recipe links use existing website collection hashes plus optional new/recipe query; direct editor/detail requires Heroes' Feast website deep-link PR #26 deployed; before deployment the collection opens normally.
 - Validation pending: CI APK build, live PIN/session/relaunch/logout, network failure, server check/uncheck and cross-device sync, deep links after website deployment, different home sizes, week transition and optional remarks. No app data or server schema migration.
+
+### v1.2.1 — Stable meal planner height
+- Week view always renders all seven day rows during load, error, empty and connected/disconnected states. Each row reserves two font-scaled text lines; pending weeks display placeholders rather than stale meals under new dates. The header, navigation and footer reserve the same layout; tap a non-current date range to return to this week instead of showing a separate extra button. Other kitchen tabs retain their natural height.
+- Device acceptance: switch repeatedly between past/current/future weeks with slow or failed requests; neighboring Home widgets should not jump; check long meal names, large text, first connection, expired session and both mixed/section layouts. CI/device validation pending.
