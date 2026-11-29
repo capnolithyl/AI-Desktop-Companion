@@ -56,7 +56,7 @@ export function createHindsightClient({url="http://hindsight-test:8888",key="",f
     retain:(bank,items,signal)=>request(path(bank,"/memories"),{items,async:false},signal,300000),
     getMemory:(bank,id)=>request(path(bank,"/memories/"+encodeURIComponent(id))),
     listMemories:(bank,{offset=0,limit=100,signal,q,type}={})=>request(path(bank,"/memories/list?"+new URLSearchParams({limit:String(limit),offset:String(offset),...(q?{q}:{}),...(type?{type}:{})})),undefined,signal),
-    curationSupported:async()=>{const schema=await request("/openapi.json");return !!schema?.paths?.["/v1/default/banks/{bank_id}/memories/{memory_id}"]?.patch;},
+    curationSupported:async()=>{const schema=await request("/openapi.json");return Object.entries(schema?.paths??{}).some(([p,v])=>/^\/v1\/default\/banks\/\{[^}]+\}\/memories\/\{[^}]+\}$/.test(p)&&!!v?.patch);},
     curate:(bank,id,body)=>request(path(bank,"/memories/"+encodeURIComponent(id)),body,undefined,30000,"PATCH"),
     models:bank=>request(path(bank,"/mental-models?detail=content")),
     create:(bank,[id,name,source_query])=>request(path(bank,"/mental-models"),{id,name,source_query,max_tokens:400,trigger:{refresh_after_consolidation:false,budget:"low"}}),
@@ -134,10 +134,11 @@ export function createHindsight({db,client=createHindsightClient(),now=Date.now,
     "CREATE TABLE IF NOT EXISTS nas_hindsight_runs (id INTEGER PRIMARY KEY,kind TEXT NOT NULL,day TEXT NOT NULL,at INTEGER NOT NULL,status TEXT NOT NULL,detail TEXT,model_id TEXT,operation_id TEXT,revision INTEGER NOT NULL DEFAULT 0);");
   if(!db.prepare("PRAGMA table_info(nas_hindsight_config)").all().some(c=>c.name==="retrieval_strategy"))db.exec("ALTER TABLE nas_hindsight_config ADD COLUMN retrieval_strategy TEXT NOT NULL DEFAULT 'on-demand'");
   if(!db.prepare("PRAGMA table_info(nas_hindsight_queue)").all().some(c=>c.name==="bank"))db.exec("ALTER TABLE nas_hindsight_queue ADD COLUMN bank TEXT NOT NULL DEFAULT 'mikan-experimental-user'");
+  if(!db.prepare("PRAGMA table_info(nas_hindsight_config)").all().some(c=>c.name==="capture_character"))db.exec("ALTER TABLE nas_hindsight_config ADD COLUMN capture_character INTEGER NOT NULL DEFAULT 0");
   db.exec("UPDATE nas_hindsight_queue SET status='uncertain' WHERE status='sending'; UPDATE nas_hindsight_runs SET status='uncertain' WHERE status='sending'");
   const importer=namespace==="local"?createHindsightImporter({db:rawDb}):null;
   let running=false,cache=[],cacheLoaded=false,lastError=null,lastRecallMs=null,lastProbe=null,lastRecallBanks=[];
-  const config=()=>{const r=db.prepare("SELECT * FROM nas_hindsight_config WHERE id=1").get();return {mode:r.mode,retrievalStrategy:r.retrieval_strategy,capture:!!r.capture,dreams:!!r.dreams,dailyBatches:r.daily_batches,dailyDreams:r.daily_dreams};};
+  const config=()=>{const r=db.prepare("SELECT * FROM nas_hindsight_config WHERE id=1").get();return {mode:r.mode,retrievalStrategy:r.retrieval_strategy,capture:!!r.capture,captureCharacter:!!r.capture_character,dreams:!!r.dreams,dailyBatches:r.daily_batches,dailyDreams:r.daily_dreams};};
   const count=kind=>kind==="retain"?db.prepare("SELECT count(*) AS n FROM nas_hindsight_runs WHERE day=? AND kind IN ('retain','import-character')").get(day(now())).n:db.prepare("SELECT count(*) AS n FROM nas_hindsight_runs WHERE day=? AND kind=?").get(day(now()),kind).n;
   const status=()=>({...config(),busy:running||!!pending(),lastError,lastRecallMs,lastProbe,lastRecallBanks,queued:db.prepare("SELECT count(*) AS n FROM nas_hindsight_queue WHERE status='queued'").get().n,uncertain:db.prepare("SELECT count(*) AS n FROM nas_hindsight_queue WHERE status='uncertain'").get().n,batchesToday:count("retain"),dreamsToday:count("dream"),models:cache.map(m=>({id:m.id,name:m.name,content:m.content??"",lastRefreshedAt:m.last_refreshed_at??null})),runs:db.prepare("SELECT kind,at,status,detail,model_id AS modelId FROM nas_hindsight_runs ORDER BY id DESC LIMIT 20").all().map(r=>({...r,detail:r.detail?JSON.parse(r.detail):null}))});
   const pending=()=>db.prepare("SELECT * FROM nas_hindsight_runs WHERE status='pending' AND kind='dream' ORDER BY id LIMIT 1").get();
@@ -147,19 +148,20 @@ export function createHindsight({db,client=createHindsightClient(),now=Date.now,
   const updateCache=async()=>{const result=await client.models(BANK);if(!Array.isArray(result?.items))throw Error("Invalid mental model list");cache=result.items.filter(m=>specs.some(s=>s[0]===m.id));cacheLoaded=true;};
   async function probe(){try{const h=await client.health();lastProbe=h?.status==="healthy"&&h?.database==="connected";lastError=lastProbe?null:"Hindsight not healthy";}catch{lastProbe=false;lastError="Hindsight unavailable";}return status();}
   async function save(v){
-    if(!v||!["sqlite","hindsight"].includes(v.mode)||typeof v.capture!=="boolean"||typeof v.dreams!=="boolean"||!Number.isInteger(v.dailyBatches)||v.dailyBatches<1||v.dailyBatches>24||!Number.isInteger(v.dailyDreams)||v.dailyDreams<0||v.dailyDreams>3)throw err("Invalid memory engine settings");
+    if(!v||!["sqlite","hindsight"].includes(v.mode)||typeof v.capture!=="boolean"||v.captureCharacter!==undefined&&typeof v.captureCharacter!=="boolean"||typeof v.dreams!=="boolean"||!Number.isInteger(v.dailyBatches)||v.dailyBatches<1||v.dailyBatches>24||!Number.isInteger(v.dailyDreams)||v.dailyDreams<0||v.dailyDreams>3)throw err("Invalid memory engine settings");
     const strategy=v.retrievalStrategy??config().retrievalStrategy;
     if(!["automatic","on-demand"].includes(strategy))throw err("Invalid retrieval strategy");
     if(v.mode==="hindsight"&&!(await probe()).lastProbe)throw err("Hindsight is not reachable",503);
-    db.prepare("UPDATE nas_hindsight_config SET mode=?,capture=?,dreams=?,daily_batches=?,daily_dreams=?,retrieval_strategy=? WHERE id=1").run(v.mode,+v.capture,+v.dreams,v.dailyBatches,v.dailyDreams,strategy);
+    db.prepare("UPDATE nas_hindsight_config SET mode=?,capture=?,capture_character=?,dreams=?,daily_batches=?,daily_dreams=?,retrieval_strategy=? WHERE id=1").run(v.mode,+v.capture,+(v.captureCharacter??config().captureCharacter),+v.dreams,v.dailyBatches,v.dailyDreams,strategy);
     // An explicit opt-out must not leave pending owner text queued for later upload.
-    if(v.mode==="hindsight"&&!v.capture)db.prepare("DELETE FROM nas_hindsight_queue WHERE status='queued'").run();
+    if(v.mode==="hindsight"&&!v.capture)db.prepare("DELETE FROM nas_hindsight_queue WHERE status='queued' AND bank=?").run(BANK);
+    if(v.mode==="hindsight"&&!config().captureCharacter)db.prepare("DELETE FROM nas_hindsight_queue WHERE status='queued' AND bank=?").run(CHARACTER_BANK);
     if(v.mode!=="hindsight")importer?.pause();
     return status();
   }
   function enqueue(user,conversationId,consent,bank=BANK){
     const c=config();
-    if(![BANK,CHARACTER_BANK].includes(bank)||c.mode!=="hindsight"||!c.capture||!consent||!safe(user.content))return false;
+    if(![BANK,CHARACTER_BANK].includes(bank)||c.mode!=="hindsight"||!(bank===CHARACTER_BANK?c.captureCharacter:c.capture)||!consent||!safe(user.content))return false;
     return !!db.prepare("INSERT OR IGNORE INTO nas_hindsight_queue(user_id,conversation_id,created_at,bank) VALUES(?,?,?,?)").run(user.id,conversationId,Number.isFinite(user.createdAt)?user.createdAt:now(),bank).changes;
   }
   async function context({question,history=[],signal,scope="owner"}){
@@ -211,10 +213,9 @@ export function createHindsight({db,client=createHindsightClient(),now=Date.now,
       }
       if(c.mode!=="hindsight")return;
       if(c.dreams&&revision()&&!cacheLoaded){try{await updateCache();}catch{/* No bank or temporary read failure. Do not start extra inference. */}}
-      if(!c.capture)db.prepare("DELETE FROM nas_hindsight_queue WHERE status='queued'").run();
-      if(!consent)db.prepare("DELETE FROM nas_hindsight_queue WHERE status='queued' AND bank=?").run(BANK);
-      if(!characterConsent)db.prepare("DELETE FROM nas_hindsight_queue WHERE status='queued' AND bank=?").run(CHARACTER_BANK);
-      if(c.capture&&(consent||characterConsent)&&idleMs>=60000&&count("retain")<c.dailyBatches){
+      if(!c.capture||!consent)db.prepare("DELETE FROM nas_hindsight_queue WHERE status='queued' AND bank=?").run(BANK);
+      if(!c.captureCharacter||!characterConsent)db.prepare("DELETE FROM nas_hindsight_queue WHERE status='queued' AND bank=?").run(CHARACTER_BANK);
+      if((c.capture&&consent||c.captureCharacter&&characterConsent)&&idleMs>=60000&&count("retain")<c.dailyBatches){
         const rows=db.prepare("SELECT q.*,m.content FROM nas_hindsight_queue q JOIN messages m ON m.id=q.user_id WHERE q.status='queued' ORDER BY q.created_at LIMIT 4").all();
         if(rows.length){
           const selected=rows.filter(r=>r.conversation_id===rows[0].conversation_id&&r.bank===rows[0].bank&&safe(r.content));
