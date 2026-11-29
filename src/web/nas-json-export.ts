@@ -1,3 +1,9 @@
+// Keep the diagnostics filename compatible with the installed Android wrapper's
+// restricted chat/brain filename allowlist. No APK update is required.
+export function memoryDiagnosticsFilename(date=new Date()){
+  return "mikan-nas-brain-memory-diagnostics-"+date.toISOString().slice(0,10)+".json";
+}
+
 /** Native Android wrapper has an origin-scoped, write-only document picker.
  * Browsers keep ordinary JSON downloads. Never send the export elsewhere. */
 export function saveNasJson(filename:string,value:unknown){
