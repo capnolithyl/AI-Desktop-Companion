@@ -1003,6 +1003,7 @@ public class HomeActivity extends Activity {
                 setting(body,"Edit home screen",this::openHomeEditor);
                 settingsUi.toggle(body,"2D home pages","Swipe in four directions; scrollable pages use vertical swipes at their edges",prefs.getBoolean("spatialHome",false),on->{prefs.edit().putBoolean("spatialHome",on).apply();showSettings();});
                 settingsUi.row(body,"Arrange page map","Move existing pages on a 5 × 5 map without moving their contents",()->openSpatialMap(true));
+                settingsUi.toggle(body,"Wraparound pages","Keep swiping past an edge to reach the opposite side of the map",prefs.getBoolean("wrapHomePages",true),on->{prefs.edit().putBoolean("wrapHomePages",on).apply();showSettings();});
                 settingsUi.choice(body,"Page transitions",new String[]{"3D cube","Flat slide"},prefs.getBoolean("cubeHomeMotion",true)?0:1,i->{prefs.edit().putBoolean("cubeHomeMotion",i==0).apply();showSettings();});
                 settingsUi.toggle(body,"Mixed app & widget grid","Optional live grid; turn off to return to sections",prefs.getBoolean("mixedHome",false),on->{if(on)enableMixedLayout();else prefs.edit().putBoolean("mixedHome",false).apply();showSettings();});
                 if(prefs.getBoolean("mixedHome",false))setting(body,"Reset mixed grid positions",()->new AlertDialog.Builder(this).setTitle("Reset mixed grid?").setMessage("Repack widgets and apps. Existing favorites and page assignments remain.").setNegativeButton("Cancel",null).setPositiveButton("Reset",(d,i)->{prefs.edit().remove("mixedGridV1").remove("nativeMixedGridV1").apply();showSettings();}).show());
@@ -1662,8 +1663,9 @@ public class HomeActivity extends Activity {
     private boolean spatialPages(){return prefs.getBoolean("spatialHome",false)&&pageCount()<=HomePageMap.CAPACITY;}
     private HomePageMap spatialMap(){return HomePageMap.resolve(prefs.getString("spatialMapV1",""),pageCount());}
     private int pageNeighbor(int dx,int dy){
-        if(spatialPages())return spatialMap().neighbor(homePage,dx,dy);
-        if(dy!=0)return -1;int next=homePage+dx;return next>=0&&next<pageCount()?next:-1;
+        boolean wrap=prefs.getBoolean("wrapHomePages",true);
+        if(spatialPages())return spatialMap().neighbor(homePage,dx,dy,wrap);
+        return dy==0?HomePageMap.linearNeighbor(homePage,pageCount(),dx,wrap):-1;
     }
     private boolean touchInside(View view,float x,float y){
         if(view==null||!view.isShown())return false;int[] p=new int[2];view.getLocationOnScreen(p);
@@ -1673,9 +1675,9 @@ public class HomeActivity extends Activity {
         LinearLayout row=horizontal();row.setGravity(Gravity.CENTER);
         String[] labels={"←","↑","↓","→"};int[][] directions={{-1,0},{0,-1},{0,1},{1,0}};
         for(int i=0;i<4;i++){
-            final int target=pageNeighbor(directions[i][0],directions[i][1]);
+            final int dx=directions[i][0],dy=directions[i][1],target=pageNeighbor(dx,dy);
             TextView arrow=text(labels[i],19,PEACH,true);arrow.setGravity(Gravity.CENTER);arrow.setBackground(MikanTheme.ripple(this,12));arrow.setContentDescription(new String[]{"Page left","Page above","Page below","Page right"}[i]);arrow.setEnabled(target>=0);arrow.setFocusable(target>=0);arrow.setAlpha(target>=0?1f:.25f);
-            if(target>=0)arrow.setOnClickListener(v->goToPage(target));
+            if(target>=0)arrow.setOnClickListener(v->goToPage(target,dx,dy));
             row.addView(arrow,new LinearLayout.LayoutParams(dp(40),dp(42)));
             if(i==1){
                 TextView map=text("▦  "+(homePage+1)+"/"+pageCount(),13,PEACH,true);map.setGravity(Gravity.CENTER);map.setPadding(dp(8),0,dp(8),0);map.setBackground(panelShape(14));map.setContentDescription("Open page map, current page "+(homePage+1));map.setFocusable(true);map.setOnClickListener(v->openSpatialMap(false));map.setOnLongClickListener(v->{openSpatialMap(true);return true;});row.addView(map,new LinearLayout.LayoutParams(-2,dp(38)));
@@ -1693,7 +1695,7 @@ public class HomeActivity extends Activity {
         AlertDialog dialog=new AlertDialog.Builder(this,R.style.MikanTaskDialog).setTitle("Home page map ♡").setView(body).setNegativeButton("Close",null).setNeutralButton("Arrange",null).setPositiveButton("Enable 2D",null).create();
         Runnable[] redraw={null};
         redraw[0]=()->{
-            description.setText(editing[0]?(selection[0]<0?"Choose a page, then tap its new square. Occupied squares swap.":"Moving page "+(selection[0]+1)+" · choose its destination"):"Tap any page to jump there. Long-press the map button to arrange.");
+            description.setText(editing[0]?(selection[0]<0?"Choose a page, then tap its new square. Occupied squares swap.":"Moving page "+(selection[0]+1)+" · choose its destination"):"Tap any page to jump there. "+(prefs.getBoolean("wrapHomePages",true)?"Map edges wrap around. ":"")+"Long-press the map button to arrange.");
             grid.removeAllViews();
             for(int y=0;y<HomePageMap.SIDE;y++){
                 LinearLayout line=horizontal();
@@ -1724,12 +1726,15 @@ public class HomeActivity extends Activity {
         });
         dialog.setOnDismissListener(d->{if(!closed&&changed[0]&&!jumping[0])refreshScreen();});dialog.show();
     }
-    private void goToPage(int target){
+    private void goToPage(int target){goToPage(target,0,0);}
+    private void goToPage(int target,int travelX,int travelY){
         int next=Math.max(0,Math.min(pageCount()-1,target));
         if(next==homePage){resetPageGesture();pageMotion.finish();return;}
         boolean animate=!editingMixed&&!editingHome&&!drawer&&!settings&&android.animation.ValueAnimator.areAnimatorsEnabled()&&homeScroll!=null&&homeViewport!=null&&homeViewport.getWidth()>0;
         int direction=next>homePage?1:-1;boolean vertical=false;
-        if(spatialPages()){
+        if(Math.abs(travelX)+Math.abs(travelY)==1){
+            vertical=travelY!=0;direction=vertical?travelY:travelX;
+        }else if(spatialPages()){
             HomePageMap map=spatialMap();int from=map.cell(homePage),to=map.cell(next);
             int dx=to%HomePageMap.SIDE-from%HomePageMap.SIDE,dy=to/HomePageMap.SIDE-from/HomePageMap.SIDE;
             vertical=Math.abs(dy)>Math.abs(dx);direction=(vertical?dy:dx)>0?1:-1;
@@ -1945,7 +1950,7 @@ public class HomeActivity extends Activity {
             int size=homeViewport==null?0:vertical?homeViewport.getHeight():homeViewport.getWidth();
             int direction=HomePageRules.targetDirection(vertical?dy:dx,size,dp(48));
             int target=direction==0?-1:pageNeighbor(vertical?0:direction,vertical?direction:0);
-            if(action==MotionEvent.ACTION_UP&&target>=0)goToPage(target);
+            if(action==MotionEvent.ACTION_UP&&target>=0)goToPage(target,vertical?0:direction,vertical?direction:0);
             else pageMotion.snapBack(homeScroll);
             pageDragAxis=0;
             return true;
