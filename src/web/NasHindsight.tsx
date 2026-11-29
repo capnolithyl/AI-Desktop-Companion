@@ -14,8 +14,8 @@ export function NasHindsight({client,onSaved}:{client:NasClient;onSaved?:()=>Pro
     setSaving(true);setError("");setNotice("");
     try{
       const s=save&&draft?await client.saveHindsight(draft):await client.probeHindsight(draft?.backend);
-      setStatus(s);
-      if(save){const next=settings(s);setDraft(next);setSaved(next);setNotice("Memory settings saved.");await onSaved?.();}
+      if(save||!s.selectedBackend||s.selectedBackend===s.backend)setStatus(s);
+      if(save){const next=settings(s);setDraft(next);setSaved(next);await onSaved?.();setNotice("Memory settings saved.");}
       else setNotice(backendName(s.backend)+" connection: "+(s.lastProbe===null?"untested":s.lastProbe?"healthy":"unavailable")+".");
     }catch(e){setError(String(e));}finally{setSaving(false);}
   }
