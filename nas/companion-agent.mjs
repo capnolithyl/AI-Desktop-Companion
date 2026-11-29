@@ -170,7 +170,7 @@ export async function companionTurn({store,conversationId,question,history,rawHi
               activity({title:"Memory recall query",detail:scope,lines:[redactCredentials(a.query).split(selected.key||"\0").join("[credential removed]")]});
               const found=await retrieveNasMemory({store,conversationId,question:a.query,explicitRecall:true,scope,memoryEngine,signal,activity,trace,stage:"hindsight-tool-recall"});
               for(const id of found.ids)ids.add(id);auditLines.push(...found.auditLines);recalledEngine=found.engine??"sqlite";
-              out={memory:found.text||"No matching memory",dialogue:!memoryEngine&&(scope==="editable"||scope==="owner")?store.library.recallDialogue?.(a.query)??[]:[],retrieval:{engine:found.engine??"sqlite",completeLibrary:false}};
+              out={memory:found.text||"No matching memory",dialogue:!memoryEngine&&(scope==="editable"||scope==="owner")?store.library.recallDialogue?.(a.query)??[]:[],retrieval:{engine:found.engine??"sqlite",completeLibrary:false,...(found.recallDiagnostics?{diagnostics:found.recallDiagnostics.map(({bank,status,count})=>({bank,status,count}))}:{})}};
               activity({title:"Memory retrieved",detail:"Model requested additional context ("+scope+")",lines:[]});
             }
           }else if(call.function.name==="find_knowledge"&&knowledge&&typeof a.query==="string"&&a.query.trim()&&a.query.length<=400){
