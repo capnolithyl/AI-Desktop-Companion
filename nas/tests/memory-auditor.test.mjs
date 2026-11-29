@@ -74,6 +74,12 @@ test("audit routes require owner key and active backend; export does not send to
     assert.equal((await fetch(url,{method:"POST",headers,body:JSON.stringify({backend:"legacy",action:"export"})})).status,409);
     const result=await fetch(url,{method:"POST",headers,body:JSON.stringify({backend:"local",action:"export"})});
     assert.equal(result.status,200);const b=await result.json();assert.equal(b.records.length,2);assert.equal(f.writes.length,0);
+    const req=body=>fetch(url,{method:"POST",headers,body:JSON.stringify({backend:"local",...body})});
+    const imported=await req({action:"import",file:reply(b)});assert.equal(imported.status,200);
+    const review=(await imported.json()).findings.find(x=>x.action==="correct");
+    const resolved=await req({action:"resolve",resolution:"approve",confirm:true,items:[{bank:review.bank,id:review.id,reviewHash:review.record.reviewHash}]});
+    assert.equal(resolved.status,200);assert.equal((await resolved.json()).results[0].status,"applied");
+    assert.equal(f.writes.length,1);
     f.setMode("sqlite");assert.equal((await fetch(url,{headers})).status,409);
   }finally{await new Promise(r=>server.close(r));f.store.db.close();}
 });
