@@ -54,6 +54,7 @@ final class CinemaPanel {
                 if(closed)return;busy=false;failed=!issue.isEmpty();status=issue;
                 if(auth||!connected()){result=null;library="";page=0;}
                 else if(next!=null){result=next;page=CinemaRules.page(page,result.items.size());}
+                else if(issue.startsWith("Library unavailable")){library="";page=0;prefs.edit().remove("cinemaLibrary").apply();}
                 render();if(clear&&failed)Toast.makeText(activity,status,Toast.LENGTH_LONG).show();
             });
         });
