@@ -118,3 +118,7 @@
 @media(prefers-reduced-motion:reduce){
   .nas-app .nas-mem-workspace :is(.nas-mem-chevron,.nas-mem-switch>span,.nas-mem-switch>span::after){transition:none}
 }
+
+.nas-app .nas-mem-utility-link{display:inline-flex;align-self:flex-end;align-items:center;gap:6px;min-height:40px;padding:4px 0;border:0;background:transparent;color:var(--mem-muted);font-size:12px;text-align:right}
+.nas-app .nas-mem-utility-link:hover{color:var(--mem-accent)}
+.nas-app .nas-mem-record-detail > button:not(.secondary-action):not(.save-button){display:inline-flex;justify-content:center;align-items:center;padding:8px 12px;border:1px solid var(--mem-line);border-radius:9px;background:#382729;color:var(--mem-ink)}
