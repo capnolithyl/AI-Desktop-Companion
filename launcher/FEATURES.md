@@ -1,6 +1,6 @@
 # Mikan Launcher — living feature reference
 
-**Source baseline:** v1.4.3 (versionCode 65), wraparound Home pages, 2026-11-29. See Git history for implementation commit.
+**Source baseline:** v1.4.4 (versionCode 66), simplified spatial navigation, 2026-11-29. See Git history for implementation commit.
 **Development:** [PR #117](https://github.com/capnolithyl/AI-Desktop-Companion/pull/117), branch `feature/mikan-launcher-v01`. Check current branch and Gradle version before changing this document.
 **Purpose:** a free, personal, offline-first Android launcher inspired by the Mikan OS home-screen mockup. Separate from Pocket Mikan, desktop Mikan and the NAS. This document tracks the launcher only.
 
@@ -414,3 +414,6 @@ This is the canonical launcher feature inventory alongside the code; Trello trac
 
 ### v1.4.3 — Wraparound Home
 - Settings > Home > Wraparound pages (enabled by default). Spatial navigation cycles through occupied cells in the same row or column, crossing the edge to the opposite side and skipping empty cells. An axis with no other page remains disabled rather than looping to itself. Horizontal-only Home also wraps first/last. Existing page positions and scroll edge arbitration unchanged. Swipe and arrow transitions use explicit travel direction instead of coordinate difference, so cube/flat animation continues in the correct direction across a seam. Direct map jumps retain coordinate-based animation. Preference included in layout backup. Regression coverage for sparse, full-cycle and singleton layouts; phone and CI validation pending.
+
+### v1.4.4 — Minimal spatial navigation
+- Remove the four directional buttons from the spatial Home footer. Keep the centered page-map button and page counter, tap to browse and long-press to arrange. Swipe navigation, wrapping, vertical scroll arbitration and transition styles remain unchanged. Phone validation pending.
