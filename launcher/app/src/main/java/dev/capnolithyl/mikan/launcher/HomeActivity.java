@@ -85,6 +85,7 @@ public class HomeActivity extends Activity {
     private FeastPanel feast;
     private CinemaPanel cinema;
     private BeholderPanel beholder;
+    private ChatGptPanel chatGpt;
     private BriefingPanel briefing;
     private QuickContacts contacts;
     private NativeWidgets nativeWidgets;
@@ -101,10 +102,10 @@ public class HomeActivity extends Activity {
     private boolean editingHome,editingMixed;
     private int mixedScrollY;
     private ScrollView mixedScroll;
-    private static final String[] WIDGET_NAMES={"Clock","Mikan","Music","Weather","Upcoming events","Device information","Tasks & reminders","Mikan daily briefing","Quick contacts","Heroes' Feast","Mikan Cinema","Beholder stats"};
+    private static final String[] WIDGET_NAMES={"Clock","Mikan","Music","Weather","Upcoming events","Device information","Tasks & reminders","Mikan daily briefing","Quick contacts","Heroes' Feast","Mikan Cinema","Beholder stats","ChatGPT"};
     private HomeSlots homeSlots;
     private int selectedSlot=-1;
-    private static final String[] WIDGET_PAGES={"clockPage","mikanPage","musicPage","weatherPage","agendaPage","devicePage","tasksPage","briefingPage","contactsPage","feastPage","cinemaPage","beholderPage"};
+    private static final String[] WIDGET_PAGES={"clockPage","mikanPage","musicPage","weatherPage","agendaPage","devicePage","tasksPage","briefingPage","contactsPage","feastPage","cinemaPage","beholderPage","chatGptPage"};
     private MusicPanel music;
     private final DriveRules drive=new DriveRules();
     private DriveConnection driveConnection;
@@ -138,6 +139,7 @@ public class HomeActivity extends Activity {
         feast=new FeastPanel(this,prefs);
         cinema=new CinemaPanel(this,prefs);
         beholder=new BeholderPanel(this,prefs);
+        chatGpt=new ChatGptPanel(this,this::notificationAccess);
         nativeWidgets=new NativeWidgets(this,prefs,state!=null,this::refreshScreen);
         updater=new LauncherUpdater(this);
         portraits=new PortraitStore(this);expressionArt=new ExpressionArt(this);
@@ -170,7 +172,7 @@ public class HomeActivity extends Activity {
         else if(settings&&(media!=lastMediaPermission||calendar!=lastCalendarPermission))showSettings();
         else if(drawer&&search!=null&&drawerSort()>=2)renderResults(search.getText().toString());
         lastMediaPermission=media;lastCalendarPermission=calendar;
-        if(media&&(prefs.getBoolean("badges",false)||MikanRemarks.notificationHintsEnabled(prefs)||LauncherNotifications.briefingEnabled(prefs)))handler.postDelayed(()->{if(foreground&&!closed)LauncherNotifications.refreshIfConnected();},120);
+        if(media&&(prefs.getBoolean("badges",false)||MikanRemarks.notificationHintsEnabled(prefs)||LauncherNotifications.briefingEnabled(prefs)||ChatGptData.enabled(this)))handler.postDelayed(()->{if(foreground&&!closed)LauncherNotifications.refreshIfConnected();},120);
         updateClock();observeEntry();
         handler.removeCallbacks(tick);handler.postDelayed(tick,15000);
         handler.removeCallbacks(refreshExtras);handler.postDelayed(refreshExtras,2500);
@@ -185,7 +187,7 @@ public class HomeActivity extends Activity {
     @Override protected void onDestroy(){
         closed=true;foreground=false;stopDriveObservation();resetPageGesture();pageMotion.finish();closeQuickSearch();handler.removeCallbacksAndMessages(null);catalogWorker.shutdownNow();
         if(receiverRegistered)unregisterReceiver(packagesChanged);
-        if(beholder!=null)beholder.close();if(cinema!=null)cinema.close();if(feast!=null)feast.close();if(dashboard!=null)dashboard.close();if(contacts!=null)contacts.close();if(nativeWidgets!=null)nativeWidgets.detach();super.onDestroy();
+        if(chatGpt!=null)chatGpt.detach();if(beholder!=null)beholder.close();if(cinema!=null)cinema.close();if(feast!=null)feast.close();if(dashboard!=null)dashboard.close();if(contacts!=null)contacts.close();if(nativeWidgets!=null)nativeWidgets.detach();super.onDestroy();
     }
     @Override protected void onNewIntent(Intent intent){
         super.onNewIntent(intent);setIntent(intent);
@@ -270,7 +272,7 @@ public class HomeActivity extends Activity {
     private void createPage(boolean compactHome){
         final int top=compactHome?5:10,bottom=compactHome?4:10;
         driveVisible=false;resetPageGesture();pageMotion.finish();homeScroll=null;homeViewport=null;
-        nativeWidgets.detach();tasks.detach();briefing.detach();contacts.detach();feast.detach();cinema.detach();beholder.detach();
+        nativeWidgets.detach();tasks.detach();briefing.detach();contacts.detach();feast.detach();cinema.detach();beholder.detach();chatGpt.detach();
         closeQuickSearch();mixedScroll=null;results=null;drawerAdapter=null;drawerIndex=null;drawerSortButton=null;drawerCategoryButton=null;systemStats=null;deviceBattery=null;deviceMemory=null;deviceCharge=null;handler.removeCallbacks(statsRefresh);
         badgeViews.clear();music=null;mikanCard=null;clock=null;date=null;greeting=null;ampm=null;dashboard.detach();
         root=new FrameLayout(this);root.setBackgroundColor(0xff191417);
@@ -410,6 +412,7 @@ public class HomeActivity extends Activity {
         if(widgetHere("feastPage",0)){bottomWidgets.addView(feast.view());gap(bottomWidgets,compactSpacing?5:10);}
         if(widgetHere("cinemaPage",0)){bottomWidgets.addView(cinema.view());gap(bottomWidgets,compactSpacing?5:10);}
         if(widgetHere("beholderPage",0)){bottomWidgets.addView(beholder.view());gap(bottomWidgets,compactSpacing?5:10);}
+        if(widgetHere("chatGptPage",0)){bottomWidgets.addView(chatGpt.view());gap(bottomWidgets,compactSpacing?5:10);}
         int order=prefs.getInt("sectionOrder",0);
         LinearLayout[] sections=order==1?new LinearLayout[]{topWidgets,characterBlock,bottomWidgets,appBlock}:order==2?new LinearLayout[]{appBlock,topWidgets,characterBlock,bottomWidgets}:new LinearLayout[]{topWidgets,characterBlock,appBlock,bottomWidgets};
         for(LinearLayout section:sections)if(section.getChildCount()>0)body.addView(section);
@@ -1036,6 +1039,8 @@ public class HomeActivity extends Activity {
                 widgetSetting(body,"Mikan daily briefing","briefingPage",0);
                 widgetSetting(body,"Quick contacts","contactsPage",0);
                 widgetSetting(body,"Heroes' Feast","feastPage",0);
+                widgetSetting(body,"ChatGPT","chatGptPage",0);
+                settingsUi.row(body,"Manage ChatGPT workspace","Pins, sidebar import, optional local alerts",chatGpt::manage);
                 widgetSetting(body,"Beholder stats","beholderPage",0);
                 settingsUi.row(body,"Connect Beholder",beholder.connected()?"Connected · scoped stats credential":"Connect the private Mikan NAS",beholder::connection);
                 settingsUi.toggle(body,"Mikan server remarks","Optional comments about Beholder resource usage",prefs.getBoolean("mikanBeholderHints",false),on->{prefs.edit().putBoolean("mikanBeholderHints",on).apply();showSettings();});
@@ -1322,7 +1327,7 @@ public class HomeActivity extends Activity {
     }
 
     private boolean widgetHere(String key,int def){return prefs.getInt(key,def)==homePage+1;}
-    private int widgetPage(String key){return prefs.getInt(key,("devicePage".equals(key)||"tasksPage".equals(key)||"briefingPage".equals(key)||"contactsPage".equals(key)||"feastPage".equals(key)||"cinemaPage".equals(key)||"beholderPage".equals(key))?0:1);}
+    private int widgetPage(String key){return prefs.getInt(key,("devicePage".equals(key)||"tasksPage".equals(key)||"briefingPage".equals(key)||"contactsPage".equals(key)||"feastPage".equals(key)||"cinemaPage".equals(key)||"beholderPage".equals(key)||"chatGptPage".equals(key))?0:1);}
     private int pageCount(){
         int count=0;for(String key:favorites)if(find(key)!=null)count++;
         int cap=prefs.getInt("columns",4)*prefs.getInt("homeRows",2),dock=prefs.getInt("dockCount",5);
@@ -1353,7 +1358,7 @@ public class HomeActivity extends Activity {
         else if(key.equals("agendaPage"))w=large?columns:(canPair()&&prefs.getBoolean("pairBottom",true)?columns-2:columns);
         else if(key.equals("devicePage"))w=columns;
         else if(key.equals("tasksPage")||key.equals("briefingPage")||key.equals("contactsPage")){w=columns;h=3;}
-        else if(key.equals("feastPage")||key.equals("cinemaPage")||key.equals("beholderPage")){min=columns;w=columns;h=5;}
+        else if(key.equals("feastPage")||key.equals("cinemaPage")||key.equals("beholderPage")||key.equals("chatGptPage")){min=columns;w=columns;h=5;}
         return new MixedLayout.Spec(widgetGridKey(key),min,key.equals("mikanPage")?2:1,w,h);
     }
     private void renderMixedHome(LinearLayout body){
@@ -1372,6 +1377,7 @@ public class HomeActivity extends Activity {
         if(widgetHere("feastPage",0))bottom.add(mixedWidgetSpec("feastPage",columns));
         if(widgetHere("cinemaPage",0))bottom.add(mixedWidgetSpec("cinemaPage",columns));
         if(widgetHere("beholderPage",0))bottom.add(mixedWidgetSpec("beholderPage",columns));
+        if(widgetHere("chatGptPage",0))bottom.add(mixedWidgetSpec("chatGptPage",columns));
         int order=prefs.getInt("sectionOrder",0);
         if(order==2)specs.addAll(shortcuts);specs.addAll(top);specs.addAll(middle);if(order==0)specs.addAll(shortcuts);specs.addAll(bottom);if(order==1)specs.addAll(shortcuts);
         MixedLayout model=mixedLayout();LinkedHashMap<String,MixedLayout.Rect> layout=model.resolve(specs,columns);
@@ -1440,6 +1446,7 @@ public class HomeActivity extends Activity {
             case "feastPage":return feast.view();
             case "cinemaPage":return cinema.view();
             case "beholderPage":return beholder.view();
+            case "chatGptPage":return chatGpt.view();
             default:return null;
         }
     }
@@ -1763,7 +1770,7 @@ public class HomeActivity extends Activity {
         });
     }
     private void notificationAccess(){
-        new AlertDialog.Builder(this).setTitle("Notification access").setMessage("Android grants broad notification access. Mikan Launcher uses app identifiers for dots and optional notification hints, and active media sessions for playback controls. Message bodies and sender names are not read for hints. No notification data is sent to Mikan Web or persisted. You can revoke access at any time.").setNegativeButton("Cancel",null).setPositiveButton("Open Android settings",(d,w)->{
+        new AlertDialog.Builder(this).setTitle("Notification access").setMessage("Android grants broad notification access. Mikan Launcher uses app identifiers for dots and optional notification hints, and active media sessions for playback controls. Message bodies and sender names are not read for hints. The separate optional ChatGPT widget can keep local ChatGPT-only history, with previews off by default. No notification data is sent to Mikan Web. You can revoke access at any time.").setNegativeButton("Cancel",null).setPositiveButton("Open Android settings",(d,w)->{
             try{startActivity(new Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS));}catch(Exception e){Toast.makeText(this,"Open Android notification access settings.",Toast.LENGTH_LONG).show();}
         }).show();
     }
@@ -1840,6 +1847,7 @@ public class HomeActivity extends Activity {
         boolean enabled=prefs.getBoolean("badges",false)&&access;
         if(mikanCard!=null)refreshMikanRemark(access&&hints);
         briefing.refreshNotifications();
+        chatGpt.tick();
         for(Map.Entry<TextView,String> e:badgeViews.entrySet()){
             boolean show=false;
             if(enabled){App a=find(e.getValue());if(a!=null){if(a.folderKey!=null){for(String k:folders.members(a.folderKey)){App child=find(k);if(child!=null&&child.component!=null&&LauncherNotifications.has(child.component.getPackageName())){show=true;break;}}}else show=LauncherNotifications.has(a.component.getPackageName());}}

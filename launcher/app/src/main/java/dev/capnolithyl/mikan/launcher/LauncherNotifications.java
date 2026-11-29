@@ -26,13 +26,13 @@ public final class LauncherNotifications extends NotificationListenerService {
     }
     static boolean has(String pkg){return packages.contains(pkg);}
     static Set<String> snapshot(){return packages;}
-    @Override public void onListenerConnected(){connected=this;refresh();}
+    @Override public void onListenerConnected(){connected=this;refresh();captureChatGptActive();}
     @Override public void onListenerDisconnected(){if(connected==this)connected=null;packages=Collections.emptySet();snapshotReady=false;}
-    @Override public void onNotificationPosted(StatusBarNotification n){refresh();}
+    @Override public void onNotificationPosted(StatusBarNotification n){ChatGptData.record(this,n);refresh();}
     @Override public void onNotificationRemoved(StatusBarNotification n){refresh();}
     private void refresh(){
         android.content.SharedPreferences prefs=getSharedPreferences("launcher",MODE_PRIVATE);
-        if(!prefs.getBoolean("badges",false)&&!MikanRemarks.notificationHintsEnabled(prefs)&&!briefingEnabled(prefs)){packages=Collections.emptySet();snapshotReady=false;return;}
+        if(!prefs.getBoolean("badges",false)&&!MikanRemarks.notificationHintsEnabled(prefs)&&!briefingEnabled(prefs)&&!ChatGptData.enabled(this)){packages=Collections.emptySet();snapshotReady=false;return;}
         updateSnapshot();
     }
     // Refresh on demand after enabling dots, including notifications that were already posted.
@@ -40,6 +40,16 @@ public final class LauncherNotifications extends NotificationListenerService {
     @Override public void onCreate(){super.onCreate();}
     @Override public void onDestroy(){if(connected==this)connected=null;packages=Collections.emptySet();snapshotReady=false;super.onDestroy();}
     static void refreshIfConnected(){LauncherNotifications s=connected;if(s!=null)s.refresh();}
+    static void captureChatGptActive(){
+        LauncherNotifications s=connected;if(s==null||!ChatGptData.enabled(s))return;
+        try{StatusBarNotification[] active=s.getActiveNotifications();if(active!=null){Arrays.sort(active,Comparator.comparingLong(StatusBarNotification::getPostTime));for(StatusBarNotification n:active)ChatGptData.record(s,n);}}catch(RuntimeException ignored){}
+    }
+    static boolean openChatGpt(String id){
+        LauncherNotifications s=connected;if(s==null||!allowed(s))return false;
+        try{StatusBarNotification[] active=s.getActiveNotifications();if(active!=null)for(StatusBarNotification n:active){
+            if(ChatGptData.eligible(n)&&id.equals(ChatGptData.id(n))&&n.getNotification().contentIntent!=null){n.getNotification().contentIntent.send();return true;}
+        }}catch(Exception ignored){}return false;
+    }
     private void updateSnapshot(){
         try{
             Set<String> next=new HashSet<>();StatusBarNotification[] active=getActiveNotifications();
