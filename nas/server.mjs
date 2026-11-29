@@ -161,7 +161,7 @@ export function makeServer({store,config,key,promptFile="",maintenanceFile="/dat
           if(body.action==="export")return json(res,200,await auditor.exportBatch());
           if(body.action==="import")return json(res,200,await auditor.importBatch(body.file));
           if(body.action==="cancel-export")return json(res,200,auditor.cancelBatch());
-          if(body.action==="resolve")return json(res,200,await auditor.resolve(body));
+          if(body.action==="resolve")return json(res,200,await auditor.resolve({...body,action:body.resolution}));
           return json(res,400,{error:"Unknown audit action"});
         }
       }
