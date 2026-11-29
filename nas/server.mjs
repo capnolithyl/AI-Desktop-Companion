@@ -1,3 +1,4 @@
+import {createMemoryAuditor} from "./memory-auditor.mjs";
 import {eligibleTurn} from "./learning.mjs";
 import {performanceReport} from "./performance.mjs";
 import { createServer } from "node:http";
@@ -66,7 +67,7 @@ export function makeServer({store,config,key,promptFile="",maintenanceFile="/dat
   let busy=false,lastInteractionAt=Date.now(),activeWrites=0,memoryTask=null,memoryAbort=null,memoryProvider=null,activeChat=null;
   const maintenance=()=>existsSync(maintenanceFile);
   const foregroundUnavailable=()=>busy||brain.isRunning()||knowledge.isRunning()||!!hindsight.isSwitching?.();
-  const unavailable=()=>foregroundUnavailable()||store.learning.isRunning()||!!memoryTask||hindsight.isWorking();
+  const unavailable=()=>foregroundUnavailable()||store.learning.isRunning()||!!memoryTask||hindsight.isWorking()||auditor.isRunning();
   const interruptMemory=async(signal,foregroundProvider)=>{
     const task=memoryTask;if(!task)return;
     // Different provider accounts do not compete for Arli’s generation slot.
@@ -94,6 +95,13 @@ export function makeServer({store,config,key,promptFile="",maintenanceFile="/dat
       catch{console.error("Could not record provider token usage");}
     }
   };
+  const auditSecretCheck=value=>{
+    if(containsCredential(value)||value.includes(key))return true;
+    if(config?.key&&value.includes(config.key))return true;
+    for(const provider of models.view().providers??[]){if(!provider.configured)continue;try{const secret=models.configFor(provider.provider,provider.model).key;if(typeof secret==="string"&&secret.length>=12&&value.includes(secret))return true;}catch{}}
+    return false;
+  };
+  const auditor=createMemoryAuditor({db:store.db,hindsight,secretCheck:auditSecretCheck});
   const brain=createBrainLab({db:store.db,models,requestModel:args=>requestModel(args,"brain-lab"),search,read,build:BUILD,hindsight:hindsight.client,hindsightBackend:()=>hindsight.backend?.()??"legacy"});
   const server=createServer(async(req,res)=>{
     let writing=false;
@@ -140,6 +148,22 @@ export function makeServer({store,config,key,promptFile="",maintenanceFile="/dat
         const clean=JSON.parse(JSON.stringify(payload,(_key,value)=>typeof value==="string"?scrub(value):value));
         if(Buffer.byteLength(JSON.stringify(clean,null,2),"utf8")>8*1024*1024)return json(res,413,{error:"Memory diagnostic export exceeds 8 MB. No file was downloaded; use smaller individual chat exports for now."});
         return json(res,200,clean);
+      }
+      if(path==="/api/hindsight/audit"){
+        if(hindsight.config().mode!=="hindsight")return json(res,409,{error:"Select Hindsight first"});
+        const selected=hindsight.backend?.()??"legacy";
+        if(req.method==="GET")return json(res,200,auditor.status());
+        if(req.method==="POST"){
+          const body=await readJson(req,256*1024);
+          if(body?.backend!==selected||selected!==(hindsight.backend?.()??"legacy")||hindsight.config().mode!=="hindsight")return json(res,409,{error:"Memory backend changed; refresh"});
+          if(unavailable()||activeWrites>1)return json(res,409,{error:"Wait for the current operation to finish"});
+          if(body.action==="settings")return json(res,200,auditor.save(body.settings));
+          if(body.action==="export")return json(res,200,await auditor.exportBatch());
+          if(body.action==="import")return json(res,200,await auditor.importBatch(body.file));
+          if(body.action==="cancel-export")return json(res,200,auditor.cancelBatch());
+          if(body.action==="resolve")return json(res,200,await auditor.resolve({...body,action:body.resolution}));
+          return json(res,400,{error:"Unknown audit action"});
+        }
       }
       // Owner-authenticated native Hindsight library. Never accept arbitrary bank names.
       if(path.startsWith("/api/hindsight/library")){
@@ -457,7 +481,15 @@ export function makeServer({store,config,key,promptFile="",maintenanceFile="/dat
   },memoryPollMs);
   timer.unref();
   const dreamTimer=setInterval(()=>{if(maintenance()||unavailable()||activeWrites)return;const allowLlm=models.available(hindsight.backend?.()==="local"?models.view().provider:"nvidia",3);if(!allowLlm&&hindsight.backend?.()!=="local")return;void hindsight.tick({idleMs:Date.now()-lastInteractionAt,consent:hindsight.config().capture,characterConsent:hindsight.config().captureCharacter,allowLlm}).catch(()=>console.error("Hindsight background worker failed"));},30000);
-  dreamTimer.unref();server.once("close",()=>{clearInterval(timer);clearInterval(dreamTimer);memoryAbort?.abort();});
+  const auditTimer=setInterval(()=>{
+    if(maintenance()||unavailable()||activeWrites||Date.now()-lastInteractionAt<memoryIdleMs||!auditor.eligible())return;
+    let selected;try{const reviewer=auditor.settings().provider;selected=reviewer==="nvidia"?{...models.configFor("nvidia","nvidia/nemotron-3-ultra-550b-a55b"),reasoningEffort:"high"}:reviewer==="groq"?{...models.configFor("groq","openai/gpt-oss-20b"),reasoningEffort:"low"}:models.active();}catch{return;}
+    if(!models.available(selected.provider,3)||models.quota(selected.provider).requestsLastMinute>0)return;
+    const controller=new AbortController();memoryAbort=controller;memoryProvider=selected.provider;
+    memoryTask=auditor.tick(args=>{controller.signal.throwIfAborted();models.reserve(selected.provider);return requestModel({...args,config:selected,agentEffort:selected.reasoningEffort,rejectTruncated:true,metricStage:"memory-audit",signal:selected.provider==="arli"?undefined:controller.signal},"memory");},controller.signal).catch(()=>console.error("Hindsight audit batch failed")).finally(()=>{memoryTask=null;memoryAbort=null;memoryProvider=null;});
+  },60000);
+  auditTimer.unref();
+  dreamTimer.unref();server.once("close",()=>{clearInterval(timer);clearInterval(dreamTimer);clearInterval(auditTimer);memoryAbort?.abort();});
   return server;
 }
 
