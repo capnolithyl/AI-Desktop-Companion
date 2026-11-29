@@ -104,3 +104,26 @@ test("diagnostic bank inspection paginates and explicitly reports limits or unav
   const repeated=await inspectHindsightBank({listMemories:async()=>({items:rows.slice(0,100),total:101})},"test");
   assert.equal(repeated.status,"invalid-or-changing-pagination");
 });
+
+test("Hindsight character capture is opt-in and isolated from owner capture",async()=>{
+  const db=new DatabaseSync(":memory:");
+  db.exec("CREATE TABLE conversations(id TEXT PRIMARY KEY); CREATE TABLE messages(id TEXT PRIMARY KEY,content TEXT); INSERT INTO conversations VALUES('c'); INSERT INTO messages VALUES('u','I love metal'),('a','I like orange');");
+  const calls=[],client={health:async()=>({status:"healthy",database:"connected"}),retain:async(bank,items)=>{calls.push({bank,items});return {success:true,items_count:items.length};}};
+  const h=createHindsight({db,client});
+  const prefs={mode:"hindsight",capture:true,dreams:false,dailyBatches:5,dailyDreams:0};
+  try{
+    await h.save(prefs);
+    assert.equal(h.enqueue({id:"a",content:"I like orange"},"c",true,"mikan-experimental-character"),false);
+    await h.save({...prefs,captureCharacter:true});
+    assert.equal(h.enqueue({id:"u",content:"I love metal"},"c",true),true);
+    assert.equal(h.enqueue({id:"a",content:"I like orange"},"c",true,"mikan-experimental-character"),true);
+    await h.save({...prefs,captureCharacter:true,mode:"sqlite"});
+    await h.tick({idleMs:70000,consent:true,characterConsent:true});assert.equal(calls.length,0);assert.equal(h.status().queued,2);
+    await h.save({...prefs,captureCharacter:true});
+    await h.tick({idleMs:70000,consent:true,characterConsent:true});
+    await h.tick({idleMs:70000,consent:true,characterConsent:true});
+    assert.deepEqual(calls.map(c=>c.bank),["mikan-experimental-user","mikan-experimental-character"]);
+    assert.equal(calls[1].items[0].metadata.source,"mikan-character-message");
+    assert.match(calls[1].items[0].context,/fictional canon/);
+  }finally{db.close();}
+});
