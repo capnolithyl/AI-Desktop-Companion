@@ -1,6 +1,6 @@
 # Mikan Launcher — living feature reference
 
-**Source baseline:** v1.1.0 (versionCode 57), nested project tasks and roadmap seed, 2026-11-29. See Git history for implementation commit.
+**Source baseline:** v1.1.1 (versionCode 58), inline project navigation and themed task sheet, 2026-11-29. See Git history for implementation commit.
 **Development:** [PR #117](https://github.com/capnolithyl/AI-Desktop-Companion/pull/117), branch `feature/mikan-launcher-v01`. Check current branch and Gradle version before changing this document.
 **Purpose:** a free, personal, offline-first Android launcher inspired by the Mikan OS home-screen mockup. Separate from Pocket Mikan, desktop Mikan and the NAS. This document tracks the launcher only.
 
@@ -371,3 +371,8 @@ This is the canonical launcher feature inventory alongside the code; Trello trac
 - Manage tasks: browse nested folders (up to six levels), create/rename folders, delete empty folders, move tasks through their folder selector, search title/notes/folder, filter open/all/completed, edit priority P0–P3, optional notes, HTTP(S) link and due date. Link opens only on explicit tap in an external app. No new permissions or network service.
 - Local task storage extends existing records; legacy four-column entries remain readable with normal priority and Inbox placement. Existing tasks are retained on upgrade. Mikan roadmap is seeded once, under Mikan with seven child folders; no recurring import or automatic Trello synchronization. Create independent folders for work. Seed contains no private data or arbitrary deadlines. Completion changes remain local; settings-layout backup still excludes tasks.
 - Source implementation pending CI and real-device validation; verify upgrade preserves old tasks, folder CRUD, links, filters, Home scoping, briefing counts and relaunch persistence.
+
+### v1.1.1 — Cozy project widget
+- Home is a navigable folder browser: swipe the folder strip, tap a folder, use the parent arrow or tap the heading to return to the root. Selection persists; preview shows direct open tasks, with 2 per page beside child folders or 3 per page in leaves. Previous/next page controls expose all direct tasks. Links, completion and editing work on Home. Horizontal folder-strip gestures do not switch Home pages.
+- Rounded espresso/plum bottom sheet replaces the gray manager; live cross-project search, Open/All/Done/Urgent/Today filters (Today includes overdue), priority chips, folder progress, themed editors and controls. Search and filters are local. No storage migration or reseeding.
+- Source committed; test Home navigation/gestures, link taps, task completion, nested folder renames, compact and resized widgets, search with IME, and sheet layout on device after CI.
