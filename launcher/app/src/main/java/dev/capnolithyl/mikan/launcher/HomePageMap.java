@@ -32,11 +32,23 @@ final class HomePageMap {
     int cell(int page){return page>=0&&page<cells.length?cells[page]:-1;}
     int at(int cell){for(int i=0;i<cells.length;i++)if(cells[i]==cell)return i;return -1;}
     int count(){return cells.length;}
-    int neighbor(int page,int dx,int dy){
+    int neighbor(int page,int dx,int dy){return neighbor(page,dx,dy,false);}
+    int neighbor(int page,int dx,int dy,boolean wrap){
         int cell=cell(page);if(cell<0||Math.abs(dx)+Math.abs(dy)!=1)return -1;
         int x=cell%SIDE,y=cell/SIDE;
-        for(x+=dx,y+=dy;x>=0&&x<SIDE&&y>=0&&y<SIDE;x+=dx,y+=dy){int other=at(y*SIDE+x);if(other>=0)return other;}
+        // Traverse at most one circuit, skipping empty cells, never return the starting page.
+        for(int step=1;step<SIDE;step++){
+            int nx=x+step*dx,ny=y+step*dy;
+            if(wrap){nx=Math.floorMod(nx,SIDE);ny=Math.floorMod(ny,SIDE);}
+            else if(nx<0||nx>=SIDE||ny<0||ny>=SIDE)break;
+            int other=at(ny*SIDE+nx);if(other>=0&&other!=page)return other;
+        }
         return -1;
+    }
+    static int linearNeighbor(int page,int count,int direction,boolean wrap){
+        if(count<2||page<0||page>=count||Math.abs(direction)!=1)return -1;
+        int next=page+direction;
+        return wrap?Math.floorMod(next,count):next>=0&&next<count?next:-1;
     }
     boolean move(int page,int target){
         int from=cell(page);if(from<0||target<0||target>=CAPACITY||target==from)return false;
