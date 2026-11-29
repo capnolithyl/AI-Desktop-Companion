@@ -1915,3 +1915,29 @@ test("memory failure diagnostics distinguish quota, transport timeout and unknow
     assert.ok(!JSON.stringify(last).includes(config.key));assert.ok(!JSON.stringify(last).includes("private message"));
   }finally{store.db.close();}
 });
+
+test("private memory diagnostics export includes both stores without exporting chat transcripts or credentials",async()=>{
+  const root=mkdtempSync(join(tmpdir(),"mikan-memory-export-")),store=openStore(join(root,"db.sqlite3"));
+  const key="0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef";
+  const {createHindsight,createHindsightClient}=await import("../hindsight.mjs");
+  const client=createHindsightClient({fetcher:async(url,opts)=>{
+    assert.equal(opts.method,"GET");assert.match(String(url),/memories\/list\?limit=100&offset=0$/);
+    return Response.json({items:[{id:"test-hindsight",text:"Hindsight fact",document_id:"doc-1"}],total:1});
+  }});
+  const hindsight=createHindsight({db:store.db,client});
+  const server=makeServer({store,key,config:{provider:"nvidia",model:"test",key:"not-a-real-provider-key"},hindsight,generate:async()=>{throw Error("unexpected inference");}});
+  try{
+    await new Promise(resolve=>server.listen(0,"127.0.0.1",resolve));
+    const chat=store.newConversation();store.append(chat.id,"user","Excluded full transcript");
+    store.library.execute("addFact",{fact:"Exported SQLite fact"});
+    const url="http://127.0.0.1:"+server.address().port+"/api/diagnostics/memory-export";
+    assert.equal((await fetch(url)).status,401);
+    const response=await fetch(url,{headers:{Authorization:"Bearer "+key}});
+    assert.equal(response.status,200);assert.equal(response.headers.get("cache-control"),"no-store");
+    const data=await response.json();
+    assert.equal(data.schema,"mikan-memory-diagnostics");
+    assert.ok(data.sqlite.library.facts.some(f=>f.fact==="Exported SQLite fact"));
+    assert.equal(data.hindsight.banks[0].status,"complete");assert.equal(data.hindsight.banks[0].items[0].text,"Hindsight fact");
+    const serialized=JSON.stringify(data);assert.ok(!serialized.includes("Excluded full transcript"));assert.ok(!serialized.includes(key));assert.ok(!serialized.includes("not-a-real-provider-key"));
+  }finally{await new Promise(resolve=>server.close(resolve));store.db.close();rmSync(root,{recursive:true,force:true});}
+});
