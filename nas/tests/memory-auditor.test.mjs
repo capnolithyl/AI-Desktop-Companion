@@ -6,7 +6,7 @@ import {ownerRetainItem} from "../hindsight.mjs";
 import {OWNER_BANK,CHARACTER_BANK} from "../hindsight-import.mjs";
 import {makeServer} from "../server.mjs";
 
-function fixture(){
+function fixture(now=Date.now){
   const store=openStore(":memory:"),chat=store.newConversation();
   store.append(chat.id,"assistant","How is the new kitten?");
   const source=store.append(chat.id,"user","The kitten is a tiny criminal, haha. She knocks over cups.");
@@ -17,7 +17,7 @@ function fixture(){
   let selected="local",mode="hindsight";
   const client={listMemories:async(bank,{offset,limit})=>{const list=bank===OWNER_BANK?rows:[];return {total:list.length,items:list.slice(offset,offset+limit)};},getMemory:async(_bank,id)=>rows.find(r=>r.id===id),curationSupported:async()=>true,curate:async(bank,id,patch)=>{writes.push({bank,id,patch});Object.assign(rows.find(r=>r.id===id),patch);}};
   const hindsight={client,backend:()=>selected,config:()=>({mode}),isWorking:()=>false,isSwitching:()=>false,status:()=>({}),tick:async()=>{}};
-  const auditor=createMemoryAuditor({db:store.db,hindsight});
+  const auditor=createMemoryAuditor({db:store.db,hindsight,now});
   return {store,source,fact,observation,writes,hindsight,auditor,switchTo:v=>{selected=v;},setMode:v=>{mode=v;}};
 }
 const decision=(r,action="keep")=>({id:r.id,fingerprint:r.fingerprint,action,reason:action==="correct"?"Figurative wording":"Checked evidence",evidence:action==="correct"?"She knocks over cups.":"",correction:action==="correct"?"The kitten knocks over cups.":""});
@@ -76,4 +76,31 @@ test("audit routes require owner key and active backend; export does not send to
     assert.equal(result.status,200);const b=await result.json();assert.equal(b.records.length,2);assert.equal(f.writes.length,0);
     f.setMode("sqlite");assert.equal((await fetch(url,{headers})).status,409);
   }finally{await new Promise(r=>server.close(r));f.store.db.close();}
+});
+
+test("Nemotron is the default independent reviewer; failed audits retry after an hour across restart",async()=>{
+  let clock=Date.UTC(2026,10,29,7);
+  const f=fixture(()=>clock);
+  try{
+    assert.equal(f.auditor.settings().provider,"nvidia");
+    f.auditor.save({enabled:true,provider:"nvidia",dailyBatches:3,consent:true});
+    let calls=0;
+    await assert.rejects(f.auditor.tick(async args=>{calls++;assert.equal(args.maxTokens,8192);throw Object.assign(Error("Provider unavailable"),{upstreamStatus:503});}),/Provider unavailable/);
+    assert.equal(f.auditor.status().reviewed,0);
+    assert.equal(f.auditor.status().batchesToday,1);
+    assert.equal(f.auditor.status().nextAttemptAt,clock+3600000);
+    const restarted=createMemoryAuditor({db:f.store.db,hindsight:f.hindsight,now:()=>clock});
+    const generate=async args=>{calls++;return JSON.stringify({decisions:JSON.parse(args.history[0].content).records.map(r=>decision(r))});};
+    clock+=3599999;
+    assert.equal(restarted.eligible(),false);
+    await restarted.tick(generate);assert.equal(calls,1);
+    clock++;
+    assert.equal(restarted.eligible(),true);
+    await restarted.tick(generate);assert.equal(calls,2);
+    assert.equal(restarted.status().reviewed,2);
+    assert.equal(restarted.status().batchesToday,2);
+    assert.equal(restarted.status().nextAttemptAt,null);
+    assert.deepEqual(f.store.db.prepare("SELECT status FROM nas_audit_runs ORDER BY rowid").all().map(r=>r.status),["failed","done"]);
+    assert.equal(f.writes.length,0);
+  }finally{f.store.db.close();}
 });
