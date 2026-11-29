@@ -1,0 +1,194 @@
+package dev.capnolithyl.mikan.launcher;
+
+import android.app.Activity;
+import android.app.AlertDialog;
+import android.content.*;
+import android.content.res.ColorStateList;
+import android.graphics.Typeface;
+import android.graphics.Paint;
+import android.graphics.drawable.GradientDrawable;
+import android.graphics.drawable.RippleDrawable;
+import android.net.Uri;
+import android.os.SystemClock;
+import android.text.InputType;
+import android.text.TextUtils;
+import android.view.*;
+import android.widget.*;
+import java.time.LocalDate;
+import java.time.format.DateTimeFormatter;
+import java.util.*;
+import java.util.concurrent.*;
+
+/** Optional kitchen widget; existing website stays authoritative. All network work is serialized off the UI thread. */
+final class FeastPanel {
+    private static final int CREAM=0xffffe9d5,MUTED=0xffd6bba9,PEACH=0xffffbf88;
+    private static final int[] ACCENT={0xffb8ce91,PEACH,0xffe8b56e,0xffa9ccec};
+    private static final String[] LABEL={"Week","Groceries","Coffee","Isaac's Inn"};
+    private final Activity activity;
+    private final SharedPreferences prefs;
+    private final FeastClient client;
+    private final ExecutorService worker=Executors.newSingleThreadExecutor();
+    private LinearLayout card;
+    private FeastClient.Snapshot snapshot;
+    private LocalDate selected=FeastRules.monday(LocalDate.now());
+    private int tab,page,age;
+    private boolean busy,closed,failed,followCurrent=true;
+    private long lastAttempt=-1;
+    private String status="";
+    private String coffeePick="";
+    FeastPanel(Activity a,SharedPreferences p){activity=a;prefs=p;client=new FeastClient(p);tab=Math.max(0,Math.min(3,p.getInt("feastTab",0)));age=p.getInt("feastAge",0);if(!Arrays.asList(0,6,9,12,24).contains(age))age=0;}
+    private boolean configured(){return !FeastRules.origin(prefs.getString("feastOrigin","")).isEmpty()&&prefs.contains("feastSessionEncrypted");}
+    boolean connected(){return configured();}
+    void detach(){card=null;}
+    void close(){closed=true;card=null;worker.shutdownNow();}
+    void tick(boolean relevant){
+        if(closed||!relevant||!configured()||busy)return;
+        LocalDate current=FeastRules.monday(LocalDate.now());
+        if(followCurrent&&!selected.equals(current)){selected=current;page=0;refresh(true);return;}
+        long now=SystemClock.elapsedRealtime();
+        if(lastAttempt<0||now-lastAttempt>=5*60*1000L)refresh(false);
+    }
+    private interface Job {FeastClient.Snapshot run() throws Exception;}
+    private void execute(Job job,boolean clear){
+        if(busy||closed)return;busy=true;lastAttempt=SystemClock.elapsedRealtime();if(clear){snapshot=null;failed=false;}status="";render();
+        worker.execute(()->{
+            FeastClient.Snapshot data=null;String error="";boolean auth=false;
+            try{data=job.run();}catch(FeastClient.Failure e){error=e.getMessage();auth=e.status==401;}catch(Exception e){error="Could not reach or read Heroes' Feast.";}
+            final FeastClient.Snapshot result=data;final String issue=error;final boolean expired=auth;
+            activity.runOnUiThread(()->{if(closed)return;busy=false;failed=!issue.isEmpty();status=issue;if(expired||!configured())snapshot=null;else if(result!=null)snapshot=result;render();});
+        });
+    }
+    private void refresh(boolean manual){
+        if(!configured()){if(manual)connection();return;}
+        LocalDate week=selected;execute(()->client.refresh(week),false);
+    }
+    void connection(){
+        if(busy)return;
+        if(configured()){
+            new AlertDialog.Builder(activity,R.style.MikanTaskDialog).setTitle("Heroes' Feast connection").setMessage("Connected to "+FeastRules.origin(prefs.getString("feastOrigin",""))+". The family PIN is not stored. Disconnect removes the launcher session and its in-memory kitchen data.")
+                .setNegativeButton("Close",null).setNeutralButton("Refresh",(d,w)->refresh(true)).setPositiveButton("Disconnect",(d,w)->execute(()->{client.disconnect();return null;},true)).show();return;
+        }
+        LinearLayout body=vertical();body.setPadding(dp(20),dp(8),dp(20),dp(8));
+        body.addView(text("Connect your family cookbook",16,CREAM,true));
+        body.addView(text("Enter your own Heroes' Feast HTTPS website and family PIN. This is a separate launcher login; no AI or Beholder is involved.",13,MUTED,false));
+        EditText address=new EditText(activity);address.setHint("https://your-heroes-feast-site");address.setSingleLine(true);address.setInputType(InputType.TYPE_CLASS_TEXT|InputType.TYPE_TEXT_VARIATION_URI);address.setText(prefs.getString("feastOrigin",""));body.addView(address);
+        EditText pin=new EditText(activity);pin.setHint("Family PIN");pin.setSingleLine(true);pin.setInputType(InputType.TYPE_CLASS_TEXT|InputType.TYPE_TEXT_VARIATION_PASSWORD);pin.setFilters(new android.text.InputFilter[]{new android.text.InputFilter.LengthFilter(128)});body.addView(pin);
+        body.addView(text("Only connect to a site you control and trust. The widget can update checked grocery items on the shared list.",12,MUTED,false));
+        AlertDialog dialog=new AlertDialog.Builder(activity,R.style.MikanTaskDialog).setTitle("Connect Heroes' Feast ♡").setView(body).setNegativeButton("Cancel",null).setPositiveButton("Connect",null).create();
+        dialog.setOnShowListener(d->dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(v->{
+            String origin=FeastRules.origin(address.getText().toString()),secret=pin.getText().toString();
+            if(origin.isEmpty()){address.setError("Enter the full HTTPS site origin.");return;}if(secret.isEmpty()){pin.setError("Enter your family PIN.");return;}
+            pin.setText("");dialog.dismiss();LocalDate week=selected;execute(()->{client.connect(origin,secret);return client.refresh(week);},true);
+        }));
+        if(dialog.getWindow()!=null)dialog.getWindow().addFlags(WindowManager.LayoutParams.FLAG_SECURE);
+        dialog.show();if(dialog.getWindow()!=null)dialog.getWindow().addFlags(WindowManager.LayoutParams.FLAG_SECURE);
+    }
+    View view(){card=vertical();card.setPadding(dp(12),dp(10),dp(12),dp(10));card.setBackground(MikanTheme.panel(activity,22));render();return card;}
+    private int dp(float n){return Math.round(n*activity.getResources().getDisplayMetrics().density);}
+    private LinearLayout vertical(){LinearLayout l=new LinearLayout(activity);l.setOrientation(LinearLayout.VERTICAL);return l;}
+    private LinearLayout horizontal(){LinearLayout l=new LinearLayout(activity);l.setGravity(Gravity.CENTER_VERTICAL);return l;}
+    private TextView text(String value,int size,int color,boolean bold){TextView v=new TextView(activity);v.setText(value);v.setTextSize(size);v.setTextColor(color);v.setIncludeFontPadding(false);if(bold)v.setTypeface(Typeface.DEFAULT,Typeface.BOLD);return v;}
+    private GradientDrawable surface(int color,int border,int radius){GradientDrawable d=new GradientDrawable();d.setColor(color);d.setCornerRadius(dp(radius));if(border!=0)d.setStroke(dp(1),border);return d;}
+    private void gap(LinearLayout box,int dp){box.addView(new View(activity),new LinearLayout.LayoutParams(1,this.dp(dp)));}
+    private TextView action(String value,String description,int color,boolean active,Runnable run){
+        TextView t=text(value,13,color,true);t.setGravity(Gravity.CENTER);t.setMinHeight(dp(44));t.setPadding(dp(5),dp(5),dp(5),dp(5));t.setFocusable(true);t.setContentDescription(description);
+        t.setBackground(new RippleDrawable(ColorStateList.valueOf(0x33ffbf88),surface(active?0xff624535:0xff38292c,active?color:0x557e563d,12),null));t.setOnClickListener(v->run.run());return t;
+    }
+    private void weight(LinearLayout row,View view){LinearLayout.LayoutParams p=new LinearLayout.LayoutParams(0,-2,1);p.setMargins(dp(2),0,dp(2),0);row.addView(view,p);}
+    private void item(LinearLayout parent,View v){LinearLayout.LayoutParams p=new LinearLayout.LayoutParams(-1,-2);p.bottomMargin=dp(4);parent.addView(v,p);}
+    private boolean fresh(){return snapshot!=null&&!failed&&FeastRules.fresh(snapshot.received,System.currentTimeMillis());}
+    private void select(int index){tab=index;page=0;prefs.edit().putInt("feastTab",tab).apply();render();}
+    private void open(String section,String recipe,boolean create){
+        String origin=FeastRules.origin(prefs.getString("feastOrigin",""));String url=FeastRules.link(origin,section,recipe,create);
+        if(url.isEmpty()){connection();return;}
+        try{activity.startActivity(new Intent(Intent.ACTION_VIEW,Uri.parse(url)).addCategory(Intent.CATEGORY_BROWSABLE));}
+        catch(RuntimeException e){Toast.makeText(activity,"No browser available.",Toast.LENGTH_SHORT).show();}
+    }
+    private void render(){
+        if(card==null)return;card.removeAllViews();int color=ACCENT[tab];
+        LinearLayout header=horizontal();LinearLayout heading=vertical();TextView title=text("Heroes' Feast ♡",17,CREAM,true);heading.addView(title);
+        String subtitle=busy?"Fetching the kitchen…":failed?status:snapshot==null?"Your family kitchen":fresh()?"The family kitchen · synced":"Last fetched data · refresh";
+        TextView sub=text(subtitle,11,failed?0xffff9c86:MUTED,false);sub.setMaxLines(2);heading.addView(sub);header.addView(heading,new LinearLayout.LayoutParams(0,-2,1));
+        TextView reload=action("↻","Refresh kitchen",color,false,()->refresh(true));reload.setEnabled(!busy);header.addView(reload,new LinearLayout.LayoutParams(dp(44),dp(44)));card.addView(header);gap(card,7);
+        LinearLayout tabs=horizontal();String[] icons={"▦","🛒","☕","♡"};
+        for(int i=0;i<4;i++){final int index=i;TextView v=action(icons[i]+"\n"+LABEL[i],"Show "+LABEL[i],tab==i?ACCENT[i]:MUTED,tab==i,()->select(index));v.setTextSize(11);v.setMinHeight(dp(52));weight(tabs,v);}card.addView(tabs);gap(card,8);
+        if(snapshot==null){
+            TextView message=text(busy?"Getting things ready…":configured()?"Refresh to load your kitchen.":"Connect your cookbook to see the real meal plan and shopping list.",13,MUTED,false);message.setPadding(dp(4),dp(8),dp(4),dp(8));card.addView(message);
+            if(!busy)card.addView(action(configured()?"Refresh":"Connect Heroes' Feast","Connect or refresh Heroes' Feast",color,true,()->refresh(true)));
+        }else{
+            if(!fresh())card.addView(text("Showing last fetched information. Refresh before changing groceries.",11,0xffff9c86,false));
+            if(tab==0)renderWeek();else if(tab==1)renderGroceries();else renderRecipes();
+            card.addView(new View(activity),new LinearLayout.LayoutParams(1,0,1));
+            gap(card,4);LinearLayout footer=horizontal();String section=FeastRules.TABS[tab];String createSection=tab==0?"recipes":section;
+            weight(footer,action(tab==0?"+ Recipe":tab==1?"+ Grocery":tab==2?"+ Coffee":"+ Little recipe","Open website to add item",color,true,()->open(createSection,null,tab!=1)));
+            weight(footer,action("Open web ↗","Open Heroes' Feast "+LABEL[tab],color,false,()->open(section,null,false)));card.addView(footer);
+        }
+    }
+    private void renderWeek(){
+        int color=ACCENT[0];LinearLayout nav=horizontal();
+        TextView prev=action("‹","Previous week",color,false,()->moveWeek(-1));prev.setEnabled(!busy);nav.addView(prev,new LinearLayout.LayoutParams(dp(44),dp(44)));
+        DateTimeFormatter format=DateTimeFormatter.ofPattern("MMM d",Locale.getDefault());TextView week=text(selected.format(format)+" – "+selected.plusDays(6).format(format),13,CREAM,true);week.setGravity(Gravity.CENTER);nav.addView(week,new LinearLayout.LayoutParams(0,-2,1));
+        TextView next=action("›","Next week",color,false,()->moveWeek(1));next.setEnabled(!busy);nav.addView(next,new LinearLayout.LayoutParams(dp(44),dp(44)));card.addView(nav);
+        if(!selected.equals(FeastRules.monday(LocalDate.now()))){TextView today=action("This week","Return to current week",color,false,()->{followCurrent=true;selected=FeastRules.monday(LocalDate.now());refresh(true);});today.setEnabled(!busy);card.addView(today);}
+        if(!snapshot.week.equals(selected)){card.addView(text("Selected week not loaded yet.",12,MUTED,false));return;}
+        for(int i=0;i<7;i++){
+            LocalDate day=selected.plusDays(i);boolean today=day.equals(LocalDate.now());String id=snapshot.meals.get(day);FeastClient.Recipe recipe=snapshot.recipes.get(id);
+            LinearLayout row=horizontal();row.setPadding(dp(8),dp(4),dp(8),dp(4));row.setMinimumHeight(dp(36));row.setBackground(surface(today?0xff474938:0xff38292c,today?color:0,10));
+            TextView name=text(day.format(DateTimeFormatter.ofPattern("EEE",Locale.getDefault()))+(today?" •":""),12,color,true);row.addView(name,new LinearLayout.LayoutParams(dp(48),-2));
+            TextView meal=text(recipe!=null?recipe.name:id!=null?"Recipe unavailable":"Not planned",13,recipe!=null?CREAM:MUTED,false);meal.setMaxLines(2);meal.setEllipsize(TextUtils.TruncateAt.END);row.addView(meal,new LinearLayout.LayoutParams(0,-2,1));
+            row.setFocusable(true);row.setContentDescription(day+": "+meal.getText());row.setOnClickListener(v->open(recipe==null?"plan":"recipes",recipe==null?null:recipe.id,false));item(card,row);
+        }
+    }
+    private void moveWeek(int by){if(busy)return;selected=selected.plusWeeks(by);followCurrent=selected.equals(FeastRules.monday(LocalDate.now()));refresh(true);}
+    private void renderGroceries(){
+        int color=ACCENT[1],total=snapshot.groceries.size(),remaining=snapshot.remaining();card.addView(text(total==0?"Shopping list is empty ♡":remaining+" left · "+(total-remaining)+" collected",13,color,true));
+        ProgressBar progress=new ProgressBar(activity,null,android.R.attr.progressBarStyleHorizontal);progress.setMax(Math.max(1,total));progress.setProgress(total-remaining);progress.setProgressTintList(ColorStateList.valueOf(color));progress.setProgressBackgroundTintList(ColorStateList.valueOf(0xff5a4038));card.addView(progress,new LinearLayout.LayoutParams(-1,dp(7)));gap(card,5);
+        int per=4;page=FeastRules.clampPage(page,total,per);String category="";
+        for(int i=page*per;i<Math.min(total,(page+1)*per);i++){
+            FeastClient.Grocery g=snapshot.groceries.get(i);
+            if(!g.category.equals(category)){category=g.category;TextView label=text(category.isEmpty()?"Uncategorized":category,11,MUTED,true);label.setPadding(dp(4),dp(3),0,0);card.addView(label);}
+            LinearLayout row=horizontal();row.setBackground(surface(0xff38292c,0,10));CheckBox check=new CheckBox(activity);check.setButtonTintList(ColorStateList.valueOf(color));check.setChecked(g.checked);check.setEnabled(!busy&&fresh());check.setContentDescription((g.checked?"Uncheck ":"Check off ")+g.name);row.addView(check,new LinearLayout.LayoutParams(dp(44),dp(44)));
+            TextView label=text(g.name+(g.quantity>1?" ×"+g.quantity:""),13,g.checked?MUTED:CREAM,false);if(g.checked)label.setPaintFlags(label.getPaintFlags()|Paint.STRIKE_THRU_TEXT_FLAG);label.setMaxLines(2);label.setEllipsize(TextUtils.TruncateAt.END);row.addView(label,new LinearLayout.LayoutParams(0,-2,1));item(card,row);
+            check.setOnCheckedChangeListener((button,value)->{if(!busy&&fresh()&&value!=g.checked){LocalDate week=selected;execute(()->client.check(g.id,value,week),false);}});
+        }
+        pagination(total,per,color);
+    }
+    private void renderRecipes(){
+        int color=ACCENT[tab];boolean baby=tab==3;List<FeastClient.Recipe> recipes=snapshot.collection(baby?"baby":"coffee",baby?age:0);
+        card.addView(text(baby?"Little meals for little adventurers":"From the coffee bar ☕",14,color,true));
+        if(baby){
+            LinearLayout ages=horizontal();int[] values={0,6,9,12,24};for(int n:values){TextView filter=action(n==0?"All":n+"m+","Filter by "+(n==0?"all ages":n+" months"),color,age==n,()->{age=n;page=0;prefs.edit().putInt("feastAge",age).apply();render();});filter.setTextSize(11);weight(ages,filter);}card.addView(ages);
+            card.addView(text("Recipe age tags are suggestions, not safety guarantees.",10,MUTED,false));
+        }else if(!recipes.isEmpty()){
+            FeastClient.Recipe suggested=null;for(FeastClient.Recipe r:recipes)if(r.id.equals(coffeePick))suggested=r;
+            if(suggested==null)suggested=recipes.get(Math.floorMod(LocalDate.now().toEpochDay(),recipes.size())>Integer.MAX_VALUE?0:(int)Math.floorMod(LocalDate.now().toEpochDay(),recipes.size()));
+            final FeastClient.Recipe choice=suggested;LinearLayout special=horizontal();special.setBackground(surface(0xff59402e,color,14));special.setPadding(dp(10),dp(6),dp(6),dp(6));LinearLayout words=vertical();words.addView(text("Coffee of the moment",11,color,true));TextView name=text(choice.name,15,CREAM,true);name.setMaxLines(2);words.addView(name);special.addView(words,new LinearLayout.LayoutParams(0,-2,1));words.setOnClickListener(v->open("coffee",choice.id,false));special.addView(action("⤨","Choose another coffee",color,false,()->{List<FeastClient.Recipe> others=new ArrayList<>(recipes);others.remove(choice);if(!others.isEmpty())coffeePick=others.get(new Random().nextInt(others.size())).id;render();}),new LinearLayout.LayoutParams(dp(44),dp(44)));item(card,special);
+        }
+        int per=3;page=FeastRules.clampPage(page,recipes.size(),per);
+        if(recipes.isEmpty())card.addView(text("No saved recipes in this view yet ♡",13,MUTED,false));
+        for(int i=page*per;i<Math.min(recipes.size(),(page+1)*per);i++){
+            FeastClient.Recipe r=recipes.get(i);LinearLayout row=horizontal();row.setBackground(surface(0xff38292c,0,10));row.setPadding(dp(9),dp(6),dp(6),dp(6));row.setMinimumHeight(dp(44));LinearLayout words=vertical();TextView name=text(r.name,13,CREAM,true);name.setMaxLines(2);name.setEllipsize(TextUtils.TruncateAt.END);words.addView(name);if(baby)words.addView(text(FeastRules.ageLabel(r.age),11,color,false));row.addView(words,new LinearLayout.LayoutParams(0,-2,1));row.addView(text("↗",13,color,true));row.setFocusable(true);row.setContentDescription("Open "+r.name);row.setOnClickListener(v->open(baby?"baby":"coffee",r.id,false));item(card,row);
+        }
+        pagination(recipes.size(),per,color);
+    }
+    private void pagination(int total,int per,int color){
+        int pages=Math.max(1,(total+per-1)/per);if(pages<=1)return;LinearLayout row=horizontal();
+        TextView prev=action("‹","Previous items",color,false,()->{page--;render();});prev.setEnabled(page>0);prev.setAlpha(page>0?1f:.35f);row.addView(prev,new LinearLayout.LayoutParams(dp(44),dp(44)));
+        TextView middle=text((page+1)+" / "+pages,12,MUTED,true);middle.setGravity(Gravity.CENTER);row.addView(middle,new LinearLayout.LayoutParams(0,-2,1));
+        TextView next=action("›","Next items",color,false,()->{page++;render();});next.setEnabled(page+1<pages);next.setAlpha(page+1<pages?1f:.35f);row.addView(next,new LinearLayout.LayoutParams(dp(44),dp(44)));card.addView(row);
+    }
+    List<MikanRemarks.Remark> hints(int hour){
+        List<MikanRemarks.Remark> hints=new ArrayList<>();
+        if(!prefs.getBoolean("mikanFeastHints",false)||!configured()||!fresh()||!snapshot.today.equals(LocalDate.now()))return hints;
+        if(!snapshot.tonight.isEmpty())hints.add(remark("dinner:"+snapshot.today+":"+snapshot.tonight,FeastRules.shortName(snapshot.tonight)+" tonight! I'm officially excited for dinner ♡","plan",MikanExpression.EXCITED));
+        int left=snapshot.remaining();
+        if(left>0)hints.add(remark("groceries:"+left,left==1?"One little thing left on the grocery list!":left+" things left on the grocery list. Shopping adventure?","groceries",MikanExpression.DEFAULT));
+        else if(!snapshot.groceries.isEmpty())hints.add(remark("groceries:done","Shopping list conquered! Tiny victory dance ♡","groceries",MikanExpression.EXCITED));
+        List<FeastClient.Recipe> coffees=snapshot.collection("coffee",0);
+        if(!coffees.isEmpty()&&hour>=6&&hour<16){FeastClient.Recipe r=coffees.get((int)Math.floorMod(LocalDate.now().toEpochDay(),coffees.size()));hints.add(remark("coffee:"+r.id,"Coffee break? How about "+FeastRules.shortName(r.name)+"?","coffee",MikanExpression.SMUG));}
+        if(!snapshot.collection("baby",0).isEmpty()&&hour>=8&&hour<19)hints.add(remark("baby:"+snapshot.today,"What's cooking for our little adventurer? Isaac's Inn is open ♡","baby",MikanExpression.DEFAULT));
+        return hints;
+    }
+    private MikanRemarks.Remark remark(String key,String message,String section,MikanExpression expression){return new MikanRemarks.Remark(message,MikanRemarks.Action.FEAST,section,"Heroes' Feast",expression,"feast:"+key);}
+    boolean openRemark(MikanRemarks.Remark value,int hour){for(MikanRemarks.Remark current:hints(hour))if(current.key().equals(value.key())){open(current.packageName,null,false);return true;}return false;}
+}
