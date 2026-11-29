@@ -264,7 +264,9 @@ public class HomeActivity extends Activity {
         try(java.io.InputStream in=getAssets().open(name)){Drawable result=Drawable.createFromStream(in,name);if(result!=null&&result.getConstantState()!=null)assetCache.put(name,result.getConstantState());return result;}catch(Exception e){return null;}
     }
     private Drawable homeWallpaper(){String name=prefs.getString("wallpaper","reading-nook.webp");Drawable d="custom".equals(name)?wallpaperArt.get():asset(name);return d!=null?d:asset("reading-nook.webp");}
-    private void createPage(){
+    private void createPage(){createPage(false);}
+    private void createPage(boolean compactHome){
+        final int top=compactHome?5:10,bottom=compactHome?4:10;
         driveVisible=false;resetPageGesture();pageMotion.finish();homeScroll=null;homeViewport=null;
         nativeWidgets.detach();tasks.detach();briefing.detach();contacts.detach();feast.detach();cinema.detach();
         closeQuickSearch();mixedScroll=null;results=null;drawerAdapter=null;drawerIndex=null;drawerSortButton=null;drawerCategoryButton=null;systemStats=null;deviceBattery=null;deviceMemory=null;deviceCharge=null;handler.removeCallbacks(statsRefresh);
@@ -274,14 +276,14 @@ public class HomeActivity extends Activity {
         root.addView(bg,new FrameLayout.LayoutParams(-1,-1));
         View shade=new View(this);shade.setBackground(new GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM,new int[]{0xb0191417,0x80221a1a,0xe0191417}));
         root.addView(shade,new FrameLayout.LayoutParams(-1,-1));
-        page=vertical();page.setPadding(dp(16),dp(10),dp(16),dp(10));
+        page=vertical();page.setPadding(dp(16),dp(top),dp(16),dp(bottom));
         root.addView(page,new FrameLayout.LayoutParams(-1,-1));
         root.setOnApplyWindowInsetsListener((v,insets)->{
             if(Build.VERSION.SDK_INT>=30){
                 android.graphics.Insets b=insets.getInsets(WindowInsets.Type.systemBars()|WindowInsets.Type.displayCutout());
                 android.graphics.Insets ime=insets.getInsets(WindowInsets.Type.ime());
-                page.setPadding(dp(16)+b.left,dp(10)+b.top,dp(16)+b.right,dp(10)+Math.max(b.bottom,ime.bottom));
-            }else{page.setPadding(dp(16)+insets.getSystemWindowInsetLeft(),dp(10)+insets.getSystemWindowInsetTop(),dp(16)+insets.getSystemWindowInsetRight(),dp(10)+insets.getSystemWindowInsetBottom());}
+                page.setPadding(dp(16)+b.left,dp(top)+b.top,dp(16)+b.right,dp(bottom)+Math.max(b.bottom,ime.bottom));
+            }else{page.setPadding(dp(16)+insets.getSystemWindowInsetLeft(),dp(top)+insets.getSystemWindowInsetTop(),dp(16)+insets.getSystemWindowInsetRight(),dp(bottom)+insets.getSystemWindowInsetBottom());}
             return insets;
         });
         setContentView(root);root.requestApplyInsets();
@@ -347,8 +349,9 @@ public class HomeActivity extends Activity {
         if(editingHome){showHomeEditor();return;}
         if(!editingMixed&&drive.wants(prefs.getBoolean("driveAuto",false))){showDrive();return;}
         boolean mixed=prefs.getBoolean("mixedHome",false);
+        boolean compactSpacing=!editingMixed&&prefs.getBoolean("compactHomeSpacing",true);
         long buildStarted=android.os.SystemClock.elapsedRealtime();
-        drawer=false;settings=false;search=null;results=null;homePage=Math.max(0,Math.min(homePage,pageCount()-1));createPage();
+        drawer=false;settings=false;search=null;results=null;homePage=Math.max(0,Math.min(homePage,pageCount()-1));createPage(compactSpacing);
         LinearLayout header=horizontal();
         TextView brand=text("Mikan OS",15,CREAM,true);
         ImageView mark=new ImageView(this);mark.setImageDrawable(new MikanMark(MikanMark.CAT,PEACH));LinearLayout.LayoutParams markParams=new LinearLayout.LayoutParams(dp(23),dp(23));markParams.rightMargin=dp(7);header.addView(mark,markParams);
@@ -370,7 +373,7 @@ public class HomeActivity extends Activity {
         page.addView(homeViewport,new LinearLayout.LayoutParams(-1,0,1));
         LinearLayout body=vertical();scroll.addView(body,new ScrollView.LayoutParams(-1,-2));
         body.setOnLongClickListener(v->{openHomeEditor();return true;});scroll.setOnLongClickListener(v->{openHomeEditor();return true;});
-        gap(body,6);
+        gap(body,compactSpacing?2:6);
         if(mixed){mixedScroll=scroll;renderMixedHome(body);if(editingMixed){final int restoreY=mixedScrollY;scroll.post(()->scroll.scrollTo(0,restoreY));}}
         else {
         LinearLayout topWidgets=vertical(),characterBlock=vertical(),appBlock=vertical(),bottomWidgets=vertical();
@@ -382,10 +385,10 @@ public class HomeActivity extends Activity {
         ImageView paw=new ImageView(this);paw.setImageDrawable(new MikanMark(MikanMark.PAW,PEACH));LinearLayout.LayoutParams pawParams=new LinearLayout.LayoutParams(dp(23),dp(23));pawParams.leftMargin=dp(8);timeRow.addView(paw,pawParams);clockBlock.addView(timeRow);
         if(compactClock){ampm=text("",11,PEACH,false);ampm.setIncludeFontPadding(false);clockBlock.addView(ampm);}
         gap(clockBlock,3);date=text("",15,MUTED,false);date.setIncludeFontPadding(false);clockBlock.addView(date);widgetLink(clockBlock,"Open clock app",()->openWidgetApp("clock"));}
-        if(showClock||showWeather){addWidgetRow(topWidgets,showClock?clockBlock:null,showWeather?dashboard.weatherView():null,compactClock);gap(topWidgets,12);}
+        if(showClock||showWeather){addWidgetRow(topWidgets,showClock?clockBlock:null,showWeather?dashboard.weatherView():null,compactClock);gap(topWidgets,compactSpacing?7:12);}
         if(widgetHere("mikanPage",1)){
             mikanCard=createMikanCard();
-            characterBlock.addView(mikanCard.view());gap(characterBlock,12);
+            characterBlock.addView(mikanCard.view());gap(characterBlock,compactSpacing?7:12);
         }
         if(prefs.getBoolean("showFavoritesLabel",false)){appBlock.addView(text("YOUR FAVORITES",12,MUTED,true));gap(appBlock,4);}
         ArrayList<App> pinned=new ArrayList<>();for(String key:favorites){App a=find(key);if(a!=null)pinned.add(a);}
@@ -393,24 +396,24 @@ public class HomeActivity extends Activity {
         int columns=prefs.getInt("columns",4), perPage=columns*prefs.getInt("homeRows",2);
         int start=Math.min(pinned.size(),dockCount+homePage*perPage),end=Math.min(pinned.size(),start+perPage);
         if(prefs.contains("homeSlotsV1")){ensureHomeSlots();addPositionedApps(appBlock,columns,perPage);}else if(start==end){TextView empty=text("Pin apps from the drawer or create a folder in settings.",14,MUTED,false);empty.setOnLongClickListener(v->{openHomeEditor();return true;});appBlock.addView(empty);}else addGrid(appBlock,pinned.subList(start,end),columns);
-        gap(appBlock,10);
+        gap(appBlock,compactSpacing?5:10);
         boolean showMusic=widgetHere("musicPage",1),showAgenda=widgetHere("agendaPage",1);
         boolean pair=showMusic&&showAgenda&&canPair()&&prefs.getBoolean("pairBottom",true);
         if(showMusic){music=new MusicPanel(this,pair);widgetLink(music.view(),"Open music app",()->openWidgetApp("music"));}
-        if(showMusic||showAgenda){addWidgetRow(bottomWidgets,showMusic?music.view():null,showAgenda?dashboard.agendaView():null,pair);gap(bottomWidgets,10);}
-        if(widgetHere("devicePage",0)){bottomWidgets.addView(deviceWidget());gap(bottomWidgets,10);}
-        if(widgetHere("tasksPage",0)){bottomWidgets.addView(tasks.view());gap(bottomWidgets,10);}
-        if(widgetHere("briefingPage",0)){bottomWidgets.addView(briefing.view());gap(bottomWidgets,10);}
-        if(widgetHere("contactsPage",0)){bottomWidgets.addView(contacts.view(false));gap(bottomWidgets,10);}
-        if(widgetHere("feastPage",0)){bottomWidgets.addView(feast.view());gap(bottomWidgets,10);}
-        if(widgetHere("cinemaPage",0)){bottomWidgets.addView(cinema.view());gap(bottomWidgets,10);}
+        if(showMusic||showAgenda){addWidgetRow(bottomWidgets,showMusic?music.view():null,showAgenda?dashboard.agendaView():null,pair);gap(bottomWidgets,compactSpacing?5:10);}
+        if(widgetHere("devicePage",0)){bottomWidgets.addView(deviceWidget());gap(bottomWidgets,compactSpacing?5:10);}
+        if(widgetHere("tasksPage",0)){bottomWidgets.addView(tasks.view());gap(bottomWidgets,compactSpacing?5:10);}
+        if(widgetHere("briefingPage",0)){bottomWidgets.addView(briefing.view());gap(bottomWidgets,compactSpacing?5:10);}
+        if(widgetHere("contactsPage",0)){bottomWidgets.addView(contacts.view(false));gap(bottomWidgets,compactSpacing?5:10);}
+        if(widgetHere("feastPage",0)){bottomWidgets.addView(feast.view());gap(bottomWidgets,compactSpacing?5:10);}
+        if(widgetHere("cinemaPage",0)){bottomWidgets.addView(cinema.view());gap(bottomWidgets,compactSpacing?5:10);}
         int order=prefs.getInt("sectionOrder",0);
         LinearLayout[] sections=order==1?new LinearLayout[]{topWidgets,characterBlock,bottomWidgets,appBlock}:order==2?new LinearLayout[]{appBlock,topWidgets,characterBlock,bottomWidgets}:new LinearLayout[]{topWidgets,characterBlock,appBlock,bottomWidgets};
         for(LinearLayout section:sections)if(section.getChildCount()>0)body.addView(section);
         }
         if(!mixed)for(NativeWidgets.Entry entry:nativeWidgets.onPage(homePage+1))appendNativeWidget(body,entry,false);
         int dockCount=prefs.getInt("dockCount",5);ArrayList<App> pinned=new ArrayList<>();for(String key:favorites){App app=find(key);if(app!=null)pinned.add(app);}
-        LinearLayout dock=horizontal();dock.setOnLongClickListener(v->{openHomeEditor();return true;});dock.setPadding(0,dp(3),0,dp(3));if(!prefs.getBoolean("floatingDock",true)){dock.setBackground(panelShape(24));dock.setElevation(dp(2));}
+        LinearLayout dock=horizontal();dock.setOnLongClickListener(v->{openHomeEditor();return true;});dock.setPadding(0,dp(compactSpacing?1:3),0,dp(compactSpacing?1:3));if(!prefs.getBoolean("floatingDock",true)){dock.setBackground(panelShape(24));dock.setElevation(dp(2));}
         for(int i=0;i<dockCount;i++){
             App item=prefs.contains("homeSlotsV1")?(i<favorites.size()?find(favorites.get(i)):null):(i<pinned.size()?pinned.get(i):null);
             final int dockSlot=i;
@@ -418,7 +421,7 @@ public class HomeActivity extends Activity {
             else{View blank=new View(this);if(editingMixed)blank.setOnClickListener(v->chooseDockSlot(dockSlot));blank.setOnLongClickListener(v->{openHomeEditor();return true;});dock.addView(blank,new LinearLayout.LayoutParams(0,dp(56),1));}
         }
         LinearLayout nav=horizontal();nav.setGravity(Gravity.CENTER);int count=pageCount();
-        if(spatialPages()&&count>1){page.addView(spatialNavigation());gap(page,4);}
+        if(spatialPages()&&count>1){page.addView(spatialNavigation());gap(page,compactSpacing?1:4);}
         else if(count>1){
         LinearLayout dots=horizontal();dots.setGravity(Gravity.CENTER);
         if(count>8){
@@ -434,8 +437,8 @@ public class HomeActivity extends Activity {
             hit.setOnClickListener(v->goToPage(target));
         }
         nav.addView(dots,new LinearLayout.LayoutParams(-2,dp(36)));
-        page.addView(nav);gap(page,4);}
-        page.addView(dock);gap(page,7);
+        page.addView(nav);gap(page,compactSpacing?1:4);}
+        page.addView(dock);gap(page,compactSpacing?3:7);
         if(editingMixed)page.addView(action("Manage pages & apps",this::openPageManager));else page.addView(searchBar(),new LinearLayout.LayoutParams(-1,dp(50)));
         updateClock();perf.record("home view build",buildStarted);queueExtras();
     }
@@ -1003,6 +1006,7 @@ public class HomeActivity extends Activity {
                 settingsUi.choice(body,"Page transitions",new String[]{"3D cube","Flat slide"},prefs.getBoolean("cubeHomeMotion",true)?0:1,i->{prefs.edit().putBoolean("cubeHomeMotion",i==0).apply();showSettings();});
                 settingsUi.toggle(body,"Mixed app & widget grid","Optional live grid; turn off to return to sections",prefs.getBoolean("mixedHome",false),on->{if(on)enableMixedLayout();else prefs.edit().putBoolean("mixedHome",false).apply();showSettings();});
                 if(prefs.getBoolean("mixedHome",false))setting(body,"Reset mixed grid positions",()->new AlertDialog.Builder(this).setTitle("Reset mixed grid?").setMessage("Repack widgets and apps. Existing favorites and page assignments remain.").setNegativeButton("Cancel",null).setPositiveButton("Reset",(d,i)->{prefs.edit().remove("mixedGridV1").remove("nativeMixedGridV1").apply();showSettings();}).show());
+                settingsUi.toggle(body,"Compact home spacing","Tighter gaps and outer padding without shrinking icons or widgets",prefs.getBoolean("compactHomeSpacing",true),on->{prefs.edit().putBoolean("compactHomeSpacing",on).apply();showSettings();});
                 settingsUi.toggle(body,"Header system stats","Small RAM and storage indicators",prefs.getBoolean("showSystemStats",true),on->{prefs.edit().putBoolean("showSystemStats",on).apply();showSettings();});
                 settingsUi.choice(body,"App grid",new String[]{"4 columns","5 columns"},prefs.getInt("columns",4)-4,i->{prefs.edit().putInt("columns",i+4).apply();showSettings();});
                 settingsUi.choice(body,"Rows per home page",new String[]{"1","2","3","4"},prefs.getInt("homeRows",2)-1,i->{prefs.edit().putInt("homeRows",i+1).apply();showSettings();});
