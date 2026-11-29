@@ -1673,16 +1673,12 @@ public class HomeActivity extends Activity {
     }
     private View spatialNavigation(){
         LinearLayout row=horizontal();row.setGravity(Gravity.CENTER);
-        String[] labels={"←","↑","↓","→"};int[][] directions={{-1,0},{0,-1},{0,1},{1,0}};
-        for(int i=0;i<4;i++){
-            final int dx=directions[i][0],dy=directions[i][1],target=pageNeighbor(dx,dy);
-            TextView arrow=text(labels[i],19,PEACH,true);arrow.setGravity(Gravity.CENTER);arrow.setBackground(MikanTheme.ripple(this,12));arrow.setContentDescription(new String[]{"Page left","Page above","Page below","Page right"}[i]);arrow.setEnabled(target>=0);arrow.setFocusable(target>=0);arrow.setAlpha(target>=0?1f:.25f);
-            if(target>=0)arrow.setOnClickListener(v->goToPage(target,dx,dy));
-            row.addView(arrow,new LinearLayout.LayoutParams(dp(40),dp(42)));
-            if(i==1){
-                TextView map=text("▦  "+(homePage+1)+"/"+pageCount(),13,PEACH,true);map.setGravity(Gravity.CENTER);map.setPadding(dp(8),0,dp(8),0);map.setBackground(panelShape(14));map.setContentDescription("Open page map, current page "+(homePage+1));map.setFocusable(true);map.setOnClickListener(v->openSpatialMap(false));map.setOnLongClickListener(v->{openSpatialMap(true);return true;});row.addView(map,new LinearLayout.LayoutParams(-2,dp(38)));
-            }
-        }
+        TextView map=text("▦  "+(homePage+1)+"/"+pageCount(),13,PEACH,true);
+        map.setGravity(Gravity.CENTER);map.setPadding(dp(8),0,dp(8),0);map.setBackground(panelShape(14));
+        map.setContentDescription("Open page map, current page "+(homePage+1)+" of "+pageCount());
+        map.setFocusable(true);map.setOnClickListener(v->openSpatialMap(false));
+        map.setOnLongClickListener(v->{openSpatialMap(true);return true;});
+        row.addView(map,new LinearLayout.LayoutParams(-2,dp(38)));
         return row;
     }
     private void openSpatialMap(boolean arrange){
