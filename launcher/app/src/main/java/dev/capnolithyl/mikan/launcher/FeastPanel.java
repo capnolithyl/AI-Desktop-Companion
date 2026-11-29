@@ -55,7 +55,7 @@ final class FeastPanel {
             FeastClient.Snapshot data=null;String error="";boolean auth=false;
             try{data=job.run();}catch(FeastClient.Failure e){error=e.getMessage();auth=e.status==401;}catch(Exception e){error="Could not reach or read Heroes' Feast.";}
             final FeastClient.Snapshot result=data;final String issue=error;final boolean expired=auth;
-            activity.runOnUiThread(()->{if(closed)return;busy=false;failed=!issue.isEmpty();status=issue;if(expired||!configured())snapshot=null;else if(result!=null)snapshot=result;render();});
+            activity.runOnUiThread(()->{if(closed)return;busy=false;failed=!issue.isEmpty();status=issue;if(expired||!configured())snapshot=null;else if(result!=null)snapshot=result;render();if(clear&&!issue.isEmpty())Toast.makeText(activity,issue,Toast.LENGTH_LONG).show();});
         });
     }
     private void refresh(boolean manual){
@@ -161,7 +161,7 @@ final class FeastPanel {
             card.addView(text("Recipe age tags are suggestions, not safety guarantees.",10,MUTED,false));
         }else if(!recipes.isEmpty()){
             FeastClient.Recipe suggested=null;for(FeastClient.Recipe r:recipes)if(r.id.equals(coffeePick))suggested=r;
-            if(suggested==null)suggested=recipes.get(Math.floorMod(LocalDate.now().toEpochDay(),recipes.size())>Integer.MAX_VALUE?0:(int)Math.floorMod(LocalDate.now().toEpochDay(),recipes.size()));
+            if(suggested==null)suggested=recipes.get((int)Math.floorMod(LocalDate.now().toEpochDay(),(long)recipes.size()));
             final FeastClient.Recipe choice=suggested;LinearLayout special=horizontal();special.setBackground(surface(0xff59402e,color,14));special.setPadding(dp(10),dp(6),dp(6),dp(6));LinearLayout words=vertical();words.addView(text("Coffee of the moment",11,color,true));TextView name=text(choice.name,15,CREAM,true);name.setMaxLines(2);words.addView(name);special.addView(words,new LinearLayout.LayoutParams(0,-2,1));words.setOnClickListener(v->open("coffee",choice.id,false));special.addView(action("⤨","Choose another coffee",color,false,()->{List<FeastClient.Recipe> others=new ArrayList<>(recipes);others.remove(choice);if(!others.isEmpty())coffeePick=others.get(new Random().nextInt(others.size())).id;render();}),new LinearLayout.LayoutParams(dp(44),dp(44)));item(card,special);
         }
         int per=3;page=FeastRules.clampPage(page,recipes.size(),per);
@@ -185,7 +185,7 @@ final class FeastPanel {
         if(left>0)hints.add(remark("groceries:"+left,left==1?"One little thing left on the grocery list!":left+" things left on the grocery list. Shopping adventure?","groceries",MikanExpression.DEFAULT));
         else if(!snapshot.groceries.isEmpty())hints.add(remark("groceries:done","Shopping list conquered! Tiny victory dance ♡","groceries",MikanExpression.EXCITED));
         List<FeastClient.Recipe> coffees=snapshot.collection("coffee",0);
-        if(!coffees.isEmpty()&&hour>=6&&hour<16){FeastClient.Recipe r=coffees.get((int)Math.floorMod(LocalDate.now().toEpochDay(),coffees.size()));hints.add(remark("coffee:"+r.id,"Coffee break? How about "+FeastRules.shortName(r.name)+"?","coffee",MikanExpression.SMUG));}
+        if(!coffees.isEmpty()&&hour>=6&&hour<16){FeastClient.Recipe r=coffees.get((int)Math.floorMod(LocalDate.now().toEpochDay(),(long)coffees.size()));hints.add(remark("coffee:"+r.id,"Coffee break? How about "+FeastRules.shortName(r.name)+"?","coffee",MikanExpression.SMUG));}
         if(!snapshot.collection("baby",0).isEmpty()&&hour>=8&&hour<19)hints.add(remark("baby:"+snapshot.today,"What's cooking for our little adventurer? Isaac's Inn is open ♡","baby",MikanExpression.DEFAULT));
         return hints;
     }
