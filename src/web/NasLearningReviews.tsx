@@ -1,11 +1,18 @@
 import {useState} from "react";
-import {Check,RotateCw,X} from "lucide-react";
+import {Check,Download,RotateCw,X} from "lucide-react";
+import {saveNasJson} from "./nas-json-export";
 import type {LearningStatus,NasClient} from "./nas-client";
 
 export function NasLearningReviews({status,client,onChanged}:{status:LearningStatus;client:NasClient;onChanged:()=>Promise<void>}){
   const [working,setWorking]=useState(false);
   const [error,setError]=useState("");
   const [confirm,setConfirm]=useState<number|null>(null);
+  const [exporting,setExporting]=useState(false);
+  const [exportNote,setExportNote]=useState("");
+  async function exportDiagnostics(){
+    if(exporting)return;setExporting(true);setError("");setExportNote("");
+    try{const data=await client.memoryDiagnostics();const method=saveNasJson("mikan-memory-diagnostics-"+new Date().toISOString().slice(0,10)+".json",data);setExportNote(method==="native"?"Choose where to save the private diagnostic file.":"Download requested. Review before sharing.");}catch(e){setError(e instanceof Error?e.message:String(e));}finally{setExporting(false);}
+  }
   async function act(work:()=>Promise<unknown>){
     if(working)return;setWorking(true);setError("");
     try{await work();await onChanged();setConfirm(null);}catch(e){setError(e instanceof Error?e.message:String(e));}finally{setWorking(false);}
@@ -13,6 +20,9 @@ export function NasLearningReviews({status,client,onChanged}:{status:LearningSta
   const kind=(k:string)=>k==="fact"?"About you":k==="canon"?"About Mikan":"Interests";
   return <section className="memory-reviews" aria-label="NAS memory suggestions">
     <div className="memory-review-heading"><strong>Memory suggestions ({status.reviews.length})</strong><button className="secondary-action" disabled={working} onClick={()=>void act(async()=>{})}><RotateCw size={13}/> Refresh</button></div>
+    <button type="button" className="secondary-action" disabled={exporting} onClick={()=>void exportDiagnostics()}><Download size={15}/> {exporting?"Collecting memory diagnostics…":"Download memory diagnostics"}</button>
+    <p className="memory-explainer">Includes private SQLite memories, Hindsight bank contents and coverage, recent memory events and provider performance. No automatic upload; review before sharing. Full chat transcripts are excluded.</p>
+    {exportNote&&<p role="status">{exportNote}</p>}
     <p className="memory-explainer">The model decides which durable memories to save, suggest for review or skip. Changes to established facts, interests or canon need your approval. Learning uses a separate cloud request for each privacy-eligible completed turn, only after at least 90 seconds of inactivity. Chat takes priority when it shares the extraction provider: interrupted memory jobs return to the queue. Evidence and permissions are validated before writing.</p>
     <label className="memory-explainer">Background extraction provider <select value={status.settings.extractionProvider??"active"} disabled={working} onChange={e=>void act(()=>client.saveLearning({...status.settings,extractionProvider:e.target.value==="groq"?"groq":"active"}))}><option value="active">Follow chat provider</option><option value="groq">Groq · GPT-OSS 20B (low reasoning)</option></select></label>
     <p className="memory-explainer">Groq uses your saved Groq API key and can finish background extraction while Arli replies. Groq runs at most one background request per minute, respecting cooldown. Repeated failures require manual retry; missing keys pause the queue. No automatic fallback to Arli. This does not change Hindsight’s own model or storage.</p>

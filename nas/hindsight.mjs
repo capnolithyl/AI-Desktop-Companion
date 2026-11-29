@@ -55,13 +55,48 @@ export function createHindsightClient({url="http://hindsight-test:8888",key="",f
     recall:(bank,query,signal)=>request(path(bank,"/memories/recall"),{query,budget:"low",max_tokens:500,types:["world","experience","observation"],prefer_observations:true},signal,10000),
     retain:(bank,items,signal)=>request(path(bank,"/memories"),{items,async:false},signal,300000),
     getMemory:(bank,id)=>request(path(bank,"/memories/"+encodeURIComponent(id))),
-    listMemories:(bank)=>request(path(bank,"/memories/list?limit=100")),
+    listMemories:(bank,{offset=0,limit=100,signal}={})=>request(path(bank,"/memories/list?"+new URLSearchParams({limit:String(limit),offset:String(offset)})),undefined,signal),
     models:bank=>request(path(bank,"/mental-models?detail=content")),
     create:(bank,[id,name,source_query])=>request(path(bank,"/mental-models"),{id,name,source_query,max_tokens:400,trigger:{refresh_after_consolidation:false,budget:"low"}}),
     refresh:(bank,id)=>request(path(bank,"/mental-models/"+encodeURIComponent(id)+"/refresh"),{}),
     operation:(bank,id)=>request(path(bank,"/operations/"+encodeURIComponent(id))),
     removeBank:bank=>request(path(bank,""),undefined,undefined,15000,"DELETE")
   };
+}
+// Read only. Explicit coverage: unavailable, interrupted, capped or changing banks
+// must never be reported as a complete memory library.
+export async function inspectHindsightBank(client,bank,{maxRows=3000,maxBytes=1024*1024,signal=AbortSignal.timeout(45000)}={}){
+  const items=[],seen=new Set();let total=null,bytes=0,offset=0;
+  const result=(status,diagnostic)=>({bank,status,total,exported:items.length,items,...(diagnostic?{diagnostic}:{})});
+  try{
+    for(let page=0;page<Math.ceil(maxRows/100)+1;page++){
+      signal.throwIfAborted();
+      const r=await client.listMemories(bank,{offset,limit:100,signal});
+      const rows=r?.items??r?.memories;
+      if(!Array.isArray(rows)||rows.length>100)return result("invalid-response");
+      if(Number.isSafeInteger(r.total)&&r.total>=0){
+        if(total!==null&&total!==r.total)return result("changed-during-export");
+        total=r.total;
+      }
+      for(const row of rows){
+        if(!row||typeof row.id!=="string"||seen.has(row.id))return result("invalid-or-changing-pagination");
+        const item={};
+        for(const name of ["id","text","type","fact_type","context","document_id","mentioned_at","occurred_start","occurred_end","created_at","updated_at","tags","source_memory_ids","source_fact_ids","state","consolidation_state"]){
+          const v=row[name];if(v===null||typeof v==="string"||typeof v==="number"||typeof v==="boolean"||Array.isArray(v)&&v.every(x=>typeof x==="string"))item[name]=v;
+        }
+        if(row.metadata&&typeof row.metadata==="object"){item.metadata={};for(const k of ["source","source_message_id","local_date","time_zone","category","sqlite_id","updated_at","created_at"]){const v=row.metadata[k];if(typeof v==="string"||typeof v==="number")item.metadata[k]=v;}}
+        const n=Buffer.byteLength(JSON.stringify(item),"utf8");
+        if(items.length>=maxRows||bytes+n>maxBytes)return result("size-limit");
+        seen.add(row.id);items.push(item);bytes+=n;
+      }
+      offset+=rows.length;
+      if(total!==null&&offset===total)return result("complete");
+      if(total!==null&&offset>total)return result("changed-during-export");
+      if(rows.length===0)return result(total===null?"end-without-reported-total":"incomplete-pagination");
+      if(total===null&&rows.length<100)return result("end-without-reported-total");
+    }
+    return result("page-limit");
+  }catch(e){return result(e?.status===404?"not-found":items.length?"partial-error":"unavailable",e?.hindsightDiagnostic??failureDiagnostic(e,{signal}));}
 }
 export function formatHindsight(result){
   if(!Array.isArray(result?.results))throw Error("Invalid recall response");
@@ -230,7 +265,7 @@ export function createHindsight({db,client=createHindsightClient(),now=Date.now,
     }catch{lastError="Hindsight background status unavailable";}
     finally{running=false;}
   }
-  return {config,status,save,probe,enqueue,context,tick,client,importer,isWorking:()=>running};
+  return {config,status,save,probe,enqueue,context,tick,client,importer,isWorking:()=>running,inspect:async()=>({status:status(),banks:await Promise.all([BANK,CHARACTER_BANK].map(bank=>inspectHindsightBank(client,bank)))})};
 }
 
 /** Independent queue, history and mental model operation state for each index. */
@@ -257,7 +292,7 @@ export function createHindsightRouter({db,legacyClient=createHindsightClient(),l
   }
   // Brain Lab admission prevents a backend switch while its run is active.
   const client=Object.fromEntries(Object.keys(legacyClient).map(method=>[method,(...args)=>active().client[method](...args)]));
-  return {backend,client,config:()=>active().config(),status:()=>status(),save,importer:local.importer,
+  return {backend,client,config:()=>active().config(),status:()=>status(),save,importer:local.importer,inspect:async()=>({selectedBackend:backend(),backends:Object.fromEntries(await Promise.all(Object.entries(workers).map(async([id,w])=>[id,await w.inspect()]))) }),
     probe:async(value)=>{const id=choose(value);return status(id,await workers[id].probe());},
     enqueue:(...args)=>active().enqueue(...args),context:args=>active().context(args),
     tick:args=>switching?Promise.resolve():active().tick(args),
