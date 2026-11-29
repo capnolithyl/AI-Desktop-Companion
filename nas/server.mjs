@@ -116,6 +116,21 @@ export function makeServer({store,config,key,promptFile="",maintenanceFile="/dat
         if(maintenance())return json(res,503,{error:"Mikan is installing an update. Please retry shortly."});
         writing=true;activeWrites++;
       }
+      if(req.method==="GET"&&path==="/api/diagnostics/memory-export"){
+        // Read-only owner export. No provider keys, raw config, DB dump or full chat transcripts.
+        if(maintenance())return json(res,503,{error:"Mikan is installing an update"});
+        const startedAt=new Date().toISOString(),live=models.view();
+        const library=store.library.execute("snapshot",{});
+        const events=store.db.prepare("SELECT id,conversation_id AS conversationId,assistant_id AS assistantId,kind,payload_json AS payload,created_at AS createdAt FROM nas_learning_events ORDER BY id DESC LIMIT 300").all().map(r=>({...r,payload:JSON.parse(r.payload)}));
+        const jobs=store.db.prepare("SELECT assistant_id AS assistantId,user_id AS userId,conversation_id AS conversationId,status,attempts,capture_user AS captureUser,capture_character AS captureCharacter,created_at AS createdAt FROM nas_learning_jobs WHERE status IN ('queued','processing','failed') ORDER BY created_at DESC LIMIT 300").all();
+        const sqlite={library,learning:store.learning.getStatus(),jobs,events,coverage:{events:events.length,eventTotal:store.db.prepare("SELECT count(*) AS n FROM nas_learning_events").get().n,jobs:jobs.length,jobTotal:store.db.prepare("SELECT count(*) AS n FROM nas_learning_jobs WHERE status IN ('queued','processing','failed')").get().n}};
+        const hindsightData=hindsight.inspect?await hindsight.inspect():{status:hindsight.status(),coverage:"bank inspection unavailable"};
+        const payload={schema:"mikan-memory-diagnostics",version:1,startedAt,finishedAt:new Date().toISOString(),build:BUILD,selectedProvider:live.provider,selectedModel:live.model,sqlite,hindsight:hindsightData,importStatus:hindsight.importer?.status()??null,performance:performanceReport(store.db,{days:7}),coverageNote:"Read-only sequential snapshot, not an atomic backup. Full chat transcripts, credentials/configuration, embeddings and unrelated knowledge are excluded. Saved facts, evidence and diagnostics can contain private text. Each Hindsight bank reports its coverage; recent SQLite events and outstanding jobs are capped at 300 each."};
+        // Redact known credential patterns in memory text as well as evidence.
+        const clean=JSON.parse(JSON.stringify(payload,(_key,value)=>typeof value==="string"?redactCredentials(value):value));
+        if(Buffer.byteLength(JSON.stringify(clean,null,2),"utf8")>8*1024*1024)return json(res,413,{error:"Memory diagnostic export exceeds 8 MB. No file was downloaded; use smaller individual chat exports for now."});
+        return json(res,200,clean);
+      }
       if(req.method==="GET"&&path==="/api/hindsight")return json(res,200,hindsight.status());
       if(path==="/api/hindsight/import"){
         if(!hindsight.importer)return json(res,404,{error:"Local importer unavailable"});
