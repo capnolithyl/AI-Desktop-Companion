@@ -1974,3 +1974,32 @@ test("memory diagnostics preparation keeps collection separate from native save"
     assert.equal(received.text,prepared.text);
   }finally{if(previous===undefined)delete globalThis.window;else globalThis.window=previous;}
 });
+
+test("memory diagnostics works with production provider manager and both Hindsight backends without legacy config",async()=>{
+  const store=openStore(":memory:");
+  const key="0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef";
+  const providerKey="synthetic-provider-key-without-standard-prefix";
+  const models=providerSettings({db:store.db,initial:{provider:"nvidia",model:"test",key:providerKey}});
+  const {createHindsightRouter,createHindsightClient}=await import("../hindsight.mjs");
+  const legacyClient=createHindsightClient({fetcher:async()=>Response.json({items:[{id:"legacy-fact",text:"Legacy memory"}],total:1})});
+  const localClient=createHindsightClient({fetcher:async()=>{throw new TypeError("private network error");}});
+  const hindsight=createHindsightRouter({db:store.db,legacyClient,localClient});
+  // Mirror startServer(): models and router injected, no config property.
+  const server=makeServer({store,key,models,hindsight,generate:async()=>{throw Error("unexpected inference");}});
+  try{
+    await new Promise(resolve=>server.listen(0,"127.0.0.1",resolve));
+    store.library.execute("addFact",{fact:"Production export regression"});
+    const chat=store.newConversation();
+    const message=store.append(chat.id,"user","Example");
+    store.learning.recordSearch(chat.id,message.id,{title:"Test",detail:"",lines:[providerKey,key]});
+    const response=await fetch("http://127.0.0.1:"+server.address().port+"/api/diagnostics/memory-export",{headers:{Authorization:"Bearer "+key}});
+    assert.equal(response.status,200);
+    const data=await response.json();
+    assert.ok(data.sqlite.library.facts.some(f=>f.fact==="Production export regression"));
+    assert.equal(data.hindsight.backends.legacy.banks[0].status,"complete");
+    assert.equal(data.hindsight.backends.local.banks[0].status,"unavailable");
+    const serialized=JSON.stringify(data);
+    assert.ok(!serialized.includes(key));assert.ok(!serialized.includes(providerKey));assert.ok(!serialized.includes("private network error"));
+    assert.ok(serialized.includes("[credential removed]"));
+  }finally{await new Promise(resolve=>server.close(resolve));store.db.close();}
+});

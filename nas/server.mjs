@@ -127,7 +127,16 @@ export function makeServer({store,config,key,promptFile="",maintenanceFile="/dat
         const hindsightData=hindsight.inspect?await hindsight.inspect():{status:hindsight.status(),coverage:"bank inspection unavailable"};
         const payload={schema:"mikan-memory-diagnostics",version:1,startedAt,finishedAt:new Date().toISOString(),build:BUILD,selectedProvider:live.provider,selectedModel:live.model,sqlite,hindsight:hindsightData,importStatus:hindsight.importer?.status()??null,performance:performanceReport(store.db,{days:7}),coverageNote:"Read-only sequential snapshot, not an atomic backup. Full chat transcripts, credentials/configuration, embeddings and unrelated knowledge are excluded. Saved facts, evidence and diagnostics can contain private text. Each Hindsight bank reports its coverage; recent SQLite events and outstanding jobs are capped at 300 each."};
         // Redact known credential patterns in memory text as well as evidence.
-        const clean=JSON.parse(JSON.stringify(payload,(_key,value)=>typeof value==="string"?redactCredentials(value).split(key||"\0").join("[credential removed]").split(config.key||"\0").join("[credential removed]"):value));
+        // Production injects models, not the optional legacy config argument.
+        // Scrub every configured provider's exact credential, including custom keys
+        // that don't match a known prefix. Do not serialize provider configuration.
+        const secrets=new Set([key,config?.key].filter(v=>typeof v==="string"&&v.length>=12));
+        for(const provider of live.providers??[]){
+          if(!provider.configured)continue;
+          try{const secret=models.configFor(provider.provider,provider.model).key;if(typeof secret==="string"&&secret.length>=12)secrets.add(secret);}catch{/* unavailable model; still apply credential-pattern redaction */}
+        }
+        const scrub=value=>{let result=redactCredentials(value);for(const secret of secrets)result=result.split(secret).join("[credential removed]");return result;};
+        const clean=JSON.parse(JSON.stringify(payload,(_key,value)=>typeof value==="string"?scrub(value):value));
         if(Buffer.byteLength(JSON.stringify(clean,null,2),"utf8")>8*1024*1024)return json(res,413,{error:"Memory diagnostic export exceeds 8 MB. No file was downloaded; use smaller individual chat exports for now."});
         return json(res,200,clean);
       }
