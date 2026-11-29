@@ -23,7 +23,7 @@ export function NasMemoryAuditor({client,backend,onChanged,onInspect}:{client:Na
   async function resolve(action:"approve"|"dismiss",findings:AuditFinding[]){
     if(!findings.length)return;
     if(!window.confirm(action==="approve"?"Apply "+findings.length+" selected memory correction(s) or retirement(s)? Hindsight may rebuild derived observations.":"Dismiss "+findings.length+" finding(s) without changing memories?"))return;
-    await perform(async()=>{const result=await client.auditAction<{results:{id:string;status:string}[]}>(backend,"resolve",{action,confirm:true,items:findings.map(f=>({bank:f.bank,id:f.id,reviewHash:f.record.reviewHash}))});setChosen([]);setNotice(result.results.map(r=>r.status).join(" · "));onChanged();});
+    await perform(async()=>{const result=await client.auditAction<{results:{id:string;status:string}[]}>(backend,"resolve",{resolution:action,confirm:true,items:findings.map(f=>({bank:f.bank,id:f.id,reviewHash:f.record.reviewHash}))});setChosen([]);setNotice(result.results.map(r=>r.status).join(" · "));onChanged();});
   }
   const findings=status?.findings??[],selected=findings.filter(f=>chosen.includes(key(f))&&actionable(f)).slice(0,16);
   return <section className="nas-mem-card nas-audit-card">
