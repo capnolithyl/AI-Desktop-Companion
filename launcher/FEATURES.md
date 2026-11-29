@@ -1,6 +1,6 @@
 # Mikan Launcher — living feature reference
 
-**Source baseline:** v1.4.4 (versionCode 66), simplified spatial navigation, 2026-11-29. See Git history for implementation commit.
+**Source baseline:** v1.5.0 (versionCode 67), Beholder stats widget, 2026-11-29. See Git history for implementation commit.
 **Development:** [PR #117](https://github.com/capnolithyl/AI-Desktop-Companion/pull/117), branch `feature/mikan-launcher-v01`. Check current branch and Gradle version before changing this document.
 **Purpose:** a free, personal, offline-first Android launcher inspired by the Mikan OS home-screen mockup. Separate from Pocket Mikan, desktop Mikan and the NAS. This document tracks the launcher only.
 
@@ -417,3 +417,8 @@ This is the canonical launcher feature inventory alongside the code; Trello trac
 
 ### v1.4.4 — Minimal spatial navigation
 - Remove the four directional buttons from the spatial Home footer. Keep the centered page-map button and page counter, tap to browse and long-press to arrange. Swipe navigation, wrapping, vertical scroll arbitration and transition styles remain unchanged. Phone validation pending.
+
+### v1.5.0 — Beholder stats
+- Optional built-in widget (hidden initially), Settings > Widgets > Beholder stats and Connect Beholder. Two remembered views: CPU, memory, mounted data volume usage and kernel uptime; Mikan service state, Hindsight last known probe and queue. No fabricated Docker/disk/temperature values. Kernel metrics are what the NAS container can read; verify host visibility against DSM. Data volume refers to /data filesystem only.
+- Requires NAS API PR #154 deployed. Connect to the existing private HTTPS Mikan NAS base with its access key. Client derives a dedicated HMAC-SHA256 stats token locally, sends and stores only the scoped token (Android Keystore encryption), no redirects, no TLS bypass, no owner key in persistent storage. No additional ports, DSM credentials or Docker socket. Scope allows only GET /api/beholder/stats. Connection and data excluded from layout backup; disconnect clears local connection.
+- Foreground refresh every minute when visible/relevant, manual refresh, unavailable or stale state, optional fresh local Mikan remarks without inference. No background service. Endpoint and launcher CI, real DSM numbers, connection and phone layout require validation. Disk SMART, temps, Docker inventory and individual service reachability remain future host-level collector work.
