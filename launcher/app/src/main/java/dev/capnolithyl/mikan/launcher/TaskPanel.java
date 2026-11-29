@@ -129,8 +129,8 @@ final class TaskPanel {
             HorizontalScrollView scroll=folderStrip;if(oldScroll>0)scroll.post(()->scroll.scrollTo(oldScroll,0));
             space(card,4);
         }
-        ArrayList<LocalTasks.Task> direct=new ArrayList<>();for(LocalTasks.Task task:model.ordered())if(!task.done&&task.folder.equals(homeFolder))direct.add(task);
-        int pageSize=children.isEmpty()?3:2, pages=Math.max(1,(direct.size()+pageSize-1)/pageSize);taskPage=Math.min(taskPage,pages-1);
+        List<LocalTasks.Task> direct=model.directOpen(homeFolder);
+        int pageSize=children.isEmpty()?3:2, pages=LocalTasks.pageCount(direct.size(),pageSize);taskPage=LocalTasks.clampPage(taskPage,pages);
         if(!direct.isEmpty()){
             for(int i=taskPage*pageSize;i<Math.min(direct.size(),(taskPage+1)*pageSize);i++)card.addView(row(direct.get(i),false));
         }else{
@@ -165,7 +165,7 @@ final class TaskPanel {
         int color=task.priority==0?URGENT:task.priority==1?PEACH:task.priority==2?CREAM:0xffc8b1cf;
         int fill=task.priority==0?0xff613336:task.priority==1?0xff624229:task.priority==2?0xff514139:0xff443449;
         TextView priority=text(full?PRIORITIES[task.priority]:"P"+task.priority,10,color,true);priority.setPadding(dp(6),dp(3),dp(6),dp(3));priority.setBackground(surface(fill,0,9));meta.addView(priority);
-        String detail=due.isEmpty()?(full&&allFolders&&!task.folder.isEmpty()?LocalTasks.leaf(task.folder):""):due;
+        String detail=due.isEmpty()?(full&&(allFolders||!query.isEmpty())&&!task.folder.isEmpty()?LocalTasks.leaf(task.folder):""):due;
         if(!detail.isEmpty()){TextView sub=text(detail,11,LocalTasks.urgency(task,LocalDate.now())>0?URGENT:MUTED,false);sub.setMaxLines(1);sub.setEllipsize(TextUtils.TruncateAt.END);sub.setPadding(dp(6),0,0,0);meta.addView(sub,new LinearLayout.LayoutParams(0,-2,1));}
         copy.addView(meta);
         if(full&&!task.note.isEmpty()){TextView note=text(task.note,12,MUTED,false);note.setMaxLines(2);note.setEllipsize(TextUtils.TruncateAt.END);copy.addView(note);}
@@ -254,15 +254,15 @@ final class TaskPanel {
     }
     private void spaceHorizontal(LinearLayout parent,int amount){parent.addView(new View(ui),new LinearLayout.LayoutParams(dp(amount),1));}
     private void folderOptions(){
-        new AlertDialog.Builder(ui).setTitle(LocalTasks.leaf(folder)).setItems(new String[]{"Rename folder","Delete empty folder","Cancel"},(d,which)->{
+        AlertDialog options=new AlertDialog.Builder(activity,R.style.MikanTaskDialog).setTitle(LocalTasks.leaf(folder)).setItems(new String[]{"Rename folder","Delete empty folder","Cancel"},(d,which)->{
             if(which==0)folderDialog(true);
             if(which==1){String old=folder;if(!model.removeFolder(old)){Toast.makeText(activity,"Move or delete the folder's tasks and subfolders first.",Toast.LENGTH_LONG).show();return;}folder=LocalTasks.parent(old);if(homeFolder.equals(old)){homeFolder=LocalTasks.parent(old);taskPage=0;}changed();}
-        }).show();
+        }).show();styleAlert(options);
     }
     private void folderDialog(boolean rename){
         String current=folder;
         EditText input=new EditText(ui);input.setSingleLine(true);input.setFilters(new InputFilter[]{new InputFilter.LengthFilter(48)});input.setHint("Folder name");if(rename)input.setText(LocalTasks.leaf(current));
-        AlertDialog dialog=new AlertDialog.Builder(ui).setTitle(rename?"Rename folder":"New folder").setView(input).setNegativeButton("Cancel",null).setPositiveButton("Save",null).create();
+        AlertDialog dialog=new AlertDialog.Builder(activity,R.style.MikanTaskDialog).setTitle(rename?"Rename folder":"New folder").setView(input).setNegativeButton("Cancel",null).setPositiveButton("Save",null).create();
         dialog.setOnShowListener(d->dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(v->{
             String name=input.getText().toString().trim(),base=rename?LocalTasks.parent(current):current,next=base.isEmpty()?name:base+"/"+name;
             if(name.isEmpty()||name.contains("/")||(!rename&&model.hasFolder(next))||!(rename?model.renameFolder(current,name):model.addFolder(next))){input.setError("Use a unique folder name, up to 48 characters.");return;}
@@ -289,7 +289,7 @@ final class TaskPanel {
         LinearLayout dates=horizontal();half(dates,pick);half(dates,action("Clear date","Remove due date",()->{due[0]=null;pick.setText("Set due date");}));panel.addView(dates);
         panel.addView(text("Dates are local. No alarm notifications.",12,MUTED,false));
         ScrollView scroll=new ScrollView(ui);scroll.addView(panel);
-        AlertDialog.Builder builder=new AlertDialog.Builder(ui).setTitle(existing==null?"New task":"Edit task").setView(scroll).setNegativeButton("Cancel",null).setPositiveButton("Save",null);
+        AlertDialog.Builder builder=new AlertDialog.Builder(activity,R.style.MikanTaskDialog).setTitle(existing==null?"New task":"Edit task").setView(scroll).setNegativeButton("Cancel",null).setPositiveButton("Save",null);
         if(existing!=null)builder.setNeutralButton("Delete",(d,w)->confirmDelete(id));
         AlertDialog dialog=builder.create();
         dialog.setOnShowListener(d->dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(v->{
@@ -305,6 +305,6 @@ final class TaskPanel {
     }
     private void confirmDelete(String id){
         LocalTasks.Task task=model.get(id);if(task==null)return;
-        new AlertDialog.Builder(ui).setTitle("Delete task?").setMessage(task.title).setNegativeButton("Cancel",null).setPositiveButton("Delete",(d,w)->{model.remove(id);changed();}).show();
+        AlertDialog confirmation=new AlertDialog.Builder(activity,R.style.MikanTaskDialog).setTitle("Delete task?").setMessage(task.title).setNegativeButton("Cancel",null).setPositiveButton("Delete",(d,w)->{model.remove(id);changed();}).show();styleAlert(confirmation);
     }
 }
