@@ -1799,7 +1799,7 @@ public class HomeActivity extends Activity {
         int action=event.getActionMasked();
         if(action==MotionEvent.ACTION_DOWN){
             pageMotion.finish();resetPageGesture();touchX=event.getX();touchY=event.getY();
-            seekGesture=(music!=null&&music.isSeekTouch(event.getRawX(),event.getRawY()))||nativeWidgets.isTouch(event.getRawX(),event.getRawY());
+            seekGesture=(music!=null&&music.isSeekTouch(event.getRawX(),event.getRawY()))||nativeWidgets.isTouch(event.getRawX(),event.getRawY())||(tasks!=null&&tasks.isFolderStripTouch(event.getRawX(),event.getRawY()));
         }
         if(action==MotionEvent.ACTION_POINTER_DOWN){
             boolean wasDragging=pageDragging;pageDragging=false;pageGestureBlocked=true;
