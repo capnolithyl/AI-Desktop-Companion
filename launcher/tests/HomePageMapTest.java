@@ -20,6 +20,21 @@ public final class HomePageMapTest {
         check(HomePageMap.axis(100,20,8)==1&&HomePageMap.axis(10,100,8)==2&&HomePageMap.axis(50,50,8)==0);
         check(HomePageMap.verticalAllowed(-100,true,true,false)&&HomePageMap.verticalAllowed(100,true,false,true));
         check(!HomePageMap.verticalAllowed(-100,true,false,true)&&!HomePageMap.verticalAllowed(100,true,true,false)&&!HomePageMap.verticalAllowed(100,false,false,false));
+        HomePageMap loop=HomePageMap.resolve("12,13,17,11,7",5);
+        check(loop.neighbor(1,1,0,true)==3&&loop.neighbor(3,-1,0,true)==1);
+        check(loop.neighbor(2,0,1,true)==4&&loop.neighbor(4,0,-1,true)==2);
+        check(loop.neighbor(1,0,1,true)==-1&&loop.neighbor(1,1,0,false)==-1);
+        HomePageMap sparse=HomePageMap.resolve("0,4,20",3);
+        check(sparse.neighbor(1,1,0,true)==0&&sparse.neighbor(0,-1,0,true)==1);
+        check(sparse.neighbor(2,0,1,true)==0&&sparse.neighbor(0,0,-1,true)==2);
+        check(HomePageMap.resolve("",1).neighbor(0,1,0,true)==-1);
+        check(HomePageMap.linearNeighbor(3,4,1,true)==0&&HomePageMap.linearNeighbor(0,4,-1,true)==3);
+        check(HomePageMap.linearNeighbor(3,4,1,false)==-1&&HomePageMap.linearNeighbor(0,1,1,true)==-1);
+        // Every occupied axis is cyclic and reversible, even with gaps.
+        for(int page=0;page<loop.count();page++)for(int[] dir:new int[][]{{1,0},{-1,0},{0,1},{0,-1}}){
+            int next=loop.neighbor(page,dir[0],dir[1],true);
+            if(next>=0)check(next!=page&&loop.neighbor(next,-dir[0],-dir[1],true)==page);
+        }
         System.out.println("HomePageMap tests passed");
     }
 }
