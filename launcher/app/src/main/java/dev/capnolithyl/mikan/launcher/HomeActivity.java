@@ -1681,7 +1681,7 @@ public class HomeActivity extends Activity {
     private void openSpatialMap(boolean arrange){
         int count=pageCount();
         if(count>HomePageMap.CAPACITY){Toast.makeText(this,"The 2D map supports up to 25 pages. Your horizontal layout remains available.",Toast.LENGTH_LONG).show();return;}
-        HomePageMap map=spatialMap();int[] selection={-1};boolean[] editing={arrange};
+        HomePageMap map=spatialMap();int[] selection={-1};boolean[] editing={arrange},changed={false},jumping={false};
         LinearLayout body=vertical();body.setPadding(dp(14),dp(8),dp(14),dp(10));
         TextView description=text("",13,MUTED,false);body.addView(description);gap(body,8);
         LinearLayout grid=vertical();body.addView(grid);
@@ -1699,9 +1699,9 @@ public class HomeActivity extends Activity {
                     tile.setContentDescription(p<0?"Empty square "+(x+1)+", "+(y+1):"Page "+(p+1)+(current?", current":""));
                     tile.setOnClickListener(v->{
                         if(!editing[0]){
-                            if(p>=0){dialog.dismiss();if(settings||editingHome){homePage=p;settings=false;editingHome=false;showHome();}else goToPage(p);}
+                            if(p>=0){jumping[0]=true;dialog.dismiss();if(settings||editingHome){homePage=p;settings=false;editingHome=false;showHome();}else goToPage(p);}
                         }else if(selection[0]<0){if(p>=0){selection[0]=p;redraw[0].run();}}
-                        else{if(map.move(selection[0],cell))prefs.edit().putString("spatialMapV1",map.encode()).putBoolean("spatialHome",true).apply();selection[0]=-1;redraw[0].run();}
+                        else{if(map.move(selection[0],cell)){prefs.edit().putString("spatialMapV1",map.encode()).putBoolean("spatialHome",true).apply();changed[0]=true;}selection[0]=-1;redraw[0].run();}
                     });
                     LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(0,dp(48),1);lp.setMargins(dp(3),dp(3),dp(3),dp(3));line.addView(tile,lp);
                 }
@@ -1714,10 +1714,10 @@ public class HomeActivity extends Activity {
         };
         dialog.setOnShowListener(d->{
             dialog.getButton(AlertDialog.BUTTON_NEUTRAL).setOnClickListener(v->{editing[0]=!editing[0];selection[0]=-1;redraw[0].run();});
-            dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(v->{prefs.edit().putBoolean("spatialHome",true).putString("spatialMapV1",map.encode()).apply();dialog.dismiss();});
+            dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(v->{prefs.edit().putBoolean("spatialHome",true).putString("spatialMapV1",map.encode()).apply();changed[0]=true;dialog.dismiss();});
             redraw[0].run();
         });
-        dialog.setOnDismissListener(d->{if(!closed)refreshScreen();});dialog.show();
+        dialog.setOnDismissListener(d->{if(!closed&&changed[0]&&!jumping[0])refreshScreen();});dialog.show();
     }
     private void goToPage(int target){
         int next=Math.max(0,Math.min(pageCount()-1,target));
