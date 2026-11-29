@@ -29,7 +29,7 @@ export function validateDecisions(batch,value){
 export function createMemoryAuditor({db,hindsight,now=Date.now,secretCheck=containsCredential}){
   db.exec("CREATE TABLE IF NOT EXISTS nas_audit_settings (backend TEXT PRIMARY KEY, enabled INTEGER NOT NULL DEFAULT 0, provider TEXT NOT NULL DEFAULT 'groq', daily_batches INTEGER NOT NULL DEFAULT 12); CREATE TABLE IF NOT EXISTS nas_audit_reviews(backend TEXT NOT NULL,bank TEXT NOT NULL,memory_id TEXT NOT NULL,fingerprint TEXT NOT NULL,review_hash TEXT NOT NULL,action TEXT NOT NULL,status TEXT NOT NULL,payload TEXT NOT NULL,updated_at INTEGER NOT NULL,PRIMARY KEY(backend,bank,memory_id)); CREATE TABLE IF NOT EXISTS nas_audit_batches(backend TEXT PRIMARY KEY,payload TEXT NOT NULL); CREATE TABLE IF NOT EXISTS nas_audit_runs(backend TEXT NOT NULL,at INTEGER NOT NULL,status TEXT NOT NULL);");
   db.exec("UPDATE nas_audit_reviews SET status='uncertain' WHERE status='applying'");
-  let running=false,lastError="",coverage=null;
+  let running=false,lastError="",coverage=null,nextScanAt=0;
   const backend=()=>hindsight.backend?.()??"legacy";
   const active=()=>hindsight.config().mode==="hindsight";
   const settings=()=>{const r=db.prepare("SELECT * FROM nas_audit_settings WHERE backend=?").get(backend());return {enabled:!!r?.enabled,provider:r?.provider??"groq",dailyBatches:r?.daily_batches??12};};
@@ -46,12 +46,12 @@ export function createMemoryAuditor({db,hindsight,now=Date.now,secretCheck=conta
     if(running)fail("Audit operation in progress",409);
     if(!v||typeof v.enabled!=="boolean"||!["groq","active"].includes(v.provider)||!Number.isInteger(v.dailyBatches)||v.dailyBatches<1||v.dailyBatches>24||v.enabled&&v.consent!==true)fail("Choose a reviewer, daily limit and explicitly approve sending private evidence to that provider");
     db.prepare("INSERT INTO nas_audit_settings VALUES(?,?,?,?) ON CONFLICT(backend) DO UPDATE SET enabled=excluded.enabled,provider=excluded.provider,daily_batches=excluded.daily_batches").run(backend(),+v.enabled,v.provider,v.dailyBatches);
-    return status();
+    nextScanAt=0;return status();
   }
   async function scan(signal){
     const selected=backend();assertActive(selected);
     const snapshots=[];
-    for(const bank of banks){const result=await inspectHindsightBank(hindsight.client,bank,{signal});assertActive(selected);if(!["complete","not-found"].includes(result.status))fail("Audit bank scan incomplete: "+result.status,503);snapshots.push(result);}
+    for(const bank of banks){const result=await inspectHindsightBank(hindsight.client,bank,{signal:signal??AbortSignal.timeout(45000),maxRows:10000,maxBytes:8*1024*1024});assertActive(selected);if(!["complete","not-found"].includes(result.status))fail("Audit bank scan incomplete: "+result.status,503);snapshots.push(result);}
     const all=snapshots.flatMap(s=>s.items.map(m=>({bank:s.bank,memory:m})));
     const docs=new Map(),imports=new Map();
     // Local lookup only. No full conversation or inactive library is sent.
@@ -80,6 +80,7 @@ export function createMemoryAuditor({db,hindsight,now=Date.now,secretCheck=conta
       record.reviewHash=hash([record.fingerprint,evidence,sources,record.sourceCount]);
       return record;
     });
+    if(new Set(records.map(r=>r.id)).size!==records.length)fail("Duplicate memory IDs across banks; review cannot safely proceed",409);
     const existing=new Map(db.prepare("SELECT bank,memory_id,review_hash,status FROM nas_audit_reviews WHERE backend=?").all(selected).map(r=>[r.bank+":"+r.memory_id,r]));
     const candidates=records.filter(r=>{const prior=existing.get(r.bank+":"+r.id);return !prior||prior.review_hash!==r.reviewHash&& !["pending","uncertain"].includes(prior.status);});
     // Native conversation facts first, then other raw facts, then observations.
@@ -96,7 +97,7 @@ export function createMemoryAuditor({db,hindsight,now=Date.now,secretCheck=conta
     for(const r of candidates){const n=JSON.stringify(r).length;if(records.length>=limit)break;if(chars+n>MAX_INPUT)continue;records.push(r);chars+=n;}
     return {schema:"mikan-memory-audit-batch",version:1,batchId:randomUUID(),backend:selected,createdAt:new Date(now()).toISOString(),instructions:AUDIT_PROMPT+" Return schema mikan-memory-audit-decisions, version 1, matching batchId and backend, and the decisions array. Preserve id and fingerprint exactly.",records};
   }
-  async function exportBatch(){return exclusive(async()=>{const previous=pendingBatch();if(previous)return previous;const b=await batch(MAX_BATCH);if(b.records.length)db.prepare("INSERT INTO nas_audit_batches VALUES(?,?)").run(b.backend,JSON.stringify(b));return b;});}
+  async function exportBatch(){return exclusive(async()=>{const previous=pendingBatch();if(previous)return previous;const b=await batch(MAX_BATCH,AbortSignal.timeout(60000));if(b.records.length)db.prepare("INSERT INTO nas_audit_batches VALUES(?,?)").run(b.backend,JSON.stringify(b));return b;});}
   function commit(b,decisions,reviewer){
     assertActive(b.backend);
     db.exec("BEGIN IMMEDIATE");
@@ -105,18 +106,18 @@ export function createMemoryAuditor({db,hindsight,now=Date.now,secretCheck=conta
       db.exec("COMMIT");
     }catch(e){db.exec("ROLLBACK");throw e;}
   }
-  async function importBatch(v){return exclusive(async()=>{const b=pendingBatch();if(!b||v?.schema!=="mikan-memory-audit-decisions"||v.version!==1||v.batchId!==b.batchId||v.backend!==b.backend)fail("This is not the correction file for the outstanding batch",409);const decisions=validateDecisions(b,v);commit(b,decisions,"external");db.prepare("DELETE FROM nas_audit_batches WHERE backend=?").run(b.backend);return status();});}
+  async function importBatch(v){return exclusive(async()=>{const b=pendingBatch();if(!b||v?.schema!=="mikan-memory-audit-decisions"||v.version!==1||v.batchId!==b.batchId||v.backend!==b.backend)fail("This is not the correction file for the outstanding batch",409);const decisions=validateDecisions(b,v);if(secretCheck(JSON.stringify(decisions)))fail("Review contains a configured credential");commit(b,decisions,"external");db.prepare("DELETE FROM nas_audit_batches WHERE backend=?").run(b.backend);return status();});}
   function cancelBatch(){if(running)fail("Audit operation in progress",409);db.prepare("DELETE FROM nas_audit_batches WHERE backend=?").run(backend());return status();}
   async function tick(generate,signal){
     if(!active()||running||pendingBatch()||!settings().enabled||used()>=settings().dailyBatches)return;
     return exclusive(async()=>{
-      const b=await batch(6,signal);if(!b.records.length)return;
+      const b=await batch(6,signal);if(!b.records.length){nextScanAt=now()+3600000;return;}
       assertActive(b.backend);signal?.throwIfAborted();
       db.prepare("INSERT INTO nas_audit_runs VALUES(?,?,'submitted')").run(b.backend,now());
       const output=await generate({system:AUDIT_PROMPT,history:[{role:"user",content:JSON.stringify({records:b.records})}],temperature:0.1,maxTokens:2600,onDelta:()=>{},signal});
       signal?.throwIfAborted();assertActive(b.backend);
       let parsed;try{parsed=JSON.parse((typeof output==="string"?output:output?.content??"").trim().replace(/^\x60\x60\x60(?:json)?\s*|\s*\x60\x60\x60$/g,""));}catch{fail("Reviewer did not return valid JSON");}
-      const decisions=validateDecisions(b,parsed);commit(b,decisions,settings().provider);
+      const decisions=validateDecisions(b,parsed);if(secretCheck(JSON.stringify(decisions)))fail("Review contains a configured credential");commit(b,decisions,settings().provider);
     });
   }
   async function resolve(v){
@@ -133,6 +134,7 @@ export function createMemoryAuditor({db,hindsight,now=Date.now,secretCheck=conta
         const mark=state=>db.prepare("UPDATE nas_audit_reviews SET status=?,updated_at=? WHERE backend=? AND bank=? AND memory_id=?").run(state,now(),selected,row.bank,row.memory_id);
         if(v.action==="dismiss"){mark("dismissed");results.push({id:item.id,status:"dismissed"});continue;}
         if(!["correct","retire"].includes(d.action)){results.push({id:item.id,status:"manual-review"});continue;}
+        if(secretCheck(JSON.stringify(d)))fail("Correction contains a configured credential");
         if(!await hindsight.client.curationSupported())fail("Installed Hindsight does not support native curation",409);
         const current=await hindsight.client.getMemory(row.bank,row.memory_id);assertActive(selected);
         if(!current||!raw(current)||fingerprint(current)!==row.fingerprint){mark("stale");results.push({id:item.id,status:"stale"});continue;}
@@ -143,5 +145,5 @@ export function createMemoryAuditor({db,hindsight,now=Date.now,secretCheck=conta
       return {results};
     });
   }
-  return {status,settings,save,exportBatch,importBatch,cancelBatch,tick,resolve,isRunning:()=>running,hasExternal:()=>!!pendingBatch(),eligible:()=>active()&&settings().enabled&&!pendingBatch()&&used()<settings().dailyBatches};
+  return {status,settings,save,exportBatch,importBatch,cancelBatch,tick,resolve,isRunning:()=>running,hasExternal:()=>!!pendingBatch(),eligible:()=>active()&&settings().enabled&&!pendingBatch()&&used()<settings().dailyBatches&&now()>=nextScanAt};
 }
