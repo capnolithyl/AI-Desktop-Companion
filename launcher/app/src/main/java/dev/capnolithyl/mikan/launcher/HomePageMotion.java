@@ -17,6 +17,7 @@ final class HomePageMotion {
     private Snapshot snapshot;
     private ViewTreeObserver.OnPreDrawListener pending;
     private int generation;
+    private ValueAnimator cubeAnimator;
     static final class Snapshot {
         final Bitmap image;
         final float x,y;
@@ -39,7 +40,7 @@ final class HomePageMotion {
             return new Snapshot(null,x,y);
         }
     }
-    void slide(FrameLayout viewport,View content,Snapshot old,int direction,boolean vertical){
+    void slide(FrameLayout viewport,View content,Snapshot old,int direction,boolean vertical,boolean cube){
         finish();snapshot=old;incoming=content;
         final int token=++generation;
         // Position before the next drawn frame, using the new viewport's measured width.
@@ -51,6 +52,7 @@ final class HomePageMotion {
                 pending=null;
                 int width=viewport.getWidth(),height=viewport.getHeight();
                 if(width<=0||height<=0||!ValueAnimator.areAnimatorsEnabled()){finish();return true;}
+                if(cube&&old!=null&&old.image!=null){rotateCube(viewport,content,old,direction,vertical,token);return true;}
                 float offset=old==null?0:vertical?old.y:old.x;
                 int distance=vertical?height:width;
                 float start=direction*distance+offset;
@@ -71,19 +73,64 @@ final class HomePageMotion {
         content.getViewTreeObserver().addOnPreDrawListener(pending);
         content.invalidate();
     }
+    /** Shared perspective and edge pivot keep the faces joined during rotation. */
+    private static void pose(View view,int width,int height,float progress,int direction,boolean vertical,boolean entering){
+        view.setCameraDistance(Math.max(width,height)*4f);
+        boolean farEdge=entering?direction<0:direction>0;
+        view.setPivotX(vertical?width*.5f:farEdge?width:0);
+        view.setPivotY(vertical?(farEdge?height:0):height*.5f);
+        float angle=HomePageRules.cubeAngle(progress,direction,vertical,entering);
+        float offset=HomePageRules.cubeOffset(progress,vertical?height:width,direction,entering);
+        view.setRotationX(vertical?angle:0);view.setRotationY(vertical?0:angle);
+        view.setTranslationX(vertical?0:offset);view.setTranslationY(vertical?offset:0);
+        // Subtle shading on the receding faces, without an extra rendered layer.
+        view.setAlpha(1f-.12f*Math.abs(angle)/90f);
+    }
+    static void drag(View content,float offset,boolean vertical,boolean cube){
+        if(content==null)return;
+        if(!cube){if(vertical)content.setTranslationY(offset);else content.setTranslationX(offset);return;}
+        int w=content.getWidth(),h=content.getHeight();if(w<=0||h<=0)return;
+        int direction=offset<=0?1:-1;
+        pose(content,w,h,HomePageRules.cubeProgress(offset,vertical?h:w,direction),direction,vertical,false);
+    }
+    private void rotateCube(FrameLayout viewport,View content,Snapshot old,int direction,boolean vertical,int token){
+        int w=viewport.getWidth(),h=viewport.getHeight();
+        ImageView ghost=new ImageView(content.getContext());ghost.setImageBitmap(old.image);ghost.setScaleType(ImageView.ScaleType.FIT_XY);
+        ghost.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
+        viewport.addView(ghost,new FrameLayout.LayoutParams(w,h));ghost.layout(0,0,w,h);outgoing=ghost;
+        float start=HomePageRules.cubeProgress(vertical?old.y:old.x,vertical?h:w,direction);
+        pose(ghost,w,h,start,direction,vertical,false);pose(content,w,h,start,direction,vertical,true);
+        ValueAnimator animator=ValueAnimator.ofFloat(start,1f);cubeAnimator=animator;
+        animator.setDuration(Math.max(180,Math.round(320*(1-start))));
+        animator.setInterpolator(new DecelerateInterpolator(1.4f));
+        animator.addUpdateListener(a->{
+            if(token!=generation)return;float p=(Float)a.getAnimatedValue();
+            pose(ghost,w,h,p,direction,vertical,false);pose(content,w,h,p,direction,vertical,true);
+        });
+        animator.addListener(new android.animation.AnimatorListenerAdapter(){
+            @Override public void onAnimationEnd(android.animation.Animator a){if(token==generation)finish();}
+        });
+        animator.start();
+    }
+    static void reset(View content){
+        if(content==null)return;
+        content.setTranslationX(0);content.setTranslationY(0);content.setRotationX(0);content.setRotationY(0);content.setAlpha(1);
+        content.setPivotX(content.getWidth()*.5f);content.setPivotY(content.getHeight()*.5f);
+    }
     void snapBack(View content){
         finish();
         if(content==null)return;
         incoming=content;
         if(!ValueAnimator.areAnimatorsEnabled()){finish();return;}
         final int token=++generation;
-        content.animate().translationX(0).translationY(0).setDuration(150).setInterpolator(new DecelerateInterpolator()).withEndAction(()->{if(token==generation)finish();}).start();
+        content.animate().translationX(0).translationY(0).rotationX(0).rotationY(0).alpha(1).setDuration(150).setInterpolator(new DecelerateInterpolator()).withEndAction(()->{if(token==generation)finish();}).start();
     }
     void finish(){
         generation++;
+        if(cubeAnimator!=null){ValueAnimator a=cubeAnimator;cubeAnimator=null;a.cancel();}
         if(incoming!=null){
             if(pending!=null){ViewTreeObserver observer=incoming.getViewTreeObserver();if(observer.isAlive())observer.removeOnPreDrawListener(pending);}
-            incoming.animate().cancel();incoming.setTranslationX(0);incoming.setTranslationY(0);incoming.setAlpha(1);incoming=null;
+            incoming.animate().cancel();reset(incoming);incoming=null;
         }
         pending=null;
         if(outgoing!=null){
