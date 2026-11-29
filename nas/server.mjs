@@ -312,6 +312,7 @@ export function makeServer({store,config,key,promptFile="",maintenanceFile="/dat
       if(req.method==="GET"&&diagnostics)return json(res,200,{events:store.learning.diagnostics(diagnostics[1])});
       if(req.method==="GET"&&path==="/api/learning")return json(res,200,store.learning.getStatus());
       if(req.method==="PUT"&&path==="/api/learning"){
+        if(hindsight.config().mode!=="sqlite")return json(res,409,{error:"SQLite Legacy is inactive; change Hindsight capture in memory engine settings."});
         const value=await readJson(req,2048);
         return json(res,200,store.learning.setSettings(value));
       }
@@ -407,7 +408,7 @@ export function makeServer({store,config,key,promptFile="",maintenanceFile="/dat
           if(retryUser?.inference?.outcome==="failed")store.recordInference(user.id,null);
           store.library.markRecalled(memory.ids);
           try{store.learning.recordRecall(conversationId,saved.id,memory.auditLines);}catch{console.error('Could not record NAS memory recall activity');}
-          try{if(researched.local||store.messages(conversationId,80).some(m=>m.inference?.sources?.some(s=>s.kind==="notion"||s.kind==="cached-web")))store.learning.recordKnowledgeSkip(conversationId,saved.id);else {const useHindsight=hindsight.config().mode==="hindsight";if(useHindsight){const prefs=store.learning.settings();hindsight.enqueue(user,conversationId,prefs.user);if(prefs.character&&eligibleTurn(user.content,saved.content,prefs).character)hindsight.enqueue(saved,conversationId,true,"mikan-experimental-character");}else store.learning.enqueue(user,saved,conversationId,prior?.role==="assistant"?prior.content:"");}}catch{console.error("Could not queue NAS memory extraction");}
+          try{if(researched.local||store.messages(conversationId,80).some(m=>m.inference?.sources?.some(s=>s.kind==="notion"||s.kind==="cached-web")))store.learning.recordKnowledgeSkip(conversationId,saved.id);else {const useHindsight=hindsight.config().mode==="hindsight";if(useHindsight){const prefs=hindsight.config();hindsight.enqueue(user,conversationId,prefs.capture);if(prefs.captureCharacter&&eligibleTurn(user.content,saved.content,{user:false,character:true}).character)hindsight.enqueue(saved,conversationId,true,"mikan-experimental-character");}else store.learning.enqueue(user,saved,conversationId,prior?.role==="assistant"?prior.content:"");}}catch{console.error("Could not queue NAS memory extraction");}
           sse(res,"done",{message:saved});
         } catch(error) {
           // Do not leak upstream response bodies or credentials to the browser.
@@ -432,7 +433,7 @@ export function makeServer({store,config,key,promptFile="",maintenanceFile="/dat
   });
   server.requestTimeout=30000;
   const timer=setInterval(()=>{
-    if(hindsight.config().mode!=="sqlite"||maintenance()||unavailable()||hindsight.status().busy||activeWrites>0||Date.now()-lastInteractionAt<memoryIdleMs)return;
+    if(hindsight.config().mode!=="sqlite"||maintenance()||unavailable()||activeWrites>0||Date.now()-lastInteractionAt<memoryIdleMs)return;
     let selected;try{
       selected=store.learning.settings().extractionProvider==="groq"
         ?{...models.configFor("groq","openai/gpt-oss-20b"),reasoningEffort:"low"}
@@ -455,7 +456,7 @@ export function makeServer({store,config,key,promptFile="",maintenanceFile="/dat
     });
   },memoryPollMs);
   timer.unref();
-  const dreamTimer=setInterval(()=>{if(maintenance()||unavailable()||activeWrites)return;const allowLlm=models.available(hindsight.backend?.()==="local"?models.view().provider:"nvidia",3);if(!allowLlm&&hindsight.backend?.()!=="local")return;void hindsight.tick({idleMs:Date.now()-lastInteractionAt,consent:store.learning.settings().user,characterConsent:store.learning.settings().character,allowLlm}).catch(()=>console.error("Hindsight background worker failed"));},30000);
+  const dreamTimer=setInterval(()=>{if(maintenance()||unavailable()||activeWrites)return;const allowLlm=models.available(hindsight.backend?.()==="local"?models.view().provider:"nvidia",3);if(!allowLlm&&hindsight.backend?.()!=="local")return;void hindsight.tick({idleMs:Date.now()-lastInteractionAt,consent:hindsight.config().capture,characterConsent:hindsight.config().captureCharacter,allowLlm}).catch(()=>console.error("Hindsight background worker failed"));},30000);
   dreamTimer.unref();server.once("close",()=>{clearInterval(timer);clearInterval(dreamTimer);memoryAbort?.abort();});
   return server;
 }
