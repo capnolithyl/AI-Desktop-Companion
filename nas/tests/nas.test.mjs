@@ -1954,3 +1954,23 @@ test("memory diagnostics uses the existing Android JSON export filename allowlis
     assert.equal(received.filename,filename);assert.equal(JSON.parse(received.text).schema,"mikan-memory-diagnostics");
   }finally{if(previous===undefined)delete globalThis.window;else globalThis.window=previous;}
 });
+
+test("memory diagnostics preparation keeps collection separate from native save",async()=>{
+  const {prepareMemoryDiagnostics,saveNasJsonText,hasNativeJsonExport}=await import("../../src/web/nas-json-export.ts");
+  const value={schema:"mikan-memory-diagnostics",build:{commit:"test-commit"},sqlite:{facts:["Test ä 🐈"]}};
+  const prepared=prepareMemoryDiagnostics(value);
+  assert.deepEqual(JSON.parse(prepared.text),value);
+  assert.equal(prepared.bytes,Buffer.byteLength(prepared.text,"utf8"));
+  assert.equal(prepared.commit,"test-commit");
+  assert.throws(()=>prepareMemoryDiagnostics({error:"not a snapshot"}),/Unexpected memory diagnostics response/);
+  const previous=globalThis.window;let received;
+  try{
+    globalThis.window={};
+    assert.equal(hasNativeJsonExport(),false);
+    globalThis.window={MikanJsonExport:{postMessage:message=>{received=JSON.parse(message);}}};
+    assert.equal(hasNativeJsonExport(),true);
+    assert.equal(received,undefined);
+    assert.equal(saveNasJsonText(prepared.filename,prepared.text),"native");
+    assert.equal(received.text,prepared.text);
+  }finally{if(previous===undefined)delete globalThis.window;else globalThis.window=previous;}
+});
