@@ -1,6 +1,6 @@
 # Mikan Launcher — living feature reference
 
-**Source baseline:** v1.2.1 (versionCode 60), stable Heroes' Feast week widget height, 2026-11-29. See Git history for implementation commit.
+**Source baseline:** v1.3.0 (versionCode 61), Mikan Cinema Jellyfin widget, 2026-11-29. See Git history for implementation commit.
 **Development:** [PR #117](https://github.com/capnolithyl/AI-Desktop-Companion/pull/117), branch `feature/mikan-launcher-v01`. Check current branch and Gradle version before changing this document.
 **Purpose:** a free, personal, offline-first Android launcher inspired by the Mikan OS home-screen mockup. Separate from Pocket Mikan, desktop Mikan and the NAS. This document tracks the launcher only.
 
@@ -390,3 +390,12 @@ This is the canonical launcher feature inventory alongside the code; Trello trac
 ### v1.2.1 — Stable meal planner height
 - Week view always renders all seven day rows during load, error, empty and connected/disconnected states. Each row reserves two font-scaled text lines; pending weeks display placeholders rather than stale meals under new dates. The header, navigation and footer reserve the same layout; tap a non-current date range to return to this week instead of showing a separate extra button. Other kitchen tabs retain their natural height.
 - Device acceptance: switch repeatedly between past/current/future weeks with slow or failed requests; neighboring Home widgets should not jump; check long meal names, large text, first connection, expired session and both mixed/section layouts. CI/device validation pending.
+
+
+### v1.3.0 — Mikan Cinema
+- Optional built-in full-width Jellyfin widget, hidden by default. Settings > Widgets > Mikan Cinema assigns it to a page; Connect Jellyfin opens a secure login dialog. Both section and mixed grid layouts supported.
+- Continue Watching (progress and remaining minutes where available), Next Up, Recently Added, Favorites, random unwatched movies/episodes via Surprise Me. User-visible library filter, remembered regular tab, up to 12 results per regular view, three fixed-height rows per page with poster placeholders, no layout collapse during loading.
+- Uses modern and compatible legacy Jellyfin endpoints with authenticated per-user requests. HTTPS server base URL, normal Jellyfin account, no saved password or administrator API key. Android Keystore AES-GCM session storage bound to server base; authorization header only, no redirects or invalid TLS bypass. Disconnect attempts session logout and clears local session and cache. No public server configuration hardcoded.
+- Metadata stays in memory, bounded image response and decode dimensions, 6 MiB memory poster cache, no video decoding or streaming by launcher. Foreground relevant refresh every five minutes, manual refresh, selected view fetch on demand; expired/failed status surfaced. Opens matching Jellyfin web details or home; browser login may be required separately. Native playback deep linking deferred.
+- Optional Mikan cinema remarks (default off) use fresh selected-view media only, with local expressions and tap-to-open; no inference, no Beholder dependency. No private credentials, filter data or media included in portable layout backup.
+- Device validation pending: supported server version, trusted HTTPS/Tailscale access, login and relaunch, library filters, episode progress and artwork, empty states and paging, random unwatched, details links, disconnect and remarks. No NAS or server configuration change.
