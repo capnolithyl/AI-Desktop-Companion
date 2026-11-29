@@ -1,6 +1,6 @@
 # Mikan Launcher — living feature reference
 
-**Source baseline:** v1.0.8 (versionCode 56), explicit Dream charge estimate availability, 2026-11-28. See Git history for implementation commit.
+**Source baseline:** v1.1.0 (versionCode 57), nested project tasks and roadmap seed, 2026-11-29. See Git history for implementation commit.
 **Development:** [PR #117](https://github.com/capnolithyl/AI-Desktop-Companion/pull/117), branch `feature/mikan-launcher-v01`. Check current branch and Gradle version before changing this document.
 **Purpose:** a free, personal, offline-first Android launcher inspired by the Mikan OS home-screen mockup. Separate from Pocket Mikan, desktop Mikan and the NAS. This document tracks the launcher only.
 
@@ -364,3 +364,10 @@ Other gaps: transparent/alternate bundled artwork, richer ambient effects, full 
 ## 9. Maintenance contract
 
 This is the canonical launcher feature inventory alongside the code; Trello tracks work, not implementation truth. Every launcher change must review and update this document in the same PR/commit when feature behavior, UX, settings, permissions, data, limitations or version change. Update the baseline version/commit (or describe the current change), affected rows, release history, pending verification and roadmap. For bug fixes note the fixed behavior and test evidence. After device feedback update verification separately even if no code changes. Never mark planned work as implemented, or CI success as device verification. Keep `launcher/README.md` consistent and consult `launcher/AGENTS.md` before development. Do not expose private addresses, credentials or actual calendar/notification content in this public repo.
+
+## Project task manager (v1.1.0)
+
+- Tasks widget: three highest-priority open tasks, due-date ordering within a priority, optional folder scope via **Show on Home**. Root scope includes all projects. Daily briefing retains all-task counts.
+- Manage tasks: browse nested folders (up to six levels), create/rename folders, delete empty folders, move tasks through their folder selector, search title/notes/folder, filter open/all/completed, edit priority P0–P3, optional notes, HTTP(S) link and due date. Link opens only on explicit tap in an external app. No new permissions or network service.
+- Local task storage extends existing records; legacy four-column entries remain readable with normal priority and Inbox placement. Existing tasks are retained on upgrade. Mikan roadmap is seeded once, under Mikan with seven child folders; no recurring import or automatic Trello synchronization. Create independent folders for work. Seed contains no private data or arbitrary deadlines. Completion changes remain local; settings-layout backup still excludes tasks.
+- Source implementation pending CI and real-device validation; verify upgrade preserves old tasks, folder CRUD, links, filters, Home scoping, briefing counts and relaunch persistence.
