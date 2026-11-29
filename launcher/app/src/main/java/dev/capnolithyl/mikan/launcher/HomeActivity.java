@@ -1000,6 +1000,7 @@ public class HomeActivity extends Activity {
                 setting(body,"Edit home screen",this::openHomeEditor);
                 settingsUi.toggle(body,"2D home pages","Swipe in four directions; scrollable pages use vertical swipes at their edges",prefs.getBoolean("spatialHome",false),on->{prefs.edit().putBoolean("spatialHome",on).apply();showSettings();});
                 settingsUi.row(body,"Arrange page map","Move existing pages on a 5 × 5 map without moving their contents",()->openSpatialMap(true));
+                settingsUi.choice(body,"Page transitions",new String[]{"3D cube","Flat slide"},prefs.getBoolean("cubeHomeMotion",true)?0:1,i->{prefs.edit().putBoolean("cubeHomeMotion",i==0).apply();showSettings();});
                 settingsUi.toggle(body,"Mixed app & widget grid","Optional live grid; turn off to return to sections",prefs.getBoolean("mixedHome",false),on->{if(on)enableMixedLayout();else prefs.edit().putBoolean("mixedHome",false).apply();showSettings();});
                 if(prefs.getBoolean("mixedHome",false))setting(body,"Reset mixed grid positions",()->new AlertDialog.Builder(this).setTitle("Reset mixed grid?").setMessage("Repack widgets and apps. Existing favorites and page assignments remain.").setNegativeButton("Cancel",null).setPositiveButton("Reset",(d,i)->{prefs.edit().remove("mixedGridV1").remove("nativeMixedGridV1").apply();showSettings();}).show());
                 settingsUi.toggle(body,"Header system stats","Small RAM and storage indicators",prefs.getBoolean("showSystemStats",true),on->{prefs.edit().putBoolean("showSystemStats",on).apply();showSettings();});
@@ -1731,12 +1732,12 @@ public class HomeActivity extends Activity {
         }
         HomePageMotion.Snapshot old=animate?pageMotion.capture(homeScroll):null;
         homePage=next;mixedScrollY=0;showHome();
-        if(animate&&homeScroll!=null&&homeViewport!=null)pageMotion.slide(homeViewport,homeScroll,old,direction,vertical);
+        if(animate&&homeScroll!=null&&homeViewport!=null)pageMotion.slide(homeViewport,homeScroll,old,direction,vertical,prefs.getBoolean("cubeHomeMotion",true));
         else if(old!=null)old.release();
     }
     private void resetPageGesture(){
         pageDragging=false;pageGestureBlocked=false;seekGesture=false;pageDragAxis=0;pageStartInViewport=false;pageStartCanScrollUp=false;pageStartCanScrollDown=false;
-        if(homeScroll!=null){homeScroll.setTranslationX(0);homeScroll.setTranslationY(0);}
+        HomePageMotion.reset(homeScroll);
     }
     private void cancelPageTouch(MotionEvent event){
         MotionEvent cancel=MotionEvent.obtain(event);cancel.setAction(MotionEvent.ACTION_CANCEL);
@@ -1929,7 +1930,7 @@ public class HomeActivity extends Activity {
                     boolean vertical=pageDragAxis==2;float delta=vertical?dy:dx;int step=delta<0?1:-1;
                     boolean available=pageNeighbor(vertical?0:step,vertical?step:0)>=0;
                     float offset=HomePageRules.dragOffset(delta,vertical?homeViewport.getHeight():homeViewport.getWidth(),available);
-                    if(vertical)homeScroll.setTranslationY(offset);else homeScroll.setTranslationX(offset);
+                    HomePageMotion.drag(homeScroll,offset,vertical,prefs.getBoolean("cubeHomeMotion",true));
                 }
                 return true;
             }
