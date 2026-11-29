@@ -2,10 +2,10 @@ import {useEffect,useState} from "react";
 import type {NasClient,HindsightSettings,HindsightStatus} from "./nas-client";
 import {NasHindsightImport} from "./NasHindsightImport";
 const settings=(s:HindsightStatus):HindsightSettings=>({backend:s.backend??"legacy",mode:s.mode,retrievalStrategy:s.retrievalStrategy??"on-demand",capture:s.capture,captureCharacter:s.captureCharacter??false,dreams:s.dreams,dailyBatches:s.dailyBatches,dailyDreams:s.dailyDreams});
-export function NasHindsight({client}:{client:NasClient}){
+export function NasHindsight({client,onSaved}:{client:NasClient;onSaved?:()=>Promise<void>}){
   const [status,setStatus]=useState<HindsightStatus|null>(null),[draft,setDraft]=useState<HindsightSettings|null>(null),[error,setError]=useState(""),[saving,setSaving]=useState(false);
   useEffect(()=>{let live=true;const load=async()=>{try{const s=await client.hindsight();if(live){setStatus(s);setDraft(d=>d??settings(s));}}catch(e){if(live)setError(String(e));}};void load();const timer=setInterval(()=>void load(),5000);return()=>{live=false;clearInterval(timer);};},[client]);
-  async function action(save:boolean){setSaving(true);setError("");try{const s=save&&draft?await client.saveHindsight(draft):await client.probeHindsight(draft?.backend);setStatus(s);if(save)setDraft(settings(s));}catch(e){setError(String(e));}finally{setSaving(false);}}
+  async function action(save:boolean){setSaving(true);setError("");try{const s=save&&draft?await client.saveHindsight(draft):await client.probeHindsight(draft?.backend);setStatus(s);if(save){setDraft(settings(s));await onSaved?.();}}catch(e){setError(String(e));}finally{setSaving(false);}}
   if(!draft||!status)return <p className="settings-note">{error||"Loading memory engine..."}</p>;
   return <><div className="settings-section-title">Memory engine &amp; dreaming</div>
     <section className="control-form-section"><label>Memory engine <select value={draft.mode} onChange={e=>setDraft({...draft,mode:e.target.value as HindsightSettings["mode"]})}><option value="sqlite">SQLite Legacy</option><option value="hindsight">Hindsight</option></select></label>
