@@ -112,6 +112,8 @@ public class HomeActivity extends Activity {
     private final Runnable refreshExtras=new Runnable(){public void run(){refreshExtras();handler.postDelayed(this,2500);}};
     private float touchX,touchY;
     private boolean seekGesture,pageDragging,pageGestureBlocked;
+    private int pageDragAxis;
+    private boolean pageStartInViewport,pageStartCanScrollUp,pageStartCanScrollDown;
     private ScrollView homeScroll;
     private FrameLayout homeViewport;
     private final HomePageMotion pageMotion=new HomePageMotion();
@@ -416,7 +418,8 @@ public class HomeActivity extends Activity {
             else{View blank=new View(this);if(editingMixed)blank.setOnClickListener(v->chooseDockSlot(dockSlot));blank.setOnLongClickListener(v->{openHomeEditor();return true;});dock.addView(blank,new LinearLayout.LayoutParams(0,dp(56),1));}
         }
         LinearLayout nav=horizontal();nav.setGravity(Gravity.CENTER);int count=pageCount();
-        if(count>1){
+        if(spatialPages()&&count>1){page.addView(spatialNavigation());gap(page,4);}
+        else if(count>1){
         LinearLayout dots=horizontal();dots.setGravity(Gravity.CENTER);
         if(count>8){
             TextView counter=text((homePage+1)+" / "+count,13,MUTED,true);counter.setGravity(Gravity.CENTER);counter.setPadding(dp(12),0,dp(12),0);
@@ -995,6 +998,8 @@ public class HomeActivity extends Activity {
                 settingsUi.row(body,"Preview Drive mode","Try the two-card layout while parked; Exit returns to Home",()->{drive.preview();showDrive();});
                 settingsUi.heading(body,"LAYOUT");
                 setting(body,"Edit home screen",this::openHomeEditor);
+                settingsUi.toggle(body,"2D home pages","Swipe in four directions; scrollable pages use vertical swipes at their edges",prefs.getBoolean("spatialHome",false),on->{prefs.edit().putBoolean("spatialHome",on).apply();showSettings();});
+                settingsUi.row(body,"Arrange page map","Move existing pages on a 5 × 5 map without moving their contents",()->openSpatialMap(true));
                 settingsUi.toggle(body,"Mixed app & widget grid","Optional live grid; turn off to return to sections",prefs.getBoolean("mixedHome",false),on->{if(on)enableMixedLayout();else prefs.edit().putBoolean("mixedHome",false).apply();showSettings();});
                 if(prefs.getBoolean("mixedHome",false))setting(body,"Reset mixed grid positions",()->new AlertDialog.Builder(this).setTitle("Reset mixed grid?").setMessage("Repack widgets and apps. Existing favorites and page assignments remain.").setNegativeButton("Cancel",null).setPositiveButton("Reset",(d,i)->{prefs.edit().remove("mixedGridV1").remove("nativeMixedGridV1").apply();showSettings();}).show());
                 settingsUi.toggle(body,"Header system stats","Small RAM and storage indicators",prefs.getBoolean("showSystemStats",true),on->{prefs.edit().putBoolean("showSystemStats",on).apply();showSettings();});
@@ -1518,6 +1523,7 @@ public class HomeActivity extends Activity {
         gap(page,8);page.addView(text("Drag or tap to move shortcuts. Tap − to remove. Changes save immediately.",13,MUTED,false));gap(page,10);
         page.addView(action(prefs.getBoolean("mixedHome",false)?"Back to live grid":"Move apps & widgets",()->{if(!prefs.getBoolean("mixedHome",false)){new AlertDialog.Builder(this).setTitle("Enable mixed grid?").setMessage("Apps and widgets share a scrollable grid. Your existing section layout remains available in Home settings.").setNegativeButton("Cancel",null).setPositiveButton("Enable",(d,i)->{enableMixedLayout();editingHome=false;editingMixed=true;mixedScrollY=0;showHome();}).show();}else{editingHome=false;editingMixed=true;mixedScrollY=0;showHome();}}));gap(page,6);
         LinearLayout nav=horizontal();nav.addView(action("‹",()->editorPage(-1)));TextView position=text("Page "+(homePage+1)+" / "+editorPageCount(),15,CREAM,true);position.setGravity(Gravity.CENTER);nav.addView(position,new LinearLayout.LayoutParams(0,-2,1));nav.addView(action("›",()->editorPage(1)));page.addView(nav);gap(page,8);
+        if(spatialPages()){page.addView(action("Arrange 2D page map",()->openSpatialMap(true)));gap(page,6);}
         if(selectedSlot>=0){String selected=homeSlots.at(selectedSlot);App app=selected==null?null:find(selected);page.addView(text(app==null?"Select a shortcut":"Moving "+app.label+" · tap a cell",13,PEACH,true));gap(page,6);}
         ScrollView scroll=new ScrollView(this);LinearLayout body=vertical();scroll.addView(body);page.addView(scroll,new LinearLayout.LayoutParams(-1,0,1));
         int cols=prefs.getInt("columns",4),cap=slotCapacity(),start=homePage*cap;
@@ -1616,6 +1622,7 @@ public class HomeActivity extends Activity {
         if(!nativeWidgets.onPage(homePage+1).isEmpty()){Toast.makeText(this,"Move Android widgets off this page first.",Toast.LENGTH_SHORT).show();return;}
         nativeWidgets.removePage(homePage+1);
         homeSlots.removeEmptyPage(homePage,slotCapacity());SharedPreferences.Editor changes=prefs.edit().putInt("minPages",count-1);
+        if(count<=HomePageMap.CAPACITY)changes.putString("spatialMapV1",HomePageMap.resolve(prefs.getString("spatialMapV1",""),count).without(homePage));
         for(String key:WIDGET_PAGES){int value=widgetPage(key);if(value>homePage+1)changes.putInt(key,value-1);}
         changes.putString("homeSlotsV1",homeSlots.encode()).apply();selectedSlot=-1;homePage=Math.min(homePage,count-2);showHomeEditor();
     }
@@ -1647,19 +1654,89 @@ public class HomeActivity extends Activity {
         new AlertDialog.Builder(this).setTitle("Move "+name).setItems(choices,(d,i)->{prefs.edit().putInt(key,i+1).apply();showHomeEditor();}).setNegativeButton("Cancel",null).show();
     }
     private int slotCapacity(){return prefs.getInt("columns",4)*prefs.getInt("homeRows",2);}
+    private boolean spatialPages(){return prefs.getBoolean("spatialHome",false)&&pageCount()<=HomePageMap.CAPACITY;}
+    private HomePageMap spatialMap(){return HomePageMap.resolve(prefs.getString("spatialMapV1",""),pageCount());}
+    private int pageNeighbor(int dx,int dy){
+        if(spatialPages())return spatialMap().neighbor(homePage,dx,dy);
+        if(dy!=0)return -1;int next=homePage+dx;return next>=0&&next<pageCount()?next:-1;
+    }
+    private boolean touchInside(View view,float x,float y){
+        if(view==null||!view.isShown())return false;int[] p=new int[2];view.getLocationOnScreen(p);
+        return x>=p[0]&&x<p[0]+view.getWidth()&&y>=p[1]&&y<p[1]+view.getHeight();
+    }
+    private View spatialNavigation(){
+        LinearLayout row=horizontal();row.setGravity(Gravity.CENTER);
+        String[] labels={"←","↑","↓","→"};int[][] directions={{-1,0},{0,-1},{0,1},{1,0}};
+        for(int i=0;i<4;i++){
+            final int target=pageNeighbor(directions[i][0],directions[i][1]);
+            TextView arrow=text(labels[i],19,PEACH,true);arrow.setGravity(Gravity.CENTER);arrow.setBackground(MikanTheme.ripple(this,12));arrow.setContentDescription(new String[]{"Page left","Page above","Page below","Page right"}[i]);arrow.setEnabled(target>=0);arrow.setFocusable(target>=0);arrow.setAlpha(target>=0?1f:.25f);
+            if(target>=0)arrow.setOnClickListener(v->goToPage(target));
+            row.addView(arrow,new LinearLayout.LayoutParams(dp(40),dp(42)));
+            if(i==1){
+                TextView map=text("▦  "+(homePage+1)+"/"+pageCount(),13,PEACH,true);map.setGravity(Gravity.CENTER);map.setPadding(dp(8),0,dp(8),0);map.setBackground(panelShape(14));map.setContentDescription("Open page map, current page "+(homePage+1));map.setFocusable(true);map.setOnClickListener(v->openSpatialMap(false));map.setOnLongClickListener(v->{openSpatialMap(true);return true;});row.addView(map,new LinearLayout.LayoutParams(-2,dp(38)));
+            }
+        }
+        return row;
+    }
+    private void openSpatialMap(boolean arrange){
+        int count=pageCount();
+        if(count>HomePageMap.CAPACITY){Toast.makeText(this,"The 2D map supports up to 25 pages. Your horizontal layout remains available.",Toast.LENGTH_LONG).show();return;}
+        HomePageMap map=spatialMap();int[] selection={-1};boolean[] editing={arrange};
+        LinearLayout body=vertical();body.setPadding(dp(14),dp(8),dp(14),dp(10));
+        TextView description=text("",13,MUTED,false);body.addView(description);gap(body,8);
+        LinearLayout grid=vertical();body.addView(grid);
+        AlertDialog dialog=new AlertDialog.Builder(this,R.style.MikanTaskDialog).setTitle("Home page map ♡").setView(body).setNegativeButton("Close",null).setNeutralButton("Arrange",null).setPositiveButton("Enable 2D",null).create();
+        Runnable[] redraw={null};
+        redraw[0]=()->{
+            description.setText(editing[0]?(selection[0]<0?"Choose a page, then tap its new square. Occupied squares swap.":"Moving page "+(selection[0]+1)+" · choose its destination"):"Tap any page to jump there. Long-press the map button to arrange.");
+            grid.removeAllViews();
+            for(int y=0;y<HomePageMap.SIDE;y++){
+                LinearLayout line=horizontal();
+                for(int x=0;x<HomePageMap.SIDE;x++){
+                    final int cell=y*HomePageMap.SIDE+x,p=map.at(cell);
+                    boolean selected=p>=0&&p==selection[0],current=p>=0&&p==homePage;
+                    TextView tile=text(p<0?"·":(p==0?"⌂ ":"")+(p+1),14,p<0?MUTED:CREAM,true);tile.setGravity(Gravity.CENTER);tile.setBackground(shape(selected?0xff8b563b:current?0xff674635:p<0?0x443c2a27:0xff49332f,12,p>=0));tile.setAlpha(p<0?.7f:1f);tile.setFocusable(true);
+                    tile.setContentDescription(p<0?"Empty square "+(x+1)+", "+(y+1):"Page "+(p+1)+(current?", current":""));
+                    tile.setOnClickListener(v->{
+                        if(!editing[0]){
+                            if(p>=0){dialog.dismiss();if(settings||editingHome){homePage=p;settings=false;editingHome=false;showHome();}else goToPage(p);}
+                        }else if(selection[0]<0){if(p>=0){selection[0]=p;redraw[0].run();}}
+                        else{if(map.move(selection[0],cell))prefs.edit().putString("spatialMapV1",map.encode()).putBoolean("spatialHome",true).apply();selection[0]=-1;redraw[0].run();}
+                    });
+                    LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(0,dp(48),1);lp.setMargins(dp(3),dp(3),dp(3),dp(3));line.addView(tile,lp);
+                }
+                grid.addView(line);
+            }
+            if(dialog.isShowing()){
+                dialog.getButton(AlertDialog.BUTTON_NEUTRAL).setText(editing[0]?"Browse":"Arrange");
+                dialog.getButton(AlertDialog.BUTTON_POSITIVE).setText(prefs.getBoolean("spatialHome",false)?"Done":"Enable 2D");
+            }
+        };
+        dialog.setOnShowListener(d->{
+            dialog.getButton(AlertDialog.BUTTON_NEUTRAL).setOnClickListener(v->{editing[0]=!editing[0];selection[0]=-1;redraw[0].run();});
+            dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(v->{prefs.edit().putBoolean("spatialHome",true).putString("spatialMapV1",map.encode()).apply();dialog.dismiss();});
+            redraw[0].run();
+        });
+        dialog.setOnDismissListener(d->{if(!closed)refreshScreen();});dialog.show();
+    }
     private void goToPage(int target){
         int next=Math.max(0,Math.min(pageCount()-1,target));
         if(next==homePage){resetPageGesture();pageMotion.finish();return;}
         boolean animate=!editingMixed&&!editingHome&&!drawer&&!settings&&android.animation.ValueAnimator.areAnimatorsEnabled()&&homeScroll!=null&&homeViewport!=null&&homeViewport.getWidth()>0;
-        int direction=next>homePage?1:-1;
+        int direction=next>homePage?1:-1;boolean vertical=false;
+        if(spatialPages()){
+            HomePageMap map=spatialMap();int from=map.cell(homePage),to=map.cell(next);
+            int dx=to%HomePageMap.SIDE-from%HomePageMap.SIDE,dy=to/HomePageMap.SIDE-from/HomePageMap.SIDE;
+            vertical=Math.abs(dy)>Math.abs(dx);direction=(vertical?dy:dx)>0?1:-1;
+        }
         HomePageMotion.Snapshot old=animate?pageMotion.capture(homeScroll):null;
         homePage=next;mixedScrollY=0;showHome();
-        if(animate&&homeScroll!=null&&homeViewport!=null)pageMotion.slide(homeViewport,homeScroll,old,direction);
+        if(animate&&homeScroll!=null&&homeViewport!=null)pageMotion.slide(homeViewport,homeScroll,old,direction,vertical);
         else if(old!=null)old.release();
     }
     private void resetPageGesture(){
-        pageDragging=false;pageGestureBlocked=false;seekGesture=false;
-        if(homeScroll!=null)homeScroll.setTranslationX(0);
+        pageDragging=false;pageGestureBlocked=false;seekGesture=false;pageDragAxis=0;pageStartInViewport=false;pageStartCanScrollUp=false;pageStartCanScrollDown=false;
+        if(homeScroll!=null){homeScroll.setTranslationX(0);homeScroll.setTranslationY(0);}
     }
     private void cancelPageTouch(MotionEvent event){
         MotionEvent cancel=MotionEvent.obtain(event);cancel.setAction(MotionEvent.ACTION_CANCEL);
@@ -1824,6 +1901,8 @@ public class HomeActivity extends Activity {
         int action=event.getActionMasked();
         if(action==MotionEvent.ACTION_DOWN){
             pageMotion.finish();resetPageGesture();touchX=event.getX();touchY=event.getY();
+            pageStartInViewport=touchInside(homeViewport,event.getRawX(),event.getRawY());
+            if(homeScroll!=null){pageStartCanScrollUp=homeScroll.canScrollVertically(-1);pageStartCanScrollDown=homeScroll.canScrollVertically(1);}
             seekGesture=(music!=null&&music.isSeekTouch(event.getRawX(),event.getRawY()))||nativeWidgets.isTouch(event.getRawX(),event.getRawY())||(tasks!=null&&tasks.isFolderStripTouch(event.getRawX(),event.getRawY()));
         }
         if(action==MotionEvent.ACTION_POINTER_DOWN){
@@ -1834,25 +1913,39 @@ public class HomeActivity extends Activity {
         int slop=android.view.ViewConfiguration.get(this).getScaledTouchSlop();
         if(action==MotionEvent.ACTION_MOVE&&!seekGesture&&!pageGestureBlocked&&homeScroll!=null){
             if(!pageDragging){
-                if(Math.abs(dy)>slop&&Math.abs(dy)>=Math.abs(dx))pageGestureBlocked=true;
-                else if(pageCount()>1&&HomePageRules.horizontal(dx,dy,slop)){pageDragging=true;cancelPageTouch(event);}
+                if(spatialPages()){
+                    int axis=HomePageMap.axis(dx,dy,slop);
+                    if(axis==1&&pageCount()>1){pageDragAxis=1;pageDragging=true;cancelPageTouch(event);}
+                    else if(axis==2){
+                        int target=pageNeighbor(0,dy<0?1:-1);
+                        if(target>=0&&HomePageMap.verticalAllowed(dy,pageStartInViewport,pageStartCanScrollUp,pageStartCanScrollDown)){pageDragAxis=2;pageDragging=true;cancelPageTouch(event);}
+                        else pageGestureBlocked=true;
+                    }else if(Math.abs(dy)>slop*2&&Math.abs(dy)>=Math.abs(dx))pageGestureBlocked=true;
+                }else if(Math.abs(dy)>slop&&Math.abs(dy)>=Math.abs(dx))pageGestureBlocked=true;
+                else if(pageCount()>1&&HomePageRules.horizontal(dx,dy,slop)){pageDragAxis=1;pageDragging=true;cancelPageTouch(event);}
             }
             if(pageDragging){
                 if(android.animation.ValueAnimator.areAnimatorsEnabled()){
-                    boolean available=dx<0?homePage+1<pageCount():homePage>0;
-                    homeScroll.setTranslationX(HomePageRules.dragOffset(dx,homeViewport.getWidth(),available));
+                    boolean vertical=pageDragAxis==2;float delta=vertical?dy:dx;int step=delta<0?1:-1;
+                    boolean available=pageNeighbor(vertical?0:step,vertical?step:0)>=0;
+                    float offset=HomePageRules.dragOffset(delta,vertical?homeViewport.getHeight():homeViewport.getWidth(),available);
+                    if(vertical)homeScroll.setTranslationY(offset);else homeScroll.setTranslationX(offset);
                 }
                 return true;
             }
         }
         if(pageDragging&&(action==MotionEvent.ACTION_UP||action==MotionEvent.ACTION_CANCEL)){
             pageDragging=false;pageGestureBlocked=false;
-            int direction=HomePageRules.targetDirection(dx,homeViewport==null?0:homeViewport.getWidth(),dp(48));
-            if(action==MotionEvent.ACTION_UP&&direction!=0&&homePage+direction>=0&&homePage+direction<pageCount())goToPage(homePage+direction);
+            boolean vertical=pageDragAxis==2;
+            int size=homeViewport==null?0:vertical?homeViewport.getHeight():homeViewport.getWidth();
+            int direction=HomePageRules.targetDirection(vertical?dy:dx,size,dp(48));
+            int target=direction==0?-1:pageNeighbor(vertical?0:direction,vertical?direction:0);
+            if(action==MotionEvent.ACTION_UP&&target>=0)goToPage(target);
             else pageMotion.snapBack(homeScroll);
+            pageDragAxis=0;
             return true;
         }
-        if(action==MotionEvent.ACTION_UP&&!seekGesture&&root!=null&&touchY>root.getHeight()-dp(180)&&touchY-event.getY()>dp(70)&&Math.abs(dx)<dp(90)){
+        if(action==MotionEvent.ACTION_UP&&!seekGesture&&(!spatialPages()||!pageStartInViewport)&&root!=null&&touchY>root.getHeight()-dp(180)&&touchY-event.getY()>dp(70)&&Math.abs(dx)<dp(90)){
             cancelPageTouch(event);showDrawer();return true;
         }
         if(action==MotionEvent.ACTION_CANCEL)resetPageGesture();
