@@ -85,6 +85,12 @@ final class LocalTasks {
         list.sort(Comparator.comparing((Task t)->t.done).thenComparingInt(t->t.priority).thenComparing(t->t.due,Comparator.nullsLast(Comparator.naturalOrder())));
         return list;
     }
+    List<Task> directOpen(String folder){
+        List<Task> result=new ArrayList<>();for(Task task:ordered())if(!task.done&&task.folder.equals(folder))result.add(task);
+        return result;
+    }
+    static int pageCount(int count,int size){return Math.max(1,(Math.max(0,count)+Math.max(1,size)-1)/Math.max(1,size));}
+    static int clampPage(int page,int pages){return Math.max(0,Math.min(page,Math.max(1,pages)-1));}
     static int urgency(Task t,LocalDate today){
         if(t.done||t.due==null)return 0;
         return t.due.isBefore(today)?2:t.due.equals(today)?1:0;
