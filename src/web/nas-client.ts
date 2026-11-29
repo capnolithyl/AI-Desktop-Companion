@@ -66,6 +66,7 @@ export class NasClient {
     return response;
   }
   private async json<T>(path:string,options?:RequestInit):Promise<T>{return (await this.request(path,options)).json();}
+  memoryDiagnostics(){return this.json<unknown>("diagnostics/memory-export",{signal:AbortSignal.timeout(90000)});}
   hindsight(){return this.json<HindsightStatus>("hindsight");}
   hindsightImport(){return this.json<HindsightImportStatus>("hindsight/import");}
   previewHindsightImport(categories:ImportCategory[],page=0){return this.json<HindsightImportPreview>("hindsight/import",{method:"POST",body:JSON.stringify({action:"preview",categories,page})});}
