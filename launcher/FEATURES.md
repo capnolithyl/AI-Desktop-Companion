@@ -1,6 +1,6 @@
 # Mikan Launcher — living feature reference
 
-**Source baseline:** v1.4.0 (versionCode 62), optional two-dimensional Home map, 2026-11-29. See Git history for implementation commit.
+**Source baseline:** v1.4.1 (versionCode 63), 3D cube page transitions, 2026-11-29. See Git history for implementation commit.
 **Development:** [PR #117](https://github.com/capnolithyl/AI-Desktop-Companion/pull/117), branch `feature/mikan-launcher-v01`. Check current branch and Gradle version before changing this document.
 **Purpose:** a free, personal, offline-first Android launcher inspired by the Mikan OS home-screen mockup. Separate from Pocket Mikan, desktop Mikan and the NAS. This document tracks the launcher only.
 
@@ -404,3 +404,7 @@ This is the canonical launcher feature inventory alongside the code; Trello trac
 - Optional Settings > Home > 2D home pages (off by default); Arrange page map opens a 5 × 5 map, tap a page then a square to move or swap its position. Existing numeric page content, widgets and slots are unchanged. Default starts Home in the middle, with the next four pages right, below, left and above. Up to 25 pages supported by spatial mode (existing editor page limit unchanged); larger restored layouts fall back to horizontal. No automatic creation or deletion of pages by the map.
 - Directional swipe transitions and arrow controls near dock. Vertical swipes navigate only if started in the Home viewport at the relevant scroll boundary; otherwise normal scrolling wins. Drawer swipe remains available from the dock/search region. Existing task folder strip, music slider, native widget protections retained. Center map button jumps directly to any page; long-press to arrange. Gaps are skipped along the current row or column; isolated pages can still be reached by map. Home/Back returns to page 1. Map positions are portable in layout backup; turning mode off restores original horizontal navigation.
 - Phone validation pending: both layout modes, vertical/horizontal swipes, scrollable widgets, drawer gesture, animation and reduced-motion behavior, add/remove pages, map swaps, backup restore and existing page content. Unit coverage added for page map and edge-scroll rules.
+
+### v1.4.1 — Cube transitions
+- Settings > Home > Page transitions: 3D cube (default) or Flat slide. Perspective edge pivots, swipe drag tilt, joined outgoing/incoming faces, and four-direction rotation on Spatial Home. Header, dock and wallpaper stay fixed. Uses Android view transforms and the existing bounded transient page snapshot, with no new engine or dependency. Falls back to the existing slide if snapshot capture fails. Honors disabled Android animations. Cancels and resets transforms on interrupted gestures and page changes. Preference included in layout backup.
+- Geometry tests added to existing HomePageRules suite. Phone validation pending: all four directions, fast or canceled swipes, widget screenshots, scroll edge gestures and reduced motion.
