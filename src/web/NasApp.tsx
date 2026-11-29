@@ -476,7 +476,7 @@ export function NasApp(){
           <label className="setting-field"><span>Follow cursor <input type="checkbox" checked={draft.followCursor} onChange={event=>setDraft(current=>({...current,followCursor:event.target.checked}))}/></span></label>
           {rigError&&<p role="alert">{rigError}</p>}
           <small>Bundled outfits are shared with desktop. Custom imported rigs are not yet supported in NAS mode.</small></section></>}
-        {page==="memory"&&status?.memoryEngine==="hindsight"&&<NasHindsightLibrary key={status.hindsightBackend??"legacy"} client={client} backend={status.hindsightBackend??"legacy"} learning={learning} onChanged={refreshLibrary} onConsent={next=>void setLearningFlags(next)} onSettings={()=>openPage("hindsight")}/>}
+        {page==="memory"&&status?.memoryEngine==="hindsight"&&<NasHindsightLibrary key={status.hindsightBackend??"legacy"} client={client} backend={status.hindsightBackend??"legacy"} learning={learning} onChanged={refreshLibrary} onSettings={()=>openPage("hindsight")}/>}
         {(page==="history"||page==="memory"&&status?.memoryEngine!=="hindsight")&&<MemoryPanel embedded nasMode historyOnly={status?.memoryEngine==="hindsight"} key={page+":"+status?.memoryEngine} initialTab={page==="history"?"chats":"facts"}
           conversations={chats} sessionSummaries={status?.memoryEngine==="hindsight"?[]:library.sessionSummaries} facts={status?.memoryEngine==="hindsight"?[]:library.facts} characterFacts={status?.memoryEngine==="hindsight"?[]:library.characterFacts} interests={status?.memoryEngine==="hindsight"?[]:library.interests}
           onImportInterests={items=>mutate<{inserted:number;duplicates:number}>("importInterests",{items})}
