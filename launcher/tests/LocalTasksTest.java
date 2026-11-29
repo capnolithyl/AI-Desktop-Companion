@@ -54,6 +54,14 @@ public final class LocalTasksTest {
         project.remove(work.id);check(project.removeFolder("Work/Client site/QA"));
         String seedId=project.ordered().get(0).id;project.remove(seedId);
         project=LocalTasks.parse(project.encode());check(!project.seedMikan()&&project.get(seedId)==null);
+        // Home navigation uses direct folder membership, never descendant leakage.
+        check(project.directOpen("").isEmpty()); // existing root task is completed
+        check(project.directOpen("Mikan").isEmpty()&&project.pendingIn("Mikan")>0);
+        check(!project.directOpen("Mikan/Beholder").isEmpty());
+        check(project.directOpen("Mikan/Beholder").stream().allMatch(t->t.folder.equals("Mikan/Beholder")&&!t.done));
+        check(LocalTasks.pageCount(0,3)==1&&LocalTasks.pageCount(11,3)==4);
+        check(LocalTasks.pageCount(3,2)==2&&LocalTasks.clampPage(3,3)==2);
+        check(LocalTasks.clampPage(-1,1)==0&&LocalTasks.clampPage(2,1)==0);
         System.out.println("LocalTasks tests passed");
     }
 }
