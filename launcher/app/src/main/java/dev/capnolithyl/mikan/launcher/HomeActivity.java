@@ -103,10 +103,10 @@ public class HomeActivity extends Activity {
     private int mixedScrollY;
     private ScrollView mixedScroll;
     private MixedHomeGrid mixedGrid;
-    private static final String[] WIDGET_NAMES={"Clock","Mikan","Music","Weather","Upcoming events","Device information","Tasks & reminders","Mikan daily briefing","Quick contacts","Heroes' Feast","Mikan Cinema","Beholder stats","ChatGPT"};
+    private static final String[] WIDGET_NAMES={"Clock","Mikan","Music","Weather","Upcoming events","Device information","Tasks & reminders","Mikan daily briefing","Quick contacts","Heroes' Feast","Mikan Cinema","Beholder stats","ChatGPT","Work reminders"};
     private HomeSlots homeSlots;
     private int selectedSlot=-1;
-    private static final String[] WIDGET_PAGES={"clockPage","mikanPage","musicPage","weatherPage","agendaPage","devicePage","tasksPage","briefingPage","contactsPage","feastPage","cinemaPage","beholderPage","chatGptPage"};
+    private static final String[] WIDGET_PAGES={"clockPage","mikanPage","musicPage","weatherPage","agendaPage","devicePage","tasksPage","briefingPage","contactsPage","feastPage","cinemaPage","beholderPage","chatGptPage","workPage"};
     private MusicPanel music;
     private final DriveRules drive=new DriveRules();
     private DriveConnection driveConnection;
@@ -165,7 +165,7 @@ public class HomeActivity extends Activity {
     @Override protected void onStart(){super.onStart();nativeWidgets.start();}
     @Override protected void onStop(){nativeWidgets.stop();super.onStop();}
     @Override protected void onResume(){
-        super.onResume();foreground=true;batteryReadAt=-1;
+        super.onResume();foreground=true;batteryReadAt=-1;WorkReminders.schedule(this);
         startDriveObservation();
         if(entryKind==null)beginEntry("warm resume");
         boolean media=LauncherNotifications.allowed(this),calendar=checkSelfPermission(android.Manifest.permission.READ_CALENDAR)==android.content.pm.PackageManager.PERMISSION_GRANTED;
@@ -421,6 +421,7 @@ public class HomeActivity extends Activity {
         if(widgetHere("cinemaPage",0)){bottomWidgets.addView(cinema.view());gap(bottomWidgets,compactSpacing?5:10);}
         if(widgetHere("beholderPage",0)){bottomWidgets.addView(beholder.view());gap(bottomWidgets,compactSpacing?5:10);}
         if(widgetHere("chatGptPage",0)){bottomWidgets.addView(chatGpt.view());gap(bottomWidgets,compactSpacing?5:10);}
+        if(widgetHere("workPage",0)){bottomWidgets.addView(WorkReminders.widget(this));gap(bottomWidgets,compactSpacing?5:10);}
         int order=prefs.getInt("sectionOrder",0);
         LinearLayout[] sections=order==1?new LinearLayout[]{topWidgets,characterBlock,bottomWidgets,appBlock}:order==2?new LinearLayout[]{appBlock,topWidgets,characterBlock,bottomWidgets}:new LinearLayout[]{topWidgets,characterBlock,appBlock,bottomWidgets};
         for(LinearLayout section:sections)if(section.getChildCount()>0)body.addView(section);
@@ -1048,6 +1049,8 @@ public class HomeActivity extends Activity {
                 widgetSetting(body,"Quick contacts","contactsPage",0);
                 widgetSetting(body,"Heroes' Feast","feastPage",0);
                 widgetSetting(body,"ChatGPT","chatGptPage",0);
+                widgetSetting(body,"Work reminders","workPage",0);
+                settingsUi.row(body,"Configure work reminders","Clock-in, clock-out, days off and notification permissions",()->WorkReminders.manage(this));
                 settingsUi.row(body,"Manage ChatGPT workspace","Pins, sidebar import, optional local alerts",chatGpt::manage);
                 widgetSetting(body,"Beholder stats","beholderPage",0);
                 settingsUi.row(body,"Connect Beholder",beholder.connected()?"Connected · scoped stats credential":"Connect the private Mikan NAS",beholder::connection);
@@ -1100,6 +1103,7 @@ public class HomeActivity extends Activity {
                 setting(body,"Remove character artwork",()->new AlertDialog.Builder(this).setTitle("Return to portrait?").setNegativeButton("Cancel",null).setPositiveButton("Remove",(d,w)->{characterArt.reset();showSettings();}).show());
                 setting(body,"Reset portrait",()->new AlertDialog.Builder(this).setTitle("Reset portrait?").setNegativeButton("Cancel",null).setPositiveButton("Reset",(d,w)->{portraits.reset();showSettings();}).show());
                 settingsUi.note(body,"Use a transparent PNG for character artwork. Imported images are preserved; turn off dynamic expressions to display them.");
+                settingsUi.row(body,"Work reminders","A little nudge to clock in and out",()->WorkReminders.manage(this));
                 settingsUi.heading(body,"LITTLE REMARKS");
                 settingsUi.toggle(body,"Dynamic messages","Contextual remarks and playful greetings",prefs.getBoolean("mikanRemarks",true),on->{prefs.edit().putBoolean("mikanRemarks",on).apply();LauncherNotifications.refreshIfConnected();showSettings();});
                 settingsUi.toggle(body,"Notification hints","Mention active messaging, email and ChatGPT notifications, never their contents",prefs.getBoolean("mikanNotifyHints",true),on->{prefs.edit().putBoolean("mikanNotifyHints",on).apply();LauncherNotifications.refreshIfConnected();if(on&&!LauncherNotifications.allowed(this))notificationAccess();showSettings();});
@@ -1336,7 +1340,7 @@ public class HomeActivity extends Activity {
     }
 
     private boolean widgetHere(String key,int def){return prefs.getInt(key,def)==homePage+1;}
-    private int widgetPage(String key){return prefs.getInt(key,("devicePage".equals(key)||"tasksPage".equals(key)||"briefingPage".equals(key)||"contactsPage".equals(key)||"feastPage".equals(key)||"cinemaPage".equals(key)||"beholderPage".equals(key)||"chatGptPage".equals(key))?0:1);}
+    private int widgetPage(String key){return prefs.getInt(key,("devicePage".equals(key)||"tasksPage".equals(key)||"briefingPage".equals(key)||"contactsPage".equals(key)||"feastPage".equals(key)||"cinemaPage".equals(key)||"beholderPage".equals(key)||"chatGptPage".equals(key)||"workPage".equals(key))?0:1);}
     private int pageCount(){
         int count=0;for(String key:favorites)if(find(key)!=null)count++;
         int cap=prefs.getInt("columns",4)*prefs.getInt("homeRows",2),dock=prefs.getInt("dockCount",5);
@@ -1366,6 +1370,7 @@ public class HomeActivity extends Activity {
         else if(key.equals("musicPage"))w=large?columns:(canPair()&&prefs.getBoolean("pairBottom",true)?2:columns);
         else if(key.equals("agendaPage"))w=large?columns:(canPair()&&prefs.getBoolean("pairBottom",true)?columns-2:columns);
         else if(key.equals("devicePage"))w=columns;
+        else if(key.equals("workPage")){min=columns;w=columns;h=2;}
         else if(key.equals("tasksPage")||key.equals("briefingPage")||key.equals("contactsPage")){w=columns;h=3;}
         else if(key.equals("feastPage")||key.equals("cinemaPage")||key.equals("beholderPage")||key.equals("chatGptPage")){min=columns;w=columns;h=5;}
         return new MixedLayout.Spec(widgetGridKey(key),min,WidgetSizing.adaptive(widgetGridKey(key))?3:key.equals("mikanPage")||key.equals("tasksPage")||key.equals("briefingPage")||key.equals("contactsPage")?2:1,w,h);
@@ -1387,6 +1392,7 @@ public class HomeActivity extends Activity {
         if(widgetHere("cinemaPage",0))bottom.add(mixedWidgetSpec("cinemaPage",columns));
         if(widgetHere("beholderPage",0))bottom.add(mixedWidgetSpec("beholderPage",columns));
         if(widgetHere("chatGptPage",0))bottom.add(mixedWidgetSpec("chatGptPage",columns));
+        if(widgetHere("workPage",0))bottom.add(mixedWidgetSpec("workPage",columns));
         int order=prefs.getInt("sectionOrder",0);
         if(order==2)specs.addAll(shortcuts);specs.addAll(top);specs.addAll(middle);if(order==0)specs.addAll(shortcuts);specs.addAll(bottom);if(order==1)specs.addAll(shortcuts);
         MixedLayout model=mixedLayout();LinkedHashMap<String,MixedLayout.Rect> layout=model.resolve(specs,columns);
@@ -1471,6 +1477,7 @@ public class HomeActivity extends Activity {
             case "cinemaPage":return cinema.view();
             case "beholderPage":return beholder.view();
             case "chatGptPage":return chatGpt.view();
+            case "workPage":return WorkReminders.widget(this);
             default:return null;
         }
     }

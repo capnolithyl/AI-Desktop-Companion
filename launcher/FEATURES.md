@@ -1,6 +1,6 @@
 # Mikan Launcher — living feature reference
 
-**Source baseline:** v1.6.7 (versionCode 75), compact non-scrolling Mikan card, 2026-11-29.
+**Source baseline:** v1.7.0 (versionCode 76), opt-in local work reminders, 2026-11-30.
 **Development:** [PR #117](https://github.com/capnolithyl/AI-Desktop-Companion/pull/117), branch `feature/mikan-launcher-v01`. Check current branch and Gradle version before changing this document.
 **Purpose:** a free, personal, offline-first Android launcher inspired by the Mikan OS home-screen mockup. Separate from Pocket Mikan, desktop Mikan and the NAS. This document tracks the launcher only.
 
@@ -445,3 +445,7 @@ All mixed-layout tiles use eight equal viewport-relative rows per screen, with e
 - v1.6.6: owner reports downward task scrolling works but returning upward fails on a lower spatial-map page. Correct hit testing by comparing screen touch coordinates with clipped root-relative visible rectangles translated to screen space, not ScrollView content-relative rectangles. An overflowing widget body owns vertical swipes in both directions, even at its edges; direct task body hit check supplements recursive hit detection. Horizontal page swipes retained, vertical navigation remains available outside overflowing bodies (e.g. card header or empty grid); no handoff at list edges. Pagination remains selectable; grid geometry unchanged. Added pure spatial gesture policy regression checks. CI/device touch validation pending.
 
 - v1.6.7: owner screenshots show the two-row Mikan character card scrolling/cropping between top and bottom. Remove generic WidgetBody wrapper for Mikan only; measure actual grid rectangle, compact typography/padding at short heights, reserve greeting and action label space, bound remark lines to remaining height using measured font scale and ellipsize unusually long remarks. Keep portrait, expression transitions and separate click targets; full remark remains in accessibility description. No grid geometry or other widget behavior changed. Pure line-budget checks added; CI and phone verification pending.
+
+
+## Work reminders (v1.7.0)
+Optional Home widget and Settings > Widgets/Mikan > Work reminders. Separate local in/out schedules, days and repeat interval; early manual confirmation, skip either reminder or all today, and undo. Notifications launch the installed Paylocity app only and never read or submit payroll data. Uses AlarmManager with exact-alarm access where granted, inexact fallback otherwise; Android idle/notification restrictions can delay or suppress alerts. Boot, update and time changes reschedule. Existing expression and holiday art, local varied messages. No internet/AI requirement. Daily reminder state is private and not part of layout export; widget placement is backed up. Build and device verification pending.
