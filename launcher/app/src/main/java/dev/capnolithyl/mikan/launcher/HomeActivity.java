@@ -79,6 +79,7 @@ public class HomeActivity extends Activity {
     private String pendingIconKey;
     private boolean fileBusy;
     private MikanCard mikanCard;
+    private WorkReminders.Dashboard workDashboard;
     private final MikanRemarks remarks=new MikanRemarks();
     private DashboardCards dashboard;
     private TaskPanel tasks;
@@ -165,7 +166,7 @@ public class HomeActivity extends Activity {
     @Override protected void onStart(){super.onStart();nativeWidgets.start();}
     @Override protected void onStop(){nativeWidgets.stop();super.onStop();}
     @Override protected void onResume(){
-        super.onResume();foreground=true;batteryReadAt=-1;WorkReminders.schedule(this);
+        super.onResume();foreground=true;batteryReadAt=-1;WorkReminders.schedule(this);if(workDashboard!=null)workDashboard.refresh();
         startDriveObservation();
         if(entryKind==null)beginEntry("warm resume");
         boolean media=LauncherNotifications.allowed(this),calendar=checkSelfPermission(android.Manifest.permission.READ_CALENDAR)==android.content.pm.PackageManager.PERMISSION_GRANTED;
@@ -275,7 +276,7 @@ public class HomeActivity extends Activity {
         driveVisible=false;resetPageGesture();pageMotion.finish();homeScroll=null;homeViewport=null;
         nativeWidgets.detach();tasks.detach();briefing.detach();contacts.detach();feast.detach();cinema.detach();beholder.detach();chatGpt.detach();
         closeQuickSearch();mixedScroll=null;mixedGrid=null;results=null;drawerAdapter=null;drawerIndex=null;drawerSortButton=null;drawerCategoryButton=null;systemStats=null;deviceBattery=null;deviceMemory=null;deviceCharge=null;handler.removeCallbacks(statsRefresh);
-        badgeViews.clear();music=null;mikanCard=null;clock=null;date=null;greeting=null;ampm=null;dashboard.detach();
+        badgeViews.clear();music=null;mikanCard=null;workDashboard=null;clock=null;date=null;greeting=null;ampm=null;dashboard.detach();
         root=new FrameLayout(this);root.setBackgroundColor(0xff191417);
         ImageView bg=new ImageView(this);bg.setScaleType(ImageView.ScaleType.CENTER_CROP);bg.setImageDrawable(homeWallpaper());
         root.addView(bg,new FrameLayout.LayoutParams(-1,-1));
@@ -421,7 +422,7 @@ public class HomeActivity extends Activity {
         if(widgetHere("cinemaPage",0)){bottomWidgets.addView(cinema.view());gap(bottomWidgets,compactSpacing?5:10);}
         if(widgetHere("beholderPage",0)){bottomWidgets.addView(beholder.view());gap(bottomWidgets,compactSpacing?5:10);}
         if(widgetHere("chatGptPage",0)){bottomWidgets.addView(chatGpt.view());gap(bottomWidgets,compactSpacing?5:10);}
-        if(widgetHere("workPage",0)){bottomWidgets.addView(WorkReminders.widget(this));gap(bottomWidgets,compactSpacing?5:10);}
+        if(widgetHere("workPage",0)){workDashboard=WorkReminders.widget(this);bottomWidgets.addView(workDashboard);gap(bottomWidgets,compactSpacing?5:10);}
         int order=prefs.getInt("sectionOrder",0);
         LinearLayout[] sections=order==1?new LinearLayout[]{topWidgets,characterBlock,bottomWidgets,appBlock}:order==2?new LinearLayout[]{appBlock,topWidgets,characterBlock,bottomWidgets}:new LinearLayout[]{topWidgets,characterBlock,appBlock,bottomWidgets};
         for(LinearLayout section:sections)if(section.getChildCount()>0)body.addView(section);
@@ -1481,10 +1482,10 @@ public class HomeActivity extends Activity {
         else if(key.equals("musicPage"))w=large?columns:(canPair()&&prefs.getBoolean("pairBottom",true)?2:columns);
         else if(key.equals("agendaPage"))w=large?columns:(canPair()&&prefs.getBoolean("pairBottom",true)?columns-2:columns);
         else if(key.equals("devicePage"))w=columns;
-        else if(key.equals("workPage")){min=columns;w=columns;h=2;}
+        else if(key.equals("workPage")){min=columns;w=columns;h=3;}
         else if(key.equals("tasksPage")||key.equals("briefingPage")||key.equals("contactsPage")){w=columns;h=3;}
         else if(key.equals("feastPage")||key.equals("cinemaPage")||key.equals("beholderPage")||key.equals("chatGptPage")){min=columns;w=columns;h=5;}
-        return new MixedLayout.Spec(widgetGridKey(key),min,WidgetSizing.adaptive(widgetGridKey(key))?3:key.equals("mikanPage")||key.equals("tasksPage")||key.equals("briefingPage")||key.equals("contactsPage")?2:1,w,h);
+        return new MixedLayout.Spec(widgetGridKey(key),min,WidgetSizing.adaptive(widgetGridKey(key))?3:key.equals("mikanPage")||key.equals("tasksPage")||key.equals("briefingPage")||key.equals("contactsPage")||key.equals("workPage")?2:1,w,h);
     }
     private void renderMixedHome(LinearLayout body){
         ensureHomeSlots();int columns=prefs.getInt("columns",4),cap=slotCapacity();List<MixedLayout.Spec> specs=new ArrayList<>();
@@ -1588,7 +1589,7 @@ public class HomeActivity extends Activity {
             case "cinemaPage":return cinema.view();
             case "beholderPage":return beholder.view();
             case "chatGptPage":return chatGpt.view();
-            case "workPage":return WorkReminders.widget(this);
+            case "workPage":workDashboard=WorkReminders.widget(this);return workDashboard;
             default:return null;
         }
     }
@@ -2025,7 +2026,7 @@ public class HomeActivity extends Activity {
         boolean enabled=prefs.getBoolean("badges",false)&&access;
         if(mikanCard!=null)refreshMikanRemark(access&&hints);
         briefing.refreshNotifications();
-        chatGpt.tick();
+        chatGpt.tick();if(workDashboard!=null&&!editingMixed)workDashboard.refresh();
         for(Map.Entry<TextView,String> e:badgeViews.entrySet()){
             boolean show=false;
             if(enabled){App a=find(e.getValue());if(a!=null){if(a.folderKey!=null){for(String k:folders.members(a.folderKey)){App child=find(k);if(child!=null&&child.component!=null&&LauncherNotifications.has(child.component.getPackageName())){show=true;break;}}}else show=LauncherNotifications.has(a.component.getPackageName());}}

@@ -7,6 +7,9 @@ import android.content.pm.PackageManager;
 import android.graphics.Bitmap;
 import android.graphics.drawable.BitmapDrawable;
 import android.graphics.drawable.Drawable;
+import android.graphics.drawable.GradientDrawable;
+import android.content.res.ColorStateList;
+import android.text.TextUtils;
 import android.net.Uri;
 import android.os.Build;
 import android.provider.Settings;
@@ -122,33 +125,93 @@ final class WorkReminders {
         try{notifications(c).notify(ID+k,b.build());}catch(SecurityException ignored){}
     }
     private static void mark(Context c,int k,String state){
-        prefs(c).edit().putString("date"+k,LocalDate.now().toString()).putString("status"+k,state)
-            .remove("attemptDate"+k).remove("attempt"+k).remove("next"+k).commit();
+        SharedPreferences p=prefs(c);
+        SharedPreferences.Editor edit=p.edit().putString("date"+k,LocalDate.now().toString()).putString("status"+k,state)
+            .remove("attemptDate"+k).remove("attempt"+k).remove("next"+k);
+        if("done".equals(state)||"skipped".equals(state)){
+            edit.putString("feedback",WorkReminderLines.pick("done".equals(state)?WorkReminderLines.DONE:WorkReminderLines.SKIPPED,p.getString("feedback","")))
+                .putString("feedbackDate",LocalDate.now().toString());
+        }else edit.remove("feedbackDate");
+        edit.commit();
         notifications(c).cancel(ID+k);schedule(c,k);
     }
     private static int dp(Context c,int n){return Math.round(n*c.getResources().getDisplayMetrics().density);}
     private static TextView text(Context c,String s,int size){TextView t=new TextView(c);t.setText(s);t.setTextSize(size);t.setTextColor(0xffffe9d5);return t;}
     private static LinearLayout col(Context c){LinearLayout l=new LinearLayout(c);l.setOrientation(LinearLayout.VERTICAL);return l;}
-    private static Button button(Context c,String s,Runnable run){Button b=new Button(c);b.setText(s);b.setTextColor(0xffffbf88);b.setAllCaps(false);b.setOnClickListener(v->run.run());return b;}
-    static View widget(Activity a){
-        LinearLayout box=new LinearLayout(a);box.setGravity(Gravity.CENTER_VERTICAL);box.setPadding(dp(a,8),dp(a,4),dp(a,8),dp(a,4));
-        ImageView art=new ImageView(a);art.setScaleType(ImageView.ScaleType.CENTER_CROP);art.setImageDrawable(portrait(a,MikanExpression.DEFAULT,a.getSharedPreferences("launcher",0).getBoolean("mikanHolidayHints",true)));
-        box.addView(art,new LinearLayout.LayoutParams(dp(a,52),dp(a,52)));
-        LinearLayout copy=col(a);copy.setPadding(dp(a,10),0,0,0);TextView title=text(a,"Work reminders",16);title.setMaxLines(1);copy.addView(title);
-        TextView hint=text(a,"Confirm, skip today or edit times",12);hint.setMaxLines(2);copy.addView(hint);
-        box.addView(copy,new LinearLayout.LayoutParams(0,-2,1));box.setBackground(MikanTheme.panel(a,18));box.setContentDescription("Work reminders. Manage today's clock-in and clock-out.");box.setOnClickListener(v->manage(a));box.setFocusable(true);return box;
+    private static GradientDrawable shape(Context c,int color,int stroke,int radius){
+        GradientDrawable d=new GradientDrawable();d.setColor(color);d.setCornerRadius(dp(c,radius));if(stroke!=0)d.setStroke(dp(c,1),stroke);return d;
+    }
+    private static TextView button(Context c,String s,Runnable run){
+        TextView b=text(c,s,13);b.setTextColor(0xffffbf88);b.setGravity(Gravity.CENTER);b.setPadding(dp(c,7),dp(c,8),dp(c,7),dp(c,8));
+        b.setMinHeight(dp(c,40));b.setBackground(shape(c,0xff513b31,0x778b6047,10));b.setForeground(MikanTheme.ripple(c,10));b.setFocusable(true);b.setOnClickListener(v->run.run());return b;
+    }
+    static Dashboard widget(Activity a){return new Dashboard(a);}
+    /** No separate daily dialog; the existing foreground launcher tick refreshes only changed state. */
+    static final class Dashboard extends LinearLayout {
+        private final Activity activity;
+        private final ExpressionArt artwork;
+        private String signature="";
+        Dashboard(Activity a){super(a);activity=a;artwork=new ExpressionArt(a);setOrientation(VERTICAL);setPadding(dp(a,8),dp(a,5),dp(a,8),dp(a,5));setBackground(MikanTheme.panel(a,18));refresh();}
+        private void row(LinearLayout parent,View child,int width,boolean weight){
+            LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(width,LayoutParams.WRAP_CONTENT,weight?1:0);lp.setMargins(dp(activity,2),dp(activity,1),dp(activity,2),dp(activity,1));parent.addView(child,lp);
+        }
+        private TextView compact(String s,Runnable run){
+            TextView b=button(activity,s,run);b.setTextSize(12);b.setMinHeight(dp(activity,36));b.setPadding(dp(activity,5),dp(activity,6),dp(activity,5),dp(activity,6));b.setMaxLines(1);b.setEllipsize(TextUtils.TruncateAt.END);return b;
+        }
+        void refresh(){
+            SharedPreferences p=prefs(activity);LocalDate date=LocalDate.now();boolean on=enabled(activity),workday=day(p,date);
+            String in=status(p,0,date),out=status(p,1,date);
+            int a0=attempts(p,0,date),a1=attempts(p,1,date);
+            boolean festive=activity.getSharedPreferences("launcher",0).getBoolean("mikanHolidayHints",true);
+            String feedback=date.toString().equals(p.getString("feedbackDate",""))?p.getString("feedback",""):"";
+            int urgent=-1;if(workday&&on){if("pending".equals(out)&&System.currentTimeMillis()>=due(date,minute(p,1)))urgent=1;else if("pending".equals(in)&&System.currentTimeMillis()>=due(date,minute(p,0)))urgent=0;}
+            String last=urgent>=0&&attempts(p,urgent,date)>0?p.getString("last"+urgent,""):"";
+            String next=date+"|"+on+"|"+workday+"|"+in+"|"+out+"|"+minute(p,0)+"|"+minute(p,1)+"|"+a0+"|"+a1+"|"+urgent+"|"+last+"|"+feedback+"|"+festive+"|"+allowed(activity)+"|"+exact(activity);
+            if(next.equals(signature))return;signature=next;removeAllViews();
+            boolean complete=!"pending".equals(in)&&!"pending".equals(out);
+            String message;MikanExpression exp;
+            if(!on){message="Reminders are off. Tap the gear to enable.";exp=MikanExpression.SLEEPY;}
+            else if(!workday||("skipped".equals(in)&&"skipped".equals(out))){message=feedback.isEmpty()?"No work reminders today. Time to nap!":feedback;exp=MikanExpression.SLEEPY;}
+            else if(complete){message=feedback.isEmpty()?"All done for today! ♡":feedback;exp=MikanExpression.EXCITED;}
+            else if(urgent>=0){message=last.isEmpty()?"Time to "+LABEL[urgent].toLowerCase(java.util.Locale.ROOT)+"!":last;exp=WorkReminderLines.expression(Math.max(0,attempts(p,urgent,date)-1));}
+            else if(!allowed(activity)){message="Allow notifications so I can remind you.";exp=MikanExpression.CONCERNED;}
+            else {message=feedback.isEmpty()?"I'll remind you when it's time. ♡":feedback;exp=MikanExpression.DEFAULT;}
+            LinearLayout head=new LinearLayout(activity);head.setGravity(Gravity.CENTER_VERTICAL);
+            ImageView pic=new ImageView(activity);pic.setScaleType(ImageView.ScaleType.CENTER_CROP);
+            MikanHoliday holiday=festive?MikanHoliday.on(date):null;pic.setImageDrawable(artwork.get(exp,holiday!=null&&urgent<0?holiday.asset:null));
+            pic.setBackground(shape(activity,0xff49342b,0,8));pic.setClipToOutline(true);head.addView(pic,new LinearLayout.LayoutParams(dp(activity,39),dp(activity,39)));
+            LinearLayout copy=col(activity);copy.setPadding(dp(activity,7),0,dp(activity,3),0);
+            TextView title=text(activity,"Work reminders",14);title.setTypeface(null,android.graphics.Typeface.BOLD);title.setMaxLines(1);copy.addView(title);
+            TextView hint=text(activity,message,12);hint.setTextColor(0xffe1bda9);hint.setMaxLines(2);hint.setEllipsize(TextUtils.TruncateAt.END);copy.addView(hint);
+            head.addView(copy,new LinearLayout.LayoutParams(0,-2,1));
+            TextView gear=compact("⚙",()->manage(activity));gear.setContentDescription("Configure work reminders");head.addView(gear,new LinearLayout.LayoutParams(dp(activity,42),-2));addView(head);
+            for(int k=0;k<2;k++){
+                final int kind=k;String state=status(p,k,date);
+                LinearLayout line=new LinearLayout(activity);line.setGravity(Gravity.CENTER_VERTICAL);
+                LinearLayout labels=col(activity);TextView name=text(activity,LABEL[k]+" · "+formatted(minute(p,k)),12);name.setMaxLines(1);name.setEllipsize(TextUtils.TruncateAt.END);labels.addView(name);
+                TextView info=text(activity,"done".equals(state)?"Confirmed ✓":"skipped".equals(state)?"Skipped":!on?"Off":!workday?"Day off":System.currentTimeMillis()>=due(date,minute(p,k))?"Reminder due":"Scheduled",11);
+                info.setTextColor("done".equals(state)?0xffb6c99a:0xffe1bda9);labels.addView(info);row(line,labels,0,true);
+                if("pending".equals(state)){
+                    TextView done=compact("I did it",()->{mark(activity,kind,"done");refresh();});done.setContentDescription("Confirm "+LABEL[k].toLowerCase(java.util.Locale.ROOT));row(line,done,dp(activity,76),false);
+                    TextView skip=compact("Skip",()->{mark(activity,kind,"skipped");refresh();});skip.setContentDescription("Skip "+LABEL[k].toLowerCase(java.util.Locale.ROOT)+" today");row(line,skip,dp(activity,58),false);
+                }else{TextView undo=compact("Undo",()->{mark(activity,kind,"pending");refresh();});undo.setContentDescription("Undo "+LABEL[k].toLowerCase(java.util.Locale.ROOT));row(line,undo,dp(activity,76),false);}
+                addView(line);
+            }
+            LinearLayout footer=new LinearLayout(activity);footer.setGravity(Gravity.CENTER_VERTICAL);
+            TextView open=compact("Open Paylocity",()->openPaylocity(activity));open.setBackground(shape(activity,0xff8b563b,0xffad754f,10));open.setTextColor(0xffffe9d5);row(footer,open,0,true);
+            TextView skip=compact(complete?"All done":"Skip today",()->{
+                for(int k=0;k<2;k++)if(pending(p,k,LocalDate.now()))mark(activity,k,"skipped");
+                refresh();
+            });skip.setEnabled(!complete);skip.setAlpha(complete?.55f:1f);skip.setContentDescription("Skip all remaining work reminders today");row(footer,skip,0,true);addView(footer);
+        }
     }
     private static String formatted(int minute){return LocalTime.of(minute/60,minute%60).format(DateTimeFormatter.ofLocalizedTime(FormatStyle.SHORT));}
     static void manage(Activity a){
         SharedPreferences p=prefs(a);LocalDate today=LocalDate.now();
         ScrollView scroll=new ScrollView(a);LinearLayout content=col(a);content.setPadding(dp(a,16),dp(a,8),dp(a,16),dp(a,8));scroll.addView(content);
-        AlertDialog dialog=new AlertDialog.Builder(a).setTitle("Mikan · Work reminders").setView(scroll).setPositiveButton("Close",null).create();
+        AlertDialog dialog=new AlertDialog.Builder(a,R.style.MikanTaskDialog).setTitle("Work reminder settings").setView(scroll).setPositiveButton("Close",null).create();
         Runnable redraw=()->{dialog.dismiss();manage(a);};
-        ImageView art=new ImageView(a);art.setScaleType(ImageView.ScaleType.CENTER_CROP);
-        art.setImageDrawable(portrait(a,MikanExpression.DEFAULT,a.getSharedPreferences("launcher",0).getBoolean("mikanHolidayHints",true)));
-        LinearLayout.LayoutParams ap=new LinearLayout.LayoutParams(dp(a,88),dp(a,88));ap.gravity=Gravity.CENTER_HORIZONTAL;content.addView(art,ap);
-        TextView greeting=text(a,p.getString("feedback","I'll remind you to clock in and out. ♡"),15);greeting.setGravity(Gravity.CENTER);content.addView(greeting);
-        Switch toggle=new Switch(a);toggle.setText("Enable work reminders");toggle.setChecked(enabled(a));content.addView(toggle);
+        Switch toggle=new Switch(a);toggle.setText("Enable work reminders");toggle.setTextColor(0xffffe9d5);toggle.setThumbTintList(ColorStateList.valueOf(0xffffbf88));toggle.setTrackTintList(ColorStateList.valueOf(0xff79513d));toggle.setChecked(enabled(a));content.addView(toggle);
         toggle.setOnCheckedChangeListener((v,on)->{p.edit().putBoolean("enabled",on).commit();schedule(a);redraw.run();});
         if(!allowed(a))content.addView(button(a,"Allow notifications",()->{
             if(Build.VERSION.SDK_INT>=33&&a.checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS)!=PackageManager.PERMISSION_GRANTED)a.requestPermissions(new String[]{Manifest.permission.POST_NOTIFICATIONS},7310);
@@ -161,38 +224,30 @@ final class WorkReminders {
         }));
         content.addView(text(a,"Android may delay reminders in battery-saving mode. Confirmation is manual, not payroll verification.",12));
         for(int k=0;k<2;k++){
-            final int kind=k;String status=status(p,k,today);
-            content.addView(text(a,LABEL[k]+" · "+formatted(minute(p,k))+" · "+("done".equals(status)?"Confirmed":"skipped".equals(status)?"Skipped":day(p,today)?"Pending":"Not scheduled today"),15));
+            final int kind=k;
+            content.addView(text(a,LABEL[k]+" · "+formatted(minute(p,k)),15));
             content.addView(button(a,"Change "+LABEL[k].toLowerCase(java.util.Locale.ROOT)+" time",()->{
                 int m=minute(p,kind);new TimePickerDialog(a,(v,h,min)->{
                     p.edit().putInt("minute"+kind,h*60+min).remove("attemptDate"+kind).remove("next"+kind).commit();notifications(a).cancel(ID+kind);schedule(a,kind);redraw.run();
                 },m/60,m%60,android.text.format.DateFormat.is24HourFormat(a)).show();
             }));
-            LinearLayout actions=new LinearLayout(a);
-            if("pending".equals(status)){
-                actions.addView(button(a,"I did it",()->{mark(a,kind,"done");p.edit().putString("feedback",WorkReminderLines.pick(WorkReminderLines.DONE,p.getString("feedback",""))).apply();redraw.run();}),new LinearLayout.LayoutParams(0,-2,1));
-                actions.addView(button(a,"Skip today",()->{mark(a,kind,"skipped");p.edit().putString("feedback",WorkReminderLines.pick(WorkReminderLines.SKIPPED,p.getString("feedback",""))).apply();redraw.run();}),new LinearLayout.LayoutParams(0,-2,1));
-            }else actions.addView(button(a,"Undo for today",()->{mark(a,kind,"pending");redraw.run();}));
-            content.addView(actions);
         }
-        content.addView(button(a,"Open Paylocity",()->openPaylocity(a)));
-        content.addView(button(a,"Skip all work reminders today",()->{mark(a,0,"skipped");mark(a,1,"skipped");p.edit().putString("feedback",WorkReminderLines.pick(WorkReminderLines.SKIPPED,p.getString("feedback",""))).apply();redraw.run();}));
         content.addView(button(a,"Workdays",()->{
             String[] labels={"Monday","Tuesday","Wednesday","Thursday","Friday","Saturday","Sunday"};boolean[] checked=new boolean[7];int mask=p.getInt("days",31);
             for(int n=0;n<7;n++)checked[n]=(mask&(1<<n))!=0;
-            new AlertDialog.Builder(a).setTitle("Workdays").setMultiChoiceItems(labels,checked,(d,i,on)->checked[i]=on).setNegativeButton("Cancel",null).setPositiveButton("Save",(d,i)->{
+            new AlertDialog.Builder(a,R.style.MikanTaskDialog).setTitle("Workdays").setMultiChoiceItems(labels,checked,(d,i,on)->checked[i]=on).setNegativeButton("Cancel",null).setPositiveButton("Save",(d,i)->{
                 int next=0;for(int n=0;n<7;n++)if(checked[n])next|=1<<n;p.edit().putInt("days",next).commit();if(!day(p,LocalDate.now())){notifications(a).cancel(ID);notifications(a).cancel(ID+1);}schedule(a);redraw.run();
             }).show();
         }));
         content.addView(button(a,"Repeat every "+p.getInt("repeat",5)+" min",()->{
             int[] choices={5,10,15,30};String[] labels={"5 minutes","10 minutes","15 minutes","30 minutes"};
-            new AlertDialog.Builder(a).setTitle("Repeat until confirmed or skipped").setItems(labels,(d,i)->{
+            new AlertDialog.Builder(a,R.style.MikanTaskDialog).setTitle("Repeat until confirmed or skipped").setItems(labels,(d,i)->{
                 SharedPreferences.Editor e=p.edit().putInt("repeat",choices[i]);long next=System.currentTimeMillis()+choices[i]*60000L;
                 for(int k=0;k<2;k++)if(attempts(p,k,LocalDate.now())>0)e.putLong("next"+k,next);
                 e.commit();schedule(a);redraw.run();
             }).show();
         }));
-        content.addView(text(a,"Holidays change Mikan's message, never your schedule. Skip or confirm any time before the reminder.",12));
+        content.addView(text(a,"Holidays change Mikan's message, never your schedule. Use the home widget to confirm or skip anytime.",12));
         dialog.show();
     }
 }
