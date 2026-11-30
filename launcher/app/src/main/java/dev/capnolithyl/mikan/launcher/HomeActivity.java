@@ -1551,7 +1551,7 @@ public class HomeActivity extends Activity {
                 content=nativeWidgets.view(entry);if(editingMixed)content.setContentDescription(nativeWidgets.label(entry));
              }else if(spec.key.startsWith("widget:")){
                 String kind=spec.key.substring(7);content=buildMixedWidget(kind,position.w<columns);
-                if(content!=null&&!WidgetSizing.adaptive(spec.key)&&!Arrays.asList("tasksPage","briefingPage","contactsPage","mikanPage").contains(kind))content=WidgetBody.contain(content);
+                if(content!=null&&!WidgetSizing.adaptive(spec.key)&&!Arrays.asList("tasksPage","briefingPage","contactsPage","mikanPage","workPage").contains(kind))content=WidgetBody.contain(content);
             }
             else{App app=find(spec.key);content=app==null?text("Unavailable",11,MUTED,false):tile(app,true);}
             if(content!=null)grid.item(spec.key,content);

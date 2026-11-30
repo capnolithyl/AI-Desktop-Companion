@@ -151,12 +151,60 @@ final class WorkReminders {
         private final Activity activity;
         private final ExpressionArt artwork;
         private String signature="";
-        Dashboard(Activity a){super(a);activity=a;artwork=new ExpressionArt(a);setOrientation(VERTICAL);setPadding(dp(a,8),dp(a,5),dp(a,8),dp(a,5));setBackground(MikanTheme.panel(a,18));refresh();}
+        private final LinearLayout body;
+        private final java.util.ArrayList<TextView> buttons=new java.util.ArrayList<>(),names=new java.util.ArrayList<>(),states=new java.util.ArrayList<>();
+        private ImageView portraitView;
+        private TextView titleView,hintView,gearView;
+        private LinearLayout header,footer;
+        private final java.util.ArrayList<LinearLayout> shifts=new java.util.ArrayList<>();
+        private int tier=-1,portraitSize=-1;
+        Dashboard(Activity a){
+            super(a);activity=a;artwork=new ExpressionArt(a);setOrientation(VERTICAL);setBackground(MikanTheme.panel(a,18));setClipToOutline(true);
+            body=col(a);
+            // Internal scroll is only a fallback when the allocated rectangle is
+            // too small for accessible controls. fillViewport distributes extra height.
+            addView(WidgetBody.contain(body),new LinearLayout.LayoutParams(-1,-1));refresh();
+        }
+        @Override protected void onMeasure(int w,int h){
+            float density=getResources().getDisplayMetrics().density;
+            int width=View.MeasureSpec.getMode(w)==View.MeasureSpec.UNSPECIFIED?400:Math.round(View.MeasureSpec.getSize(w)/density);
+            int height=View.MeasureSpec.getMode(h)==View.MeasureSpec.EXACTLY?Math.round(View.MeasureSpec.getSize(h)/density):230;
+            int next=WidgetSizing.workTier(width,height,getResources().getConfiguration().fontScale);
+            int pic=WidgetSizing.workPortrait(width,height,next);
+            if(next!=tier||pic!=portraitSize){tier=next;portraitSize=pic;fit();}
+            super.onMeasure(w,h);
+        }
+        private void fit(){
+            int t=Math.max(0,tier);
+            int pad=t==0?7:t==1?10:14;
+            body.setPadding(dp(activity,pad),dp(activity,t==0?5:pad),dp(activity,pad),dp(activity,t==0?5:pad));
+            if(portraitView==null)return;
+            int pic=dp(activity,portraitSize<0?44:portraitSize);
+            LinearLayout.LayoutParams p=(LinearLayout.LayoutParams)portraitView.getLayoutParams();p.width=pic;p.height=pic;portraitView.setLayoutParams(p);
+            titleView.setTextSize(t==0?14:t==1?16:t==2?19:21);
+            hintView.setTextSize(t==0?12:t==1?13:t==2?15:17);
+            hintView.setMaxLines(t<2?2:t==2?3:5);
+            for(TextView v:names)v.setTextSize(t==0?12:t==1?14:t==2?16:18);
+            for(TextView v:states)v.setTextSize(t==0?11:t==1?12:t==2?14:15);
+            int bh=t==0?34:t==1?40:t==2?46:52;
+            for(TextView v:buttons){v.setTextSize(t==0?12:t==1?13:t==2?15:16);v.setMinHeight(dp(activity,bh));v.setPadding(dp(activity,5),dp(activity,t==0?5:8),dp(activity,5),dp(activity,t==0?5:8));}
+            gearView.setTextSize(t<2?16:20);
+            for(LinearLayout row:shifts){
+                row.setPadding(0,dp(activity,t<2?1:4),0,dp(activity,t<2?1:4));
+                for(int i=1;i<row.getChildCount();i++){
+                    View v=row.getChildAt(i);LinearLayout.LayoutParams lp=(LinearLayout.LayoutParams)v.getLayoutParams();
+                    boolean skip="Skip".contentEquals(((TextView)v).getText());
+                    lp.width=dp(activity,skip?(t<2?58:68):(t<2?76:90));v.setLayoutParams(lp);
+                }
+            }
+            header.setPadding(0,0,0,dp(activity,t==0?1:6));
+            footer.setPadding(0,dp(activity,t==0?1:6),0,0);
+        }
         private void row(LinearLayout parent,View child,int width,boolean weight){
             LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(width,LayoutParams.WRAP_CONTENT,weight?1:0);lp.setMargins(dp(activity,2),dp(activity,1),dp(activity,2),dp(activity,1));parent.addView(child,lp);
         }
         private TextView compact(String s,Runnable run){
-            TextView b=button(activity,s,run);b.setTextSize(12);b.setMinHeight(dp(activity,36));b.setPadding(dp(activity,5),dp(activity,6),dp(activity,5),dp(activity,6));b.setMaxLines(1);b.setEllipsize(TextUtils.TruncateAt.END);return b;
+            TextView b=button(activity,s,run);b.setTextSize(12);b.setMinHeight(dp(activity,36));b.setPadding(dp(activity,5),dp(activity,6),dp(activity,5),dp(activity,6));b.setMaxLines(1);b.setEllipsize(TextUtils.TruncateAt.END);buttons.add(b);return b;
         }
         void refresh(){
             SharedPreferences p=prefs(activity);LocalDate date=LocalDate.now();boolean on=enabled(activity),workday=day(p,date);
@@ -167,7 +215,7 @@ final class WorkReminders {
             int urgent=-1;if(workday&&on){if("pending".equals(out)&&System.currentTimeMillis()>=due(date,minute(p,1)))urgent=1;else if("pending".equals(in)&&System.currentTimeMillis()>=due(date,minute(p,0)))urgent=0;}
             String last=urgent>=0&&attempts(p,urgent,date)>0?p.getString("last"+urgent,""):"";
             String next=date+"|"+on+"|"+workday+"|"+in+"|"+out+"|"+minute(p,0)+"|"+minute(p,1)+"|"+a0+"|"+a1+"|"+urgent+"|"+last+"|"+feedback+"|"+festive+"|"+allowed(activity)+"|"+exact(activity);
-            if(next.equals(signature))return;signature=next;removeAllViews();
+            if(next.equals(signature))return;signature=next;body.removeAllViews();buttons.clear();names.clear();states.clear();shifts.clear();
             boolean complete=!"pending".equals(in)&&!"pending".equals(out);
             String message;MikanExpression exp;
             if(!on){message="Reminders are off. Tap the gear to enable.";exp=MikanExpression.SLEEPY;}
@@ -176,33 +224,33 @@ final class WorkReminders {
             else if(urgent>=0){message=last.isEmpty()?"Time to "+LABEL[urgent].toLowerCase(java.util.Locale.ROOT)+"!":last;exp=WorkReminderLines.expression(Math.max(0,attempts(p,urgent,date)-1));}
             else if(!allowed(activity)){message="Allow notifications so I can remind you.";exp=MikanExpression.CONCERNED;}
             else {message=feedback.isEmpty()?"I'll remind you when it's time. ♡":feedback;exp=MikanExpression.DEFAULT;}
-            LinearLayout head=new LinearLayout(activity);head.setGravity(Gravity.CENTER_VERTICAL);
-            ImageView pic=new ImageView(activity);pic.setScaleType(ImageView.ScaleType.CENTER_CROP);
+            LinearLayout head=new LinearLayout(activity);header=head;head.setGravity(Gravity.CENTER_VERTICAL);
+            ImageView pic=new ImageView(activity);portraitView=pic;pic.setScaleType(ImageView.ScaleType.CENTER_CROP);
             MikanHoliday holiday=festive?MikanHoliday.on(date):null;pic.setImageDrawable(artwork.get(exp,holiday!=null&&urgent<0?holiday.asset:null));
             pic.setBackground(shape(activity,0xff49342b,0,8));pic.setClipToOutline(true);head.addView(pic,new LinearLayout.LayoutParams(dp(activity,39),dp(activity,39)));
             LinearLayout copy=col(activity);copy.setPadding(dp(activity,7),0,dp(activity,3),0);
-            TextView title=text(activity,"Work reminders",14);title.setTypeface(null,android.graphics.Typeface.BOLD);title.setMaxLines(1);copy.addView(title);
-            TextView hint=text(activity,message,12);hint.setTextColor(0xffe1bda9);hint.setMaxLines(2);hint.setEllipsize(TextUtils.TruncateAt.END);copy.addView(hint);
+            TextView title=text(activity,"Work reminders",14);titleView=title;title.setTypeface(null,android.graphics.Typeface.BOLD);title.setMaxLines(1);copy.addView(title);
+            TextView hint=text(activity,message,12);hintView=hint;hint.setTextColor(0xffe1bda9);hint.setMaxLines(2);hint.setEllipsize(TextUtils.TruncateAt.END);copy.addView(hint);
             head.addView(copy,new LinearLayout.LayoutParams(0,-2,1));
-            TextView gear=compact("⚙",()->manage(activity));gear.setContentDescription("Configure work reminders");head.addView(gear,new LinearLayout.LayoutParams(dp(activity,42),-2));addView(head);
+            TextView gear=compact("⚙",()->manage(activity));gearView=gear;gear.setContentDescription("Configure work reminders");head.addView(gear,new LinearLayout.LayoutParams(dp(activity,42),-2));body.addView(head);
             for(int k=0;k<2;k++){
                 final int kind=k;String state=status(p,k,date);
-                LinearLayout line=new LinearLayout(activity);line.setGravity(Gravity.CENTER_VERTICAL);
-                LinearLayout labels=col(activity);TextView name=text(activity,LABEL[k]+" · "+formatted(minute(p,k)),12);name.setMaxLines(1);name.setEllipsize(TextUtils.TruncateAt.END);labels.addView(name);
+                LinearLayout line=new LinearLayout(activity);shifts.add(line);line.setGravity(Gravity.CENTER_VERTICAL);
+                LinearLayout labels=col(activity);TextView name=text(activity,LABEL[k]+" · "+formatted(minute(p,k)),12);names.add(name);name.setMaxLines(1);name.setEllipsize(TextUtils.TruncateAt.END);labels.addView(name);
                 TextView info=text(activity,"done".equals(state)?"Confirmed ✓":"skipped".equals(state)?"Skipped":!on?"Off":!workday?"Day off":System.currentTimeMillis()>=due(date,minute(p,k))?"Reminder due":"Scheduled",11);
-                info.setTextColor("done".equals(state)?0xffb6c99a:0xffe1bda9);labels.addView(info);row(line,labels,0,true);
+                states.add(info);info.setTextColor("done".equals(state)?0xffb6c99a:0xffe1bda9);labels.addView(info);row(line,labels,0,true);
                 if("pending".equals(state)){
                     TextView done=compact("I did it",()->{mark(activity,kind,"done");refresh();});done.setContentDescription("Confirm "+LABEL[k].toLowerCase(java.util.Locale.ROOT));row(line,done,dp(activity,76),false);
                     TextView skip=compact("Skip",()->{mark(activity,kind,"skipped");refresh();});skip.setContentDescription("Skip "+LABEL[k].toLowerCase(java.util.Locale.ROOT)+" today");row(line,skip,dp(activity,58),false);
                 }else{TextView undo=compact("Undo",()->{mark(activity,kind,"pending");refresh();});undo.setContentDescription("Undo "+LABEL[k].toLowerCase(java.util.Locale.ROOT));row(line,undo,dp(activity,76),false);}
-                addView(line);
+                body.addView(line,new LinearLayout.LayoutParams(-1,-2,1));
             }
-            LinearLayout footer=new LinearLayout(activity);footer.setGravity(Gravity.CENTER_VERTICAL);
+            LinearLayout footer=new LinearLayout(activity);this.footer=footer;footer.setGravity(Gravity.CENTER_VERTICAL);
             TextView open=compact("Open Paylocity",()->openPaylocity(activity));open.setBackground(shape(activity,0xff8b563b,0xffad754f,10));open.setTextColor(0xffffe9d5);row(footer,open,0,true);
             TextView skip=compact(complete?"All done":"Skip today",()->{
                 for(int k=0;k<2;k++)if(pending(p,k,LocalDate.now()))mark(activity,k,"skipped");
                 refresh();
-            });skip.setEnabled(!complete);skip.setAlpha(complete?.55f:1f);skip.setContentDescription("Skip all remaining work reminders today");row(footer,skip,0,true);addView(footer);
+            });skip.setEnabled(!complete);skip.setAlpha(complete?.55f:1f);skip.setContentDescription("Skip all remaining work reminders today");row(footer,skip,0,true);body.addView(footer);fit();
         }
     }
     private static String formatted(int minute){return LocalTime.of(minute/60,minute%60).format(DateTimeFormatter.ofLocalizedTime(FormatStyle.SHORT));}

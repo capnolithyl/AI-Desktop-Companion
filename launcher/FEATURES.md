@@ -1,6 +1,6 @@
 # Mikan Launcher — living feature reference
 
-**Source baseline:** v1.7.3 (versionCode 79), inline work reminder dashboard, 2026-11-30.
+**Source baseline:** v1.7.4 (versionCode 80), adaptive work reminder dashboard, 2026-11-30.
 **Development:** [PR #117](https://github.com/capnolithyl/AI-Desktop-Companion/pull/117), branch `feature/mikan-launcher-v01`. Check current branch and Gradle version before changing this document.
 **Purpose:** a free, personal, offline-first Android launcher inspired by the Mikan OS home-screen mockup. Separate from Pocket Mikan, desktop Mikan and the NAS. This document tracks the launcher only.
 
@@ -458,3 +458,5 @@ Release v1.7.1 (build 77): both Android and Windows PR builds passed, including 
 - v1.7.2: Settings information architecture: Widgets is a grouped catalog showing each widget's current page or Hidden; each opens its own placement and relevant options. Android widgets and shared arrangement have separate pages. Home screen splits into pages/navigation, grid/dock, apps/folders and Drive. Mikan splits into art, remarks and companion connection. Back returns to parent category; existing preference keys, existing controls, app/widget layout and stored connections retained. Weather/calendar controls are accessible through their individual widget pages; no settings migration. CI and device validation pending.
 
 - v1.7.3: Work reminders widget now provides live portrait/message, independent in/out times and status, inline confirmation, skip and undo, native Paylocity launch and skip all remaining reminders. Gear opens only schedule/permission settings using cocoa theme. Existing daily data and layout retained; new placements default to three rows, two-row minimum and scroll fallback at tight heights. Existing foreground tick checks state and updates on change; no extra background poll. Notification and widget confirmations share dated feedback. CI and phone verification pending.
+
+- v1.7.4: Work reminder dashboard measures its exact allocated grid height and width. Four density/font-aware size tiers grow the portrait (44 dp compact up to 176 dp on tall cards), headings, messages and touch targets; weighted clock-in/out rows occupy surplus space, bottom actions anchor to the footer. Internal fill-viewport scroll only when controls exceed available height (e.g. large font or tight span). No double scroll wrapper, fixed grid geometry and prior placement preserved. Added pure widget sizing regression cases. CI and phone validation pending.

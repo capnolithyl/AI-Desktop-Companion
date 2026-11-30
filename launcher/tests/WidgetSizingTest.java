@@ -21,6 +21,14 @@ public final class WidgetSizingTest {
         check(WidgetSizing.fittingLines(160,100,20,8)==3);
         check(WidgetSizing.fittingLines(110,100,20,8)==1);
         check(WidgetSizing.fittingLines(300,60,15,8)==8);
+        check(WidgetSizing.workTier(400,160,1)==0);
+        check(WidgetSizing.workTier(400,220,1)==1);
+        check(WidgetSizing.workTier(400,320,1)==2);
+        check(WidgetSizing.workTier(400,500,1)==3);
+        check(WidgetSizing.workTier(400,320,1.5f)<2);
+        check(WidgetSizing.workPortrait(400,320,2)>WidgetSizing.workPortrait(400,160,0));
+        check(WidgetSizing.workPortrait(400,500,3)>WidgetSizing.workPortrait(400,320,2));
+        check(WidgetSizing.workPortrait(250,500,3)<=250/3);
         check(WidgetSizing.adaptive("widget:chatGptPage"));
         check(!WidgetSizing.adaptive("widget:tasksPage"));
         System.out.println("Fixed widget geometry tests passed");
