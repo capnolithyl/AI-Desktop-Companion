@@ -62,6 +62,13 @@ public final class HomePageMapTest {
         }
         HomePageMap.Names names=HomePageMap.Names.parse("");
         check(names.label(0).equals("Page 1"));
+        HomePageMap.Names nav=HomePageMap.Names.parse("");
+        nav.set(0,"Home");nav.set(1,"Meal Planner");nav.set(2,"Cinema");
+        check(nav.navigationLabel(0,3).equals("Home · 1/3"));
+        check(nav.navigationWidth(3,String::length)=="Meal Planner · 2/3".length());
+        nav.set(1,"Work");check(nav.navigationWidth(3,String::length)=="Cinema · 3/3".length());
+        check(nav.navigationWidth(12,String::length)=="Page 12 · 12/12".length());
+        check(nav.navigationWidth(3,s->s.length()*1.25)==(int)Math.ceil("Cinema · 3/3".length()*1.25));
         names.set(0,"  Home  ");names.set(2,"Cinema: films");names.set(4,"Beholder");
         check(HomePageMap.Names.checked(names.encode()).label(2).equals("Cinema: films"));
         names.swap(0,2);check(names.label(0).equals("Cinema: films")&&names.label(2).equals("Home"));

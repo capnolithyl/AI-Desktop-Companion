@@ -95,6 +95,13 @@ final class HomePageMap {
         }
         String custom(int page){return values.getOrDefault(page,"");}
         String label(int page){String name=custom(page);return name.isEmpty()?"Page "+(page+1):name;}
+        String navigationLabel(int page,int count){return label(page)+" · "+(page+1)+"/"+count;}
+        /** Reserve the widest rendered label, including the page counter. */
+        int navigationWidth(int count,java.util.function.ToDoubleFunction<String> measure){
+            double widest=0;
+            for(int i=0;i<count;i++)widest=Math.max(widest,measure.applyAsDouble(navigationLabel(i,count)));
+            return (int)Math.ceil(widest);
+        }
         void set(int page,String raw){
             if(page<0||page>=1000||raw==null)throw new IllegalArgumentException("Invalid page");
             String name=raw.trim();

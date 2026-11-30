@@ -1856,10 +1856,12 @@ public class HomeActivity extends Activity {
         LinearLayout pill=horizontal();pill.setGravity(Gravity.CENTER_VERTICAL);pill.setPadding(dp(8),0,dp(10),0);pill.setBackground(panelShape(14));pill.setForeground(MikanTheme.ripple(this,14));
         HomeMapMiniature mini=new HomeMapMiniature(this,spatialMap().miniature(homePage));
         pill.addView(mini,new LinearLayout.LayoutParams(dp(30),dp(30)));
-        TextView label=text(pageLabel(homePage)+" · "+(homePage+1)+"/"+pageCount(),13,PEACH,true);
-        label.setSingleLine(true);label.setEllipsize(android.text.TextUtils.TruncateAt.END);
-        label.setMaxWidth(dp(Math.max(64,Math.min(220,getResources().getConfiguration().screenWidthDp-100))));
-        LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(-2,-2);lp.leftMargin=dp(8);pill.addView(label,lp);
+        int count=pageCount();HomePageMap.Names names=pageNames();
+        TextView label=text(names.navigationLabel(homePage,count),13,PEACH,true);
+        label.setSingleLine(true);label.setEllipsize(android.text.TextUtils.TruncateAt.END);label.setGravity(Gravity.START|Gravity.CENTER_VERTICAL);
+        int maxWidth=dp(Math.max(64,Math.min(220,getResources().getConfiguration().screenWidthDp-100)));
+        int stableWidth=Math.min(maxWidth,names.navigationWidth(count,s->label.getPaint().measureText(s))+label.getCompoundPaddingLeft()+label.getCompoundPaddingRight()+dp(1));
+        LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(stableWidth,-2);lp.leftMargin=dp(8);pill.addView(label,lp);
         pill.setContentDescription("Open page map, "+pageLabel(homePage)+", "+(homePage+1)+" of "+pageCount()+". Hold to arrange.");
         pill.setFocusable(true);pill.setOnClickListener(v->openSpatialMap(false));pill.setOnLongClickListener(v->{openSpatialMap(true);return true;});
         row.addView(pill,new LinearLayout.LayoutParams(-2,dp(38)));
