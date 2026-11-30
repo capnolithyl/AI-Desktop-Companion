@@ -1,6 +1,6 @@
 # Mikan Launcher — living feature reference
 
-**Source baseline:** v1.7.0 (versionCode 76), opt-in local work reminders, 2026-11-30.
+**Source baseline:** v1.7.1 (versionCode 77), direct spatial page creation, 2026-11-30.
 **Development:** [PR #117](https://github.com/capnolithyl/AI-Desktop-Companion/pull/117), branch `feature/mikan-launcher-v01`. Check current branch and Gradle version before changing this document.
 **Purpose:** a free, personal, offline-first Android launcher inspired by the Mikan OS home-screen mockup. Separate from Pocket Mikan, desktop Mikan and the NAS. This document tracks the launcher only.
 
@@ -449,3 +449,6 @@ All mixed-layout tiles use eight equal viewport-relative rows per screen, with e
 
 ## Work reminders (v1.7.0)
 Optional Home widget and Settings > Widgets/Mikan > Work reminders. Separate local in/out schedules, days and repeat interval; early manual confirmation, skip either reminder or all today, and undo. Notifications launch the installed Paylocity app only and never read or submit payroll data. Uses AlarmManager with exact-alarm access where granted, inexact fallback otherwise; Android idle/notification restrictions can delay or suppress alerts. Boot, update and time changes reschedule. Existing expression and holiday art, local varied messages. No internet/AI requirement. Daily reminder state is private and not part of layout export; widget placement is backed up. Build and device verification pending.
+
+
+- v1.7.1: Tap an unused + square in the spatial map (browse or Arrange with no selected page) to append a new blank numeric page at that exact cell, optionally rename immediately, and persist its minimum count and position. Existing page IDs, names, app and widget placement are unchanged. Selected-page moves still move/swap rather than add. Full 25-cell capacity now supported by manual page editor, minimum-page selector and native widget placement. Removal remains in page editor. Added append/persistence/full-map tests; CI and device validation pending.

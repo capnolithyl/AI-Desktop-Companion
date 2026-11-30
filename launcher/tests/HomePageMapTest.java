@@ -11,6 +11,12 @@ public final class HomePageMapTest {
         check(!m.move(0,25)&&!m.move(0,17));
         check(HomePageMap.resolve(m.encode(),5).encode().equals(m.encode()));
         check(HomePageMap.resolve(m.encode(),6).cell(0)==17);
+        HomePageMap added=HomePageMap.resolve("12,13,17,11,7",5);
+        check(!added.append(12)&&!added.append(-1)&&!added.append(25));
+        check(added.append(14)&&added.count()==6&&added.at(14)==5&&added.cell(0)==12&&added.cell(4)==7);
+        check(HomePageMap.resolve(added.encode(),6).encode().equals(added.encode()));
+        for(int cell=0;cell<HomePageMap.CAPACITY;cell++)if(added.at(cell)<0)check(added.append(cell));
+        check(added.count()==25&&!added.append(0));
         HomePageMap removed=HomePageMap.resolve(m.without(1),4);
         check(removed.cell(0)==17&&removed.cell(1)==12&&removed.cell(2)==11);
         HomePageMap repaired=HomePageMap.resolve("12,12,999,bad",25);

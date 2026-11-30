@@ -1030,7 +1030,7 @@ public class HomeActivity extends Activity {
                 settingsUi.choice(body,"Dock size",new String[]{"3 apps","4 apps","5 apps"},prefs.getInt("dockCount",5)-3,i->{prefs.edit().putInt("dockCount",i+3).apply();showSettings();});
                 settingsUi.toggle(body,"Floating dock","Individual icons without a shared background",prefs.getBoolean("floatingDock",true),on->{prefs.edit().putBoolean("floatingDock",on).apply();showSettings();});
                 settingsUi.toggle(body,"Favorites heading","Show the label above your pinned apps",prefs.getBoolean("showFavoritesLabel",false),on->{prefs.edit().putBoolean("showFavoritesLabel",on).apply();showSettings();});
-                setting(body,"Minimum home pages: "+prefs.getInt("minPages",1),()->chooseNumber("minPages","Minimum home pages",new int[]{1,2,3,4,5}));
+                setting(body,"Minimum home pages: "+prefs.getInt("minPages",1),()->{int[] values=new int[HomePageMap.CAPACITY];for(int i=0;i<values.length;i++)values[i]=i+1;chooseNumber("minPages","Minimum home pages",values);});
                 if(prefs.contains("homeSlotsV1"))setting(body,"Reset app positions",()->new AlertDialog.Builder(this).setTitle("Reset app positions?").setMessage("Return to automatically packed apps. Favorites, folders, dock and widgets remain.").setNegativeButton("Cancel",null).setPositiveButton("Reset",(d,i)->{prefs.edit().remove("homeSlotsV1").apply();homeSlots=null;showSettings();}).show());
                 settingsUi.heading(body,"SHORTCUTS & FOLDERS");
                 setting(body,"Manage favorites",this::manageFavorites);
@@ -1667,7 +1667,7 @@ public class HomeActivity extends Activity {
         }).setOnCancelListener(d->showHomeEditor()).show();
     }
     private void addEditorPage(){
-        int count=editorPageCount();if(count>=20){Toast.makeText(this,"Page limit reached.",Toast.LENGTH_SHORT).show();return;}
+        int count=editorPageCount();if(count>=HomePageMap.CAPACITY){Toast.makeText(this,"Page limit reached.",Toast.LENGTH_SHORT).show();return;}
         prefs.edit().putInt("minPages",count+1).apply();persistSlots();homePage=count;showHomeEditor();
     }
     private void removeEditorPage(){
@@ -1691,13 +1691,13 @@ public class HomeActivity extends Activity {
         changes.putString("homeSlotsV1",homeSlots.encode()).apply();selectedSlot=-1;homePage=other;showHomeEditor();
     }
     private void chooseNativeWidgetPage(){
-        int count=Math.min(20,Math.max(1,pageCount()));String[] pages=new String[count];
+        int count=Math.min(HomePageMap.CAPACITY,Math.max(1,pageCount()));String[] pages=new String[count];
         for(int i=0;i<count;i++)pages[i]=pageLabel(i);
         new AlertDialog.Builder(this).setTitle("Add Android widget to").setItems(pages,(d,i)->nativeWidgets.pick(i+1)).setNegativeButton("Cancel",null).show();
     }
     private void nativeWidgetOptions(NativeWidgets.Entry entry){
         new AlertDialog.Builder(this).setTitle(nativeWidgets.label(entry)).setItems(new String[]{"Move to page","Adjust height","Remove widget"},(d,i)->{
-            if(i==0){int count=Math.min(20,Math.max(1,pageCount()));String[] pages=new String[count];for(int j=0;j<count;j++)pages[j]=pageLabel(j);
+            if(i==0){int count=Math.min(HomePageMap.CAPACITY,Math.max(1,pageCount()));String[] pages=new String[count];for(int j=0;j<count;j++)pages[j]=pageLabel(j);
                 new AlertDialog.Builder(this).setTitle("Move Android widget").setItems(pages,(dd,j)->{nativeWidgets.move(entry.id,j+1);refreshScreen();}).setNegativeButton("Cancel",null).show();
             }else if(i==1){
                 int[] sizes={96,128,160,200,240,320,400,480,600};String[] labels=new String[sizes.length];
@@ -1759,17 +1759,30 @@ public class HomeActivity extends Activity {
         AlertDialog dialog=new AlertDialog.Builder(this,R.style.MikanTaskDialog).setTitle("Home page map ♡").setView(body).setNegativeButton("Close",null).setNeutralButton("Arrange",null).setPositiveButton("Enable 2D",null).create();
         Runnable[] redraw={null};
         redraw[0]=()->{
-            HomePageMap.Names names=pageNames();description.setText(editing[0]?(selection[0]<0?"Tap a page and its destination to move it. Hold a page to rename.":"Moving "+names.label(selection[0])+" · choose its destination"):"Tap a page to jump there. Hold a page to rename. "+(prefs.getBoolean("wrapHomePages",true)?"Map edges wrap around.":""));
+            HomePageMap.Names names=pageNames();
+            boolean hasRoom=map.count()<HomePageMap.CAPACITY;
+            String addHint=hasRoom?" Tap + to add a page.":" All 25 squares are occupied.";
+            description.setText(editing[0]?(selection[0]<0?"Tap a page to move it; hold to rename."+addHint:"Moving "+names.label(selection[0])+" · choose its destination"):"Tap a page to jump there; hold to rename."+addHint+"\n"+map.count()+"/"+HomePageMap.CAPACITY+" pages"+(prefs.getBoolean("wrapHomePages",true)?" · Edges wrap":""));
             grid.removeAllViews();
             for(int y=0;y<HomePageMap.SIDE;y++){
                 LinearLayout line=horizontal();
                 for(int x=0;x<HomePageMap.SIDE;x++){
                     final int cell=y*HomePageMap.SIDE+x,p=map.at(cell);
                     boolean selected=p>=0&&p==selection[0],current=p>=0&&p==homePage;
-                    String custom=p<0?"":names.custom(p);TextView tile=text(p<0?"·":custom.isEmpty()?(p==0?"⌂ ":"")+(p+1):custom,custom.isEmpty()?14:11,p<0?MUTED:CREAM,true);tile.setMaxLines(2);tile.setEllipsize(android.text.TextUtils.TruncateAt.END);tile.setPadding(dp(2),0,dp(2),0);tile.setGravity(Gravity.CENTER);tile.setBackground(shape(selected?0xff8b563b:current?0xff674635:p<0?0x443c2a27:0xff49332f,12,p>=0));tile.setAlpha(p<0?.7f:1f);tile.setFocusable(true);
-                    tile.setContentDescription(p<0?"Empty square "+(x+1)+", "+(y+1):names.label(p)+(current?", current":"")+", hold to rename");
+                    String custom=p<0?"":names.custom(p);TextView tile=text(p<0?(selection[0]<0&&hasRoom?"+":"·"):custom.isEmpty()?(p==0?"⌂ ":"")+(p+1):custom,p<0&&selection[0]<0&&hasRoom?22:custom.isEmpty()?14:11,p<0?(selection[0]<0&&hasRoom?PEACH:MUTED):CREAM,true);tile.setMaxLines(2);tile.setEllipsize(android.text.TextUtils.TruncateAt.END);tile.setPadding(dp(2),0,dp(2),0);tile.setGravity(Gravity.CENTER);tile.setBackground(shape(selected?0xff8b563b:current?0xff674635:p<0?0x443c2a27:0xff49332f,12,p>=0));tile.setAlpha(p<0?.7f:1f);tile.setFocusable(true);
+                    tile.setContentDescription(p<0?((selection[0]<0&&hasRoom?"Add page at ":"Empty square ")+(x+1)+", "+(y+1)):names.label(p)+(current?", current":"")+", hold to rename");
                     if(p>=0)tile.setOnLongClickListener(v->{renameHomePage(p,()->{selection[0]=-1;changed[0]=true;redraw[0].run();});return true;});
                     tile.setOnClickListener(v->{
+                        if(p<0&&selection[0]<0&&hasRoom){
+                            // Appending only changes the minimum count and map, not the existing app/widget placement.
+                            if(map.append(cell)){
+                                prefs.edit().putInt("minPages",map.count()).putString("spatialMapV1",map.encode()).putBoolean("spatialHome",true).apply();
+                                changed[0]=true;
+                                redraw[0].run();
+                                renameHomePage(map.count()-1,()->redraw[0].run());
+                            }
+                            return;
+                        }
                         if(!editing[0]){
                             if(p>=0){jumping[0]=true;dialog.dismiss();if(settings||editingHome){homePage=p;settings=false;editingHome=false;showHome();}else goToPage(p);}
                         }else if(selection[0]<0){if(p>=0){selection[0]=p;redraw[0].run();}}

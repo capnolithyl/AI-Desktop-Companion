@@ -43,7 +43,7 @@ final class NativeWidgets {
             try{
                 String[] parts=line.split(",");if(parts.length!=3)continue;
                 int id=Integer.parseInt(parts[0]),page=Integer.parseInt(parts[1]),height=Integer.parseInt(parts[2]);
-                if(id>0&&page>=1&&page<=20&&height>=96&&height<=600&&items.size()<LIMIT)items.put(id,new Entry(id,page,height));
+                if(id>0&&page>=1&&page<=HomePageMap.CAPACITY&&height>=96&&height<=600&&items.size()<LIMIT)items.put(id,new Entry(id,page,height));
             }catch(RuntimeException ignored){}
         }
         pending=prefs.getInt(PENDING,-1);pendingPage=prefs.getInt(PAGE,1);
@@ -57,10 +57,10 @@ final class NativeWidgets {
     int maxPage(){int page=1;for(Entry e:items.values())page=Math.max(page,e.page);return page;}
     private String encoded(){StringBuilder value=new StringBuilder();for(Entry e:items.values()){if(value.length()>0)value.append('\n');value.append(e.id).append(',').append(e.page).append(',').append(e.height);}return value.toString();}
     private void save(){prefs.edit().putString(STORE,encoded()).apply();}
-    void move(int id,int page){Entry e=items.get(id);if(e!=null&&page>=1&&page<=20){e.page=page;save();}}
+    void move(int id,int page){Entry e=items.get(id);if(e!=null&&page>=1&&page<=HomePageMap.CAPACITY){e.page=page;save();}}
     void resize(int id,int height){Entry e=items.get(id);if(e!=null){e.height=Math.max(96,Math.min(600,height));save();forgetPosition(id);}}
     void removePage(int page){for(Entry e:items.values())if(e.page>page)e.page--;save();}
-    void swapPages(int a,int b){if(a>20||b>20)return;for(Entry e:items.values()){if(e.page==a)e.page=b;else if(e.page==b)e.page=a;}save();}
+    void swapPages(int a,int b){if(a>HomePageMap.CAPACITY||b>HomePageMap.CAPACITY)return;for(Entry e:items.values()){if(e.page==a)e.page=b;else if(e.page==b)e.page=a;}save();}
     static String key(Entry entry){return MixedLayout.NATIVE_PREFIX+entry.id;}
     Entry find(String key){if(!MixedLayout.nativeKey(key))return null;try{return items.get(Integer.parseInt(key.substring(MixedLayout.NATIVE_PREFIX.length())));}catch(NumberFormatException ex){return null;}}
     private void forgetPosition(int id){
@@ -115,7 +115,7 @@ final class NativeWidgets {
     private void bind(AppWidgetProviderInfo provider,int page){
         if(pending>0||items.size()>=LIMIT)return;
         try{
-            pending=host.allocateAppWidgetId();pendingPage=Math.max(1,Math.min(20,page));
+            pending=host.allocateAppWidgetId();pendingPage=Math.max(1,Math.min(HomePageMap.CAPACITY,page));
             if(!prefs.edit().putInt(PENDING,pending).putInt(PAGE,pendingPage).commit())throw new IllegalStateException("Could not save widget setup");
             if(manager.bindAppWidgetIdIfAllowed(pending,provider.provider))configure();
             else {

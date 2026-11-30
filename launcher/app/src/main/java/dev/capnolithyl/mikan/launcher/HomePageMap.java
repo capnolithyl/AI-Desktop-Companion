@@ -6,7 +6,7 @@ final class HomePageMap {
     static final int SIDE=5,CAPACITY=SIDE*SIDE;
     // Start at the center; expand in rings. Page zero remains the default Home page.
     private static final int[] ORDER={12,13,17,11,7,14,18,22,16,10,6,2,8,19,23,21,15,5,1,3,9,24,20,0,4};
-    private final int[] cells;
+    private int[] cells;
     private HomePageMap(int[] cells){this.cells=cells;}
     static HomePageMap resolve(String raw,int count){
         if(count<1||count>CAPACITY)throw new IllegalArgumentException("Page map capacity");
@@ -49,6 +49,14 @@ final class HomePageMap {
         if(count<2||page<0||page>=count||Math.abs(direction)!=1)return -1;
         int next=page+direction;
         return wrap?Math.floorMod(next,count):next>=0&&next<count?next:-1;
+    }
+    /** Append a new numeric page at an unused spatial cell; existing IDs never change. */
+    boolean append(int target){
+        if(cells.length>=CAPACITY||target<0||target>=CAPACITY||at(target)>=0)return false;
+        int previous=cells.length;
+        cells=Arrays.copyOf(cells,previous+1);
+        cells[previous]=target;
+        return true;
     }
     boolean move(int page,int target){
         int from=cell(page);if(from<0||target<0||target>=CAPACITY||target==from)return false;
