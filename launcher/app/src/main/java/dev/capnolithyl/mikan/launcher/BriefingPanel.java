@@ -42,6 +42,7 @@ final class BriefingPanel {
                 .setMessage("Apps with active notifications only. Open your notification shade to see their contents.").setPositiveButton("Close",null).show();
         });
         encouragement=text("",12,PEACH,false);encouragement.setPadding(0,dp(12),0,0);card.addView(encouragement);
+        WidgetBody.wrap(card,1,1,0,true);
         dashboard.showBriefing();if(LauncherNotifications.allowed(activity)&&LauncherNotifications.briefingEnabled(prefs))LauncherNotifications.refreshIfConnected();
         refresh();return card;
     }

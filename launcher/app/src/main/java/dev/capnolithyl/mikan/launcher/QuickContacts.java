@@ -65,7 +65,7 @@ final class QuickContacts {
         TextView hint=text("Contact",10,MUTED,false);tile.addView(hint);tile.setFocusable(true);tile.setContentDescription("Contact "+entry.name);tile.setOnClickListener(v->options(entry.id));tile.setOnLongClickListener(v->{manage();return true;});return tile;
     }
     private void renderCard(){
-        if(card==null)return;card.removeAllViews();
+        if(card==null)return;int scrollY=WidgetBody.position(card);card.removeAllViews();
         LinearLayout head=new LinearLayout(activity);head.setGravity(Gravity.CENTER_VERTICAL);head.addView(text("Quick contacts",15,CREAM,true),new LinearLayout.LayoutParams(0,-2,1));
         TextView add=action("+",this::addOptions);add.setContentDescription("Add quick contact");head.addView(add,new LinearLayout.LayoutParams(dp(44),dp(44)));card.addView(head);
         List<ContactFavorites.Entry> entries=model.entries();
@@ -80,6 +80,7 @@ final class QuickContacts {
         }
         card.addView(new View(activity),new LinearLayout.LayoutParams(1,0,1));
         card.addView(action("Manage contacts",this::manage));
+        WidgetBody.wrap(card,1,1,scrollY,false);
     }
     private void changed(){prefs.edit().putString("quickContactsV1",model.encode()).apply();renderCard();renderManager();}
     void manage(){

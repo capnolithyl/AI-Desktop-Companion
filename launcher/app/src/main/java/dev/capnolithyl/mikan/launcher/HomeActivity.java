@@ -102,6 +102,7 @@ public class HomeActivity extends Activity {
     private boolean editingHome,editingMixed;
     private int mixedScrollY;
     private ScrollView mixedScroll;
+    private MixedHomeGrid mixedGrid;
     private static final String[] WIDGET_NAMES={"Clock","Mikan","Music","Weather","Upcoming events","Device information","Tasks & reminders","Mikan daily briefing","Quick contacts","Heroes' Feast","Mikan Cinema","Beholder stats","ChatGPT"};
     private HomeSlots homeSlots;
     private int selectedSlot=-1;
@@ -273,7 +274,7 @@ public class HomeActivity extends Activity {
         final int top=compactHome?5:10,bottom=compactHome?4:10;
         driveVisible=false;resetPageGesture();pageMotion.finish();homeScroll=null;homeViewport=null;
         nativeWidgets.detach();tasks.detach();briefing.detach();contacts.detach();feast.detach();cinema.detach();beholder.detach();chatGpt.detach();
-        closeQuickSearch();mixedScroll=null;results=null;drawerAdapter=null;drawerIndex=null;drawerSortButton=null;drawerCategoryButton=null;systemStats=null;deviceBattery=null;deviceMemory=null;deviceCharge=null;handler.removeCallbacks(statsRefresh);
+        closeQuickSearch();mixedScroll=null;mixedGrid=null;results=null;drawerAdapter=null;drawerIndex=null;drawerSortButton=null;drawerCategoryButton=null;systemStats=null;deviceBattery=null;deviceMemory=null;deviceCharge=null;handler.removeCallbacks(statsRefresh);
         badgeViews.clear();music=null;mikanCard=null;clock=null;date=null;greeting=null;ampm=null;dashboard.detach();
         root=new FrameLayout(this);root.setBackgroundColor(0xff191417);
         ImageView bg=new ImageView(this);bg.setScaleType(ImageView.ScaleType.CENTER_CROP);bg.setImageDrawable(homeWallpaper());
@@ -353,7 +354,7 @@ public class HomeActivity extends Activity {
         if(editingHome){showHomeEditor();return;}
         if(!editingMixed&&drive.wants(prefs.getBoolean("driveAuto",false))){showDrive();return;}
         boolean mixed=prefs.getBoolean("mixedHome",false);
-        boolean compactSpacing=!editingMixed&&prefs.getBoolean("compactHomeSpacing",true);
+        boolean compactSpacing=prefs.getBoolean("compactHomeSpacing",true);
         long buildStarted=android.os.SystemClock.elapsedRealtime();
         drawer=false;settings=false;search=null;results=null;homePage=Math.max(0,Math.min(homePage,pageCount()-1));createPage(compactSpacing);
         LinearLayout header=horizontal();
@@ -369,15 +370,22 @@ public class HomeActivity extends Activity {
             header.addView(systemStats,new LinearLayout.LayoutParams(0,-2,1));
             renderSystemStats();queueSystemStats();
         }
-        if(editingMixed)header.addView(action("Done",this::finishMixedEdit));else header.addView(markButton(MikanMark.GEAR,"Launcher settings",this::openSettings),new LinearLayout.LayoutParams(dp(44),dp(44)));page.addView(header);
-        if(editingMixed){page.addView(text("Drag any app or widget · ↘ to resize · − to remove apps",12,MUTED,false));gap(page,6);}
-        ScrollView scroll=new ScrollView(this);scroll.setFillViewport(false);scroll.setVerticalScrollBarEnabled(true);scroll.setScrollbarFadingEnabled(true);
+        if(editingMixed){
+            TextView options=text("⋯",20,PEACH,true);options.setGravity(Gravity.CENTER);options.setContentDescription("Layout tools");
+            options.setBackground(MikanTheme.ripple(this,18));options.setOnClickListener(v->{
+                PopupMenu menu=new PopupMenu(this,options);menu.getMenu().add("Close vertical gaps").setOnMenuItemClickListener(item->{if(mixedGrid!=null)mixedGrid.compact();return true;});
+                menu.getMenu().add("Manage pages & apps").setOnMenuItemClickListener(item->{openPageManager();return true;});
+                menu.getMenu().add("Editing help").setOnMenuItemClickListener(item->{new AlertDialog.Builder(this).setTitle("Arrange Home").setMessage("Swipe normally to scroll. Drag the top-left handle or hold a tile to move it. Tap the bottom-right resize handle to choose exact dimensions, including Full page. Drag near the viewport edge to scroll while moving.").setPositiveButton("Close",null).show();return true;});menu.show();
+            });header.addView(options,new LinearLayout.LayoutParams(dp(36),dp(44)));
+            TextView done=text("Done",13,PEACH,true);done.setGravity(Gravity.CENTER);done.setBackground(MikanTheme.ripple(this,18));done.setOnClickListener(v->finishMixedEdit());header.addView(done,new LinearLayout.LayoutParams(dp(44),dp(44)));
+        }else header.addView(markButton(MikanMark.GEAR,"Launcher settings",this::openSettings),new LinearLayout.LayoutParams(dp(44),dp(44)));page.addView(header);
+        ScrollView scroll=mixed?new MixedHomeGrid.Viewport(this):new ScrollView(this);scroll.setFillViewport(false);scroll.setVerticalScrollBarEnabled(true);scroll.setScrollbarFadingEnabled(true);
         homeViewport=new FrameLayout(this);homeViewport.setClipChildren(true);homeViewport.setClipToPadding(true);
         homeScroll=scroll;homeViewport.addView(scroll,new FrameLayout.LayoutParams(-1,-1));
         page.addView(homeViewport,new LinearLayout.LayoutParams(-1,0,1));
         LinearLayout body=vertical();scroll.addView(body,new ScrollView.LayoutParams(-1,-2));
         body.setOnLongClickListener(v->{openHomeEditor();return true;});scroll.setOnLongClickListener(v->{openHomeEditor();return true;});
-        gap(body,compactSpacing?2:6);
+        if(!mixed)gap(body,compactSpacing?2:6);
         if(mixed){mixedScroll=scroll;renderMixedHome(body);if(editingMixed){final int restoreY=mixedScrollY;scroll.post(()->scroll.scrollTo(0,restoreY));}}
         else {
         LinearLayout topWidgets=vertical(),characterBlock=vertical(),appBlock=vertical(),bottomWidgets=vertical();
@@ -445,7 +453,7 @@ public class HomeActivity extends Activity {
         nav.addView(dots,new LinearLayout.LayoutParams(-2,dp(36)));
         page.addView(nav);gap(page,compactSpacing?1:4);}
         page.addView(dock);gap(page,compactSpacing?3:7);
-        if(editingMixed)page.addView(action("Manage pages & apps",this::openPageManager));else page.addView(searchBar(),new LinearLayout.LayoutParams(-1,dp(50)));
+        if(editingMixed)page.addView(action("Manage pages & apps",this::openPageManager),new LinearLayout.LayoutParams(-1,dp(50)));else page.addView(searchBar(),new LinearLayout.LayoutParams(-1,dp(50)));
         updateClock();perf.record("home view build",buildStarted);queueExtras();
     }
     private void startDriveObservation(){
@@ -1359,7 +1367,7 @@ public class HomeActivity extends Activity {
         else if(key.equals("devicePage"))w=columns;
         else if(key.equals("tasksPage")||key.equals("briefingPage")||key.equals("contactsPage")){w=columns;h=3;}
         else if(key.equals("feastPage")||key.equals("cinemaPage")||key.equals("beholderPage")||key.equals("chatGptPage")){min=columns;w=columns;h=5;}
-        return new MixedLayout.Spec(widgetGridKey(key),min,WidgetSizing.adaptive(widgetGridKey(key))?3:key.equals("mikanPage")?2:1,w,h);
+        return new MixedLayout.Spec(widgetGridKey(key),min,WidgetSizing.adaptive(widgetGridKey(key))?3:key.equals("mikanPage")||key.equals("tasksPage")||key.equals("briefingPage")||key.equals("contactsPage")?2:1,w,h);
     }
     private void renderMixedHome(LinearLayout body){
         ensureHomeSlots();int columns=prefs.getInt("columns",4),cap=slotCapacity();List<MixedLayout.Spec> specs=new ArrayList<>();
@@ -1397,6 +1405,18 @@ public class HomeActivity extends Activity {
             if(trial==null){specs.remove(specs.size()-1);fallback.add(entry);continue;}
             layout=trial;keep.addAll(layout.keySet());model.remember(layout,keep);
         }
+        // One-time migration: preserve the effective full-page appearance of
+        // formerly auto-filled dedicated workspaces by saving a real 8-row span.
+        SharedPreferences.Editor migration=prefs.edit();boolean migrated=false;
+        for(MixedLayout.Spec spec:specs)if(WidgetSizing.adaptive(spec.key)&&!prefs.getBoolean("fixedGridV2:"+spec.key,false)){
+            migration.putBoolean("fixedGridV2:"+spec.key,true);migrated=true;
+            MixedLayout.Rect old=layout.get(spec.key);
+            if(specs.size()==1&&fallback.isEmpty()&&old!=null&&old.x==0&&old.y==0&&old.w==columns){
+                MixedLayout.Rect full=new MixedLayout.Rect(0,0,columns,WidgetSizing.PAGE_ROWS);
+                if(spec.accepts(full,columns))layout.put(spec.key,full);
+            }
+        }
+        if(migrated){model.remember(layout,keep);migration.putString("mixedGridV1",model.encodePartition(false)).putString("nativeMixedGridV1",model.encodePartition(true)).apply();}
         final MixedLayout saved=model;final LinkedHashMap<String,MixedLayout.Rect> current=layout;final int pageAt=homePage;
         MixedHomeGrid grid=new MixedHomeGrid(this,columns,editingMixed,current,specs,new MixedHomeGrid.Callbacks(){
             public void changed(Map<String,MixedLayout.Rect> next){if(editingMixed&&homePage==pageAt)saveMixedChange(saved,next);}
@@ -1410,18 +1430,15 @@ public class HomeActivity extends Activity {
             NativeWidgets.Entry entry=nativeWidgets.find(spec.key);
             if(entry!=null){
                 content=nativeWidgets.view(entry);if(editingMixed)content.setContentDescription(nativeWidgets.label(entry));
-            }else if(spec.key.startsWith("widget:"))content=buildMixedWidget(spec.key.substring(7),position.w<columns);
+             }else if(spec.key.startsWith("widget:")){
+                String kind=spec.key.substring(7);content=buildMixedWidget(kind,position.w<columns);
+                if(content!=null&&!WidgetSizing.adaptive(spec.key)&&!Arrays.asList("tasksPage","briefingPage","contactsPage").contains(kind))content=WidgetBody.contain(content);
+            }
             else{App app=find(spec.key);content=app==null?text("Unavailable",11,MUTED,false):tile(app,true);}
             if(content!=null)grid.item(spec.key,content);
         }
-        if(editingMixed){body.addView(action("Close vertical gaps",grid::compact));gap(body,6);}
-        boolean fullPage=false;
-        if(!editingMixed&&specs.size()==1&&fallback.isEmpty()){
-            MixedLayout.Spec only=specs.get(0);MixedLayout.Rect rect=current.get(only.key);
-            fullPage=WidgetSizing.adaptive(only.key)&&rect!=null&&rect.x==0&&rect.y==0&&rect.w==columns;
-        }
-        if(fullPage){grid.fillPage();mixedScroll.setFillViewport(true);}
-        body.addView(grid,new LinearLayout.LayoutParams(-1,-2,fullPage?1:0));
+        mixedGrid=grid;((MixedHomeGrid.Viewport)mixedScroll).bind(grid);
+        body.addView(grid,new LinearLayout.LayoutParams(-1,-2));
         for(NativeWidgets.Entry entry:fallback)appendNativeWidget(body,entry,true);
     }
     private void appendNativeWidget(LinearLayout body,NativeWidgets.Entry entry,boolean fallback){
@@ -1471,7 +1488,9 @@ public class HomeActivity extends Activity {
         MixedLayout.Spec spec=null;for(MixedLayout.Spec item:specs)if(item.key.equals(key))spec=item;
         if(spec==null)return;
         List<MixedLayout.Rect> sizes=new ArrayList<>();List<String> labels=new ArrayList<>();
-        for(int width=spec.minW;width<=Math.min(columns,spec.maxW);width++)for(int height=spec.minH;height<=Math.min(spec.maxH,MixedLayout.nativeKey(key)||WidgetSizing.adaptive(key)?12:Math.max(4,old.h));height++){
+        MixedLayout.Rect full=new MixedLayout.Rect(0,0,columns,WidgetSizing.PAGE_ROWS);
+        if(spec.accepts(full,columns)&&MixedLayout.vacant(current,key,full,columns)){sizes.add(full);labels.add("Full page · "+columns+" × "+WidgetSizing.PAGE_ROWS+(old.x==0&&old.y==0&&old.w==columns&&old.h==WidgetSizing.PAGE_ROWS?" (current)":""));}
+        for(int width=spec.minW;width<=Math.min(columns,spec.maxW);width++)for(int height=spec.minH;height<=Math.min(spec.maxH,12);height++){
             MixedLayout.Rect rect=new MixedLayout.Rect(old.x,old.y,width,height);
             if(spec.accepts(rect,columns)&&MixedLayout.vacant(current,key,rect,columns)){sizes.add(rect);labels.add(width+" × "+height+(width==old.w&&height==old.h?" (current)":""));}
         }

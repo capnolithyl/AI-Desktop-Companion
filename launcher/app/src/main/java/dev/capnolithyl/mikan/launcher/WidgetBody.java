@@ -14,6 +14,12 @@ final class WidgetBody extends ScrollView {
         if(MeasureSpec.getMode(h)==MeasureSpec.UNSPECIFIED)h=MeasureSpec.makeMeasureSpec(dp(300),MeasureSpec.AT_MOST);
         super.onMeasure(w,h);
     }
+    /** For simpler built-ins, keep the complete content reachable inside a fixed tile. */
+    static View contain(View content){
+        WidgetBody scroll=new WidgetBody(content.getContext());
+        scroll.addView(content,new FrameLayout.LayoutParams(LayoutParams.MATCH_PARENT,LayoutParams.WRAP_CONTENT));
+        return scroll;
+    }
     static int position(LinearLayout card){
         for(int i=0;i<card.getChildCount();i++)if(card.getChildAt(i) instanceof WidgetBody)return card.getChildAt(i).getScrollY();
         return 0;

@@ -94,10 +94,11 @@ final class TaskPanel {
     private void changed(){prefs.edit().putString("localTasksV1",model.encode()).putString("taskHomeFolder",homeFolder).apply();renderCard();renderManager();onChanged.run();}
     private void browseHome(String next){
         if(!model.hasFolder(next))return;
-        homeFolder=next;taskPage=0;prefs.edit().putString("taskHomeFolder",homeFolder).apply();renderCard();
+        WidgetBody.reset(card);homeFolder=next;taskPage=0;prefs.edit().putString("taskHomeFolder",homeFolder).apply();renderCard();
     }
     private void renderCard(){
         if(card==null)return;
+        int scrollY=WidgetBody.position(card);
         int oldScroll=folderStrip!=null&&stripFolder.equals(homeFolder)?folderStrip.getScrollX():0;
         folderStrip=null;stripFolder=homeFolder;
         renderedDate=LocalDate.now();card.removeAllViews();
@@ -130,21 +131,15 @@ final class TaskPanel {
             space(card,4);
         }
         List<LocalTasks.Task> direct=model.directOpen(homeFolder);
-        int pageSize=children.isEmpty()?3:2, pages=LocalTasks.pageCount(direct.size(),pageSize);taskPage=LocalTasks.clampPage(taskPage,pages);
         if(!direct.isEmpty()){
-            for(int i=taskPage*pageSize;i<Math.min(direct.size(),(taskPage+1)*pageSize);i++)card.addView(row(direct.get(i),false));
+            for(LocalTasks.Task task:direct)card.addView(row(task,false));
         }else{
             TextView empty=text(children.isEmpty()?"All caught up ♡":"Pick a folder to see its tasks ♡",13,MUTED,false);
             empty.setPadding(dp(5),dp(12),dp(5),dp(12));card.addView(empty);
         }
-        card.addView(new View(ui),new LinearLayout.LayoutParams(1,0,1));
         LinearLayout footer=horizontal();
-        if(pages>1){
-            TextView prev=action("‹","Previous tasks",()->{taskPage--;renderCard();});prev.setEnabled(taskPage>0);prev.setAlpha(taskPage>0?1f:.35f);footer.addView(prev,new LinearLayout.LayoutParams(dp(44),dp(44)));
-            TextView page=text((taskPage+1)+"/"+pages,12,MUTED,true);footer.addView(page);
-            TextView next=action("›","Next tasks",()->{taskPage++;renderCard();});next.setEnabled(taskPage+1<pages);next.setAlpha(taskPage+1<pages?1f:.35f);footer.addView(next,new LinearLayout.LayoutParams(dp(44),dp(44)));
-        }
         half(footer,chip("Manage", "Manage projects and tasks",false,this::manage));card.addView(footer);
+        WidgetBody.wrap(card,1,1,scrollY,false);
     }
     private View row(LocalTasks.Task task,boolean full){
         LinearLayout row=horizontal();row.setPadding(0,dp(3),dp(2),dp(3));

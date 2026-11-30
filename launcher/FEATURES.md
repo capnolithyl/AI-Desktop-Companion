@@ -1,6 +1,6 @@
 # Mikan Launcher — living feature reference
 
-**Source baseline:** v1.6.2 (versionCode 70), responsive workspace widgets, 2026-11-29.
+**Source baseline:** v1.6.3 (versionCode 71), strict fixed mixed grid, 2026-11-29.
 **Development:** [PR #117](https://github.com/capnolithyl/AI-Desktop-Companion/pull/117), branch `feature/mikan-launcher-v01`. Check current branch and Gradle version before changing this document.
 **Purpose:** a free, personal, offline-first Android launcher inspired by the Mikan OS home-screen mockup. Separate from Pocket Mikan, desktop Mikan and the NAS. This document tracks the launcher only.
 
@@ -434,3 +434,6 @@ Optional page widget in both layouts: Projects / Chats / Alerts, pinned links, t
 
 ### Responsive workspace cards (v1.6.2)
 Mixed-grid ChatGPT, Heroes' Feast, Cinema and Beholder use stable span-based heights, a shared bounded scrolling body and anchored footer; a sole full-width workspace at the top of its page fills the remaining viewport automatically (normal mode). ChatGPT shows all locally available items by scrolling instead of three-at-a-time paging; grocery/recipe batches expanded to 12. Cinema and Beholder rows stretch in spare space. Inner vertical scrolling takes priority when the touched list can scroll in that direction; horizontal page navigation preserved. Resize menu offers up to 12 rows; other tiles retain existing behavior. Edit mode shows stable grid spans, not automatic full-page viewport sizing. No project import fix in this release. CI/device validation pending.
+
+### Strict grid geometry (v1.6.3)
+All mixed-layout tiles use eight equal viewport-relative rows per screen, with exact width/height, no intrinsic-content inflation and the same viewport in edit and normal modes. More than eight rows scroll vertically. All resize menus offer valid spans through 12 and a Full page option when vacant. Existing dedicated auto-fill workspace widgets migrate once to a real 8-row span; other saved placements remain, subject to valid minimum spans. Editor tools moved into header overflow so grid is not displaced. Swipe tile bodies to scroll; hold body or drag top-left grip to move, bottom-right resize; edge auto-scroll during drag. Tasks now scroll all direct open tasks, folder strip and anchored Manage; briefing/contacts use scrollable bodies; simpler built-ins use bounded scrolling wrappers. Hosted Android widget rendering remains provider-controlled. Legacy section layout is not a fixed grid. Geometry regression tests updated. CI and device validation pending.

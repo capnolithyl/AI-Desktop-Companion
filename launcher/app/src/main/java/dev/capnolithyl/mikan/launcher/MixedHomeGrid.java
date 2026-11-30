@@ -16,9 +16,10 @@ import android.view.View;
 import android.view.ViewGroup;
 import android.widget.FrameLayout;
 import android.widget.TextView;
+import android.widget.ScrollView;
 import java.util.*;
 
-/** Scrollable grid with content-aware row heights. Editing handles do not intercept normal widget actions. */
+/** Fixed viewport-relative grid. Widgets never resize other tiles through content changes. */
 final class MixedHomeGrid extends ViewGroup {
     interface Callbacks {void changed(Map<String,MixedLayout.Rect> layout);void rejected();void editItem(String key);void removeItem(String key);}
     private final Map<String,MixedLayout.Rect> positions;
@@ -26,9 +27,18 @@ final class MixedHomeGrid extends ViewGroup {
     private final Map<View,String> keys=new LinkedHashMap<>();
     private final Map<View,View> contents=new HashMap<>();
     private final int columns;private final boolean editing;private final Callbacks callbacks;
-    private int[] edges;private int rows;private boolean fillPage;private MixedLayout.Rect preview;private boolean valid;
+    private int[] edges;private int rows;private int viewportHeight;private Viewport viewport;private MixedLayout.Rect preview;private boolean valid;
     private String selected;private float downX,downY;
     private boolean placing;
+    private int edgeVelocity;private Drag activeDrag;private float dragX,dragScreenY;
+    private final Runnable autoScroll=new Runnable(){public void run(){
+        if(edgeVelocity==0||activeDrag==null||viewport==null||!isAttachedToWindow())return;
+        int before=viewport.getScrollY();viewport.scrollBy(0,edgeVelocity);
+        if(before!=viewport.getScrollY()){
+            int[] loc=new int[2];getLocationOnScreen(loc);preview=candidate(activeDrag,dragX,dragScreenY-loc[1]);checkPreview(activeDrag);invalidate();
+        }
+        postOnAnimation(this);
+    }};
     private final Paint paint=new Paint(Paint.ANTI_ALIAS_FLAG);
     private static final class Drag {
         final String key;final boolean resize;final float gripX,gripY;
@@ -37,10 +47,34 @@ final class MixedHomeGrid extends ViewGroup {
     MixedHomeGrid(Context c,int columns,boolean editing,Map<String,MixedLayout.Rect> positions,List<MixedLayout.Spec> specs,Callbacks callbacks){
         super(c);this.columns=columns;this.editing=editing;this.positions=new LinkedHashMap<>(positions);this.callbacks=callbacks;
         for(MixedLayout.Spec spec:specs)this.specs.put(spec.key,spec);
-        rows=1;for(MixedLayout.Rect rect:positions.values())rows=Math.max(rows,rect.y+rect.h);if(editing)rows=Math.min(MixedLayout.ROW_LIMIT,rows+2);
+        rows=1;for(MixedLayout.Rect rect:positions.values())rows=Math.max(rows,rect.y+rect.h);if(editing)rows=Math.min(MixedLayout.ROW_LIMIT,Math.max(WidgetSizing.PAGE_ROWS,rows+2));
         setWillNotDraw(false);setClipChildren(false);
     }
-    void fillPage(){fillPage=true;}
+    /** Supplies the same bounded viewport height in normal and edit mode before child measurement. */
+    static final class Viewport extends ScrollView {
+        private MixedHomeGrid grid;
+        Viewport(Context c){super(c);setFillViewport(false);}
+        void bind(MixedHomeGrid next){grid=next;next.viewport=this;requestLayout();}
+        @Override protected void onMeasure(int w,int h){
+            if(grid!=null)grid.viewportHeight=Math.max(1,MeasureSpec.getSize(h)-getPaddingTop()-getPaddingBottom());
+            super.onMeasure(w,h);
+        }
+    }
+    private void checkPreview(Drag drag){
+        MixedLayout.Spec spec=specs.get(drag.key);
+        valid=preview!=null&&spec!=null&&spec.accepts(preview,columns)&&MixedLayout.vacant(positions,drag.key,preview,columns);
+    }
+    private void stopAutoScroll(){edgeVelocity=0;activeDrag=null;removeCallbacks(autoScroll);}
+    private void updateAutoScroll(Drag drag,float x,float y){
+        if(viewport==null)return;
+        int[] a=new int[2],b=new int[2];getLocationOnScreen(a);viewport.getLocationOnScreen(b);
+        float local=a[1]+y-b[1];dragX=x;dragScreenY=a[1]+y;activeDrag=drag;
+        int band=dp(56),v=0;
+        if(local<band)v=-Math.max(1,Math.min(dp(20),(int)((band-local)/3)));
+        else if(local>viewport.getHeight()-band)v=Math.max(1,Math.min(dp(20),(int)((local-viewport.getHeight()+band)/3)));
+        if(v!=edgeVelocity){edgeVelocity=v;removeCallbacks(autoScroll);if(v!=0)postOnAnimation(autoScroll);}
+    }
+    @Override protected void onDetachedFromWindow(){stopAutoScroll();super.onDetachedFromWindow();}
     private int dp(float n){return Math.round(n*getResources().getDisplayMetrics().density);}
     private GradientDrawable outline(int color){GradientDrawable d=new GradientDrawable();d.setColor(0x00000000);d.setCornerRadius(dp(12));d.setStroke(dp(1),color);return d;}
     void item(String key,View content){
@@ -51,7 +85,7 @@ final class MixedHomeGrid extends ViewGroup {
         // put them above the editor's touch surface (or its resize/remove controls).
         FrameLayout contentLayer=new FrameLayout(getContext());
         boolean nativeWidget=MixedLayout.nativeKey(key);
-        int contentHeight=key.startsWith("widget:")?-1:-2;
+        int contentHeight=-1;
         contentLayer.addView(content,new FrameLayout.LayoutParams(-1,contentHeight,Gravity.TOP));
         frame.addView(contentLayer,new FrameLayout.LayoutParams(-1,contentHeight,Gravity.TOP));
         if(editing){
@@ -59,10 +93,17 @@ final class MixedHomeGrid extends ViewGroup {
             View move=new View(getContext());move.setBackground(outline(0xbaffbf88));move.setContentDescription("Move "+key);move.setFocusable(true);
             move.setElevation(dp(2));
             move.setOnClickListener(v->select(key));
-            installMoveGesture(move,frame,key);
+            // Ordinary swipes over the tile are free to scroll the parent.
+            // Hold the body to move, or drag the explicit top-left handle.
+            final float[] grip={0,0};
+            move.setOnTouchListener((v,e)->{if(e.getActionMasked()==MotionEvent.ACTION_DOWN){grip[0]=e.getX();grip[1]=e.getY();}return false;});
+            move.setOnLongClickListener(v->start(frame,key,false,grip[0],grip[1]));
             frame.addView(move,new FrameLayout.LayoutParams(-1,-1));
+            TextView mover=new TextView(getContext());mover.setText("⠿");mover.setTextColor(0xffffe9d5);mover.setTextSize(18);mover.setGravity(Gravity.CENTER);mover.setContentDescription("Drag "+key);mover.setBackground(controlBackground());mover.setElevation(dp(4));mover.setFocusable(true);mover.setOnClickListener(v->select(key));
+            installMoveGesture(mover,frame,key);
+            frame.addView(mover,new FrameLayout.LayoutParams(dp(36),dp(36),Gravity.TOP|Gravity.LEFT));
             if(key.startsWith("widget:")){
-                TextView handle=new TextView(getContext());handle.setText("↘");handle.setTextColor(0xffffe9d5);handle.setTextSize(17);handle.setGravity(Gravity.CENTER);handle.setContentDescription("Resize "+key);handle.setBackground(controlBackground());handle.setElevation(dp(4));handle.setFocusable(true);handle.setOnClickListener(v->callbacks.editItem(key));handle.setOnLongClickListener(v->start(frame,key,true,frame.getWidth()/2f,frame.getHeight()/2f));
+                TextView handle=new TextView(getContext());handle.setText("↘");handle.setTextColor(0xffffe9d5);handle.setTextSize(17);handle.setGravity(Gravity.CENTER);handle.setContentDescription("Resize "+key);handle.setBackground(controlBackground());handle.setElevation(dp(4));handle.setFocusable(true);handle.setOnClickListener(v->callbacks.editItem(key));handle.setOnLongClickListener(v->start(frame,key,true,frame.getWidth()-dp(18),frame.getHeight()-dp(18)));
                 FrameLayout.LayoutParams hp=new FrameLayout.LayoutParams(dp(36),dp(36),Gravity.BOTTOM|Gravity.RIGHT);frame.addView(handle,hp);
             }
             if(!key.startsWith("widget:")||nativeWidget){
@@ -107,7 +148,7 @@ final class MixedHomeGrid extends ViewGroup {
     }
     private void select(String key){
         selected=key.equals(selected)?null:key;invalidate();
-        if(selected!=null)Toast.makeText(getContext(),"Drag this tile, or tap an empty destination.",Toast.LENGTH_SHORT).show();
+        if(selected!=null)Toast.makeText(getContext(),"Use the drag handle, hold the tile, or tap an empty destination.",Toast.LENGTH_SHORT).show();
     }
     void compact(){if(editing){selected=null;callbacks.changed(MixedLayout.compact(positions,columns));}}
     private boolean start(View frame,String key,boolean resize,float gripX,float gripY){
@@ -123,28 +164,9 @@ final class MixedHomeGrid extends ViewGroup {
         return frame.startDragAndDrop(ClipData.newPlainText("mikan-grid",key),shadow,new Drag(key,resize,px,py),0);
     }
     @Override protected void onMeasure(int widthSpec,int heightSpec){
-        int width=MeasureSpec.getSize(widthSpec);int[] heights=new int[rows];Arrays.fill(heights,dp(44));
-        for(Map.Entry<View,String> entry:keys.entrySet()){
-            MixedLayout.Rect r=positions.get(entry.getValue());View v=entry.getKey();
-            int childWidth=Math.max(1,(r.x+r.w)*width/columns-r.x*width/columns-dp(6));
-            // Hosted RemoteViews fill the final exact grid rectangle; their intrinsic
-            // measurement must not force a row larger than the user's chosen span.
-            if(MixedLayout.nativeKey(entry.getValue()))continue;
-            if(WidgetSizing.adaptive(entry.getValue())){
-                WidgetSizing.ensureHeight(heights,r.y,r.h,WidgetSizing.adaptiveHeight(r.h,dp(82)));
-                continue;
-            }
-            // Measure natural content directly, not the MATCH_PARENT frame or edit handles.
-            // The second pass then gives every widget its full exact rectangle.
-            View content=contents.get(v);content.measure(MeasureSpec.makeMeasureSpec(childWidth,MeasureSpec.EXACTLY),MeasureSpec.makeMeasureSpec(0,MeasureSpec.UNSPECIFIED));
-            MixedLayout.Spec spec=specs.get(entry.getValue());
-            int need=WidgetSizing.requiredHeight(content.getMeasuredHeight()+dp(6),r.h,spec==null?r.h:spec.h,dp(44));
-            WidgetSizing.ensureHeight(heights,r.y,r.h,need);
-        }
-        // For a dedicated workspace page, the outer fillViewport remeasure
-        // provides the exact remaining space between header and dock.
-        if(fillPage){int mode=MeasureSpec.getMode(heightSpec);int target=mode==MeasureSpec.EXACTLY?MeasureSpec.getSize(heightSpec):dp(180);WidgetSizing.fitExact(heights,Math.max(1,target));}
-        edges=new int[rows+1];for(int y=0;y<rows;y++)edges[y+1]=edges[y]+heights[y];
+        int width=MeasureSpec.getSize(widthSpec);
+        int height=viewportHeight>0?viewportHeight:dp(640);
+        edges=new int[rows+1];for(int y=0;y<=rows;y++)edges[y]=WidgetSizing.edge(y,height);
         for(Map.Entry<View,String> entry:keys.entrySet()){
             MixedLayout.Rect r=positions.get(entry.getValue());entry.getKey().measure(MeasureSpec.makeMeasureSpec(Math.max(1,(r.x+r.w)*width/columns-r.x*width/columns-dp(6)),MeasureSpec.EXACTLY),MeasureSpec.makeMeasureSpec(Math.max(1,edges[r.y+r.h]-edges[r.y]-dp(6)),MeasureSpec.EXACTLY));
         }
@@ -227,16 +249,15 @@ final class MixedHomeGrid extends ViewGroup {
             case DragEvent.ACTION_DRAG_STARTED:selected=null;placing=false;invalidate();return true;
             case DragEvent.ACTION_DRAG_LOCATION:
             case DragEvent.ACTION_DROP:
-                preview=candidate(drag,event.getX(),event.getY());
-                MixedLayout.Spec spec=specs.get(drag.key);
-                valid=preview!=null&&spec!=null&&spec.accepts(preview,columns)&&MixedLayout.vacant(positions,drag.key,preview,columns);
+                if(event.getAction()==DragEvent.ACTION_DRAG_LOCATION)updateAutoScroll(drag,event.getX(),event.getY());else stopAutoScroll();
+                preview=candidate(drag,event.getX(),event.getY());checkPreview(drag);
                 if(event.getAction()==DragEvent.ACTION_DROP){
                     if(valid){positions.put(drag.key,preview);Map<String,MixedLayout.Rect> next=new LinkedHashMap<>(positions);post(()->callbacks.changed(next));}
                     else post(callbacks::rejected);
                     preview=null;
                 }invalidate();return true;
             case DragEvent.ACTION_DRAG_EXITED:
-            case DragEvent.ACTION_DRAG_ENDED:preview=null;invalidate();return true;
+            case DragEvent.ACTION_DRAG_ENDED:stopAutoScroll();preview=null;invalidate();return true;
             default:return true;
         }
     }
