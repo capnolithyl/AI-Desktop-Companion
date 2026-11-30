@@ -437,7 +437,7 @@ public class HomeActivity extends Activity {
             else{View blank=new View(this);if(editingMixed)blank.setOnClickListener(v->chooseDockSlot(dockSlot));blank.setOnLongClickListener(v->{openHomeEditor();return true;});dock.addView(blank,new LinearLayout.LayoutParams(0,dp(56),1));}
         }
         LinearLayout nav=horizontal();nav.setGravity(Gravity.CENTER);int count=pageCount();
-        if(spatialPages()&&count>1){page.addView(spatialNavigation());gap(page,compactSpacing?1:4);}
+        if(spatialPages()){page.addView(spatialNavigation());gap(page,compactSpacing?1:4);}
         else if(count>1){
         LinearLayout dots=horizontal();dots.setGravity(Gravity.CENTER);
         if(count>8){
@@ -1853,12 +1853,16 @@ public class HomeActivity extends Activity {
     }
     private View spatialNavigation(){
         LinearLayout row=horizontal();row.setGravity(Gravity.CENTER);
-        String name=pageNames().custom(homePage);TextView map=text("▦  "+(name.isEmpty()?"":name+" · ")+(homePage+1)+"/"+pageCount(),13,PEACH,true);map.setSingleLine(true);map.setEllipsize(android.text.TextUtils.TruncateAt.END);map.setMaxWidth(dp(280));
-        map.setGravity(Gravity.CENTER);map.setPadding(dp(8),0,dp(8),0);map.setBackground(panelShape(14));
-        map.setContentDescription("Open page map, "+pageLabel(homePage)+", "+(homePage+1)+" of "+pageCount());
-        map.setFocusable(true);map.setOnClickListener(v->openSpatialMap(false));
-        map.setOnLongClickListener(v->{openSpatialMap(true);return true;});
-        row.addView(map,new LinearLayout.LayoutParams(-2,dp(38)));
+        LinearLayout pill=horizontal();pill.setGravity(Gravity.CENTER_VERTICAL);pill.setPadding(dp(8),0,dp(10),0);pill.setBackground(panelShape(14));pill.setForeground(MikanTheme.ripple(this,14));
+        HomeMapMiniature mini=new HomeMapMiniature(this,spatialMap().miniature(homePage));
+        pill.addView(mini,new LinearLayout.LayoutParams(dp(30),dp(30)));
+        TextView label=text(pageLabel(homePage)+" · "+(homePage+1)+"/"+pageCount(),13,PEACH,true);
+        label.setSingleLine(true);label.setEllipsize(android.text.TextUtils.TruncateAt.END);
+        label.setMaxWidth(dp(Math.max(64,Math.min(220,getResources().getConfiguration().screenWidthDp-100))));
+        LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(-2,-2);lp.leftMargin=dp(8);pill.addView(label,lp);
+        pill.setContentDescription("Open page map, "+pageLabel(homePage)+", "+(homePage+1)+" of "+pageCount()+". Hold to arrange.");
+        pill.setFocusable(true);pill.setOnClickListener(v->openSpatialMap(false));pill.setOnLongClickListener(v->{openSpatialMap(true);return true;});
+        row.addView(pill,new LinearLayout.LayoutParams(-2,dp(38)));
         return row;
     }
     private void openSpatialMap(boolean arrange){

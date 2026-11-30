@@ -17,6 +17,17 @@ public final class HomePageMapTest {
         check(HomePageMap.resolve(added.encode(),6).encode().equals(added.encode()));
         for(int cell=0;cell<HomePageMap.CAPACITY;cell++)if(added.at(cell)<0)check(added.append(cell));
         check(added.count()==25&&!added.append(0));
+        byte[] mini=m.miniature(0);
+        check(mini.length==25&&mini[17]==2&&mini[12]==1&&mini[14]==1&&mini[13]==0);
+        byte[] movedHighlight=m.miniature(2);
+        check(movedHighlight[12]==2&&movedHighlight[17]==1);
+        byte[] sparseMini=HomePageMap.resolve("0,4,24",3).miniature(2);
+        check(sparseMini[0]==1&&sparseMini[4]==1&&sparseMini[24]==2&&sparseMini[12]==0);
+        byte[] single=HomePageMap.resolve("",1).miniature(0);
+        check(single[12]==2&&single[13]==0);
+        byte[] full=added.miniature(5);int occupied=0,highlighted=0;
+        for(byte state:full){if(state!=0)occupied++;if(state==2)highlighted++;}
+        check(occupied==25&&highlighted==1);
         HomePageMap removed=HomePageMap.resolve(m.without(1),4);
         check(removed.cell(0)==17&&removed.cell(1)==12&&removed.cell(2)==11);
         HomePageMap repaired=HomePageMap.resolve("12,12,999,bad",25);

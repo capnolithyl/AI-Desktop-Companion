@@ -32,6 +32,12 @@ final class HomePageMap {
     int cell(int page){return page>=0&&page<cells.length?cells[page]:-1;}
     int at(int cell){for(int i=0;i<cells.length;i++)if(cells[i]==cell)return i;return -1;}
     int count(){return cells.length;}
+    /** Same absolute 5x5 positions as the full map: 0 empty, 1 occupied, 2 current. */
+    byte[] miniature(int current){
+        byte[] result=new byte[CAPACITY];
+        for(int i=0;i<cells.length;i++)result[cells[i]]=(byte)(i==current?2:1);
+        return result;
+    }
     int neighbor(int page,int dx,int dy){return neighbor(page,dx,dy,false);}
     int neighbor(int page,int dx,int dy,boolean wrap){
         int cell=cell(page);if(cell<0||Math.abs(dx)+Math.abs(dy)!=1)return -1;
