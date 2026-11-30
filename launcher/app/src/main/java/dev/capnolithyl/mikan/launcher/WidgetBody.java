@@ -8,33 +8,17 @@ import java.util.*;
 /** Shared fixed-chrome / flexible scroll body for multi-view native panels. */
 final class WidgetBody extends ScrollView {
     private WidgetBody(Context c){super(c);setFillViewport(true);setVerticalScrollBarEnabled(true);setNestedScrollingEnabled(false);}
-    private float startX,startY;
-    private boolean startUp,startDown,axisChosen;
     private void reserveParent(boolean reserve){
-        // Never call this ViewGroup's own requestDisallowInterceptTouchEvent:
-        // that disables its onInterceptTouchEvent and leaves clickable rows
-        // holding the gesture instead of allowing ScrollView to drag.
+        // Only reserve ancestors; this ScrollView must still intercept row swipes.
         ViewParent parent=getParent();
         if(parent!=null)parent.requestDisallowInterceptTouchEvent(reserve);
     }
+    boolean hasOverflow(){return canScrollVertically(-1)||canScrollVertically(1);}
     @Override public boolean dispatchTouchEvent(MotionEvent event){
         int action=event.getActionMasked();
-        if(action==MotionEvent.ACTION_DOWN){
-            startX=event.getX();startY=event.getY();axisChosen=false;
-            startUp=canScrollVertically(-1);startDown=canScrollVertically(1);
-            if(startUp||startDown)reserveParent(true);
-        }else if(action==MotionEvent.ACTION_MOVE&&!axisChosen){
-            float dx=event.getX()-startX,dy=event.getY()-startY;
-            int slop=ViewConfiguration.get(getContext()).getScaledTouchSlop();
-            if(Math.abs(dy)>slop&&Math.abs(dy)>Math.abs(dx)){
-                axisChosen=true;
-                // Keep ownership for the entire drag once it starts moving a
-                // list. Only a new outward gesture at an edge can go to Home.
-                reserveParent(dy<0?startDown:startUp);
-            }else if(Math.abs(dx)>slop&&Math.abs(dx)>Math.abs(dy)){
-                axisChosen=true;
-            }
-        }
+        if(action==MotionEvent.ACTION_DOWN&&hasOverflow())reserveParent(true);
+        // A touch in an overflowing body owns the entire vertical gesture, even
+        // at the top/bottom edge. No mid-gesture handoff to the outer viewport.
         try{return super.dispatchTouchEvent(event);}
         finally{if(action==MotionEvent.ACTION_UP||action==MotionEvent.ACTION_CANCEL)reserveParent(false);}
     }
@@ -49,6 +33,10 @@ final class WidgetBody extends ScrollView {
         WidgetBody scroll=new WidgetBody(content.getContext());
         scroll.addView(content,new FrameLayout.LayoutParams(LayoutParams.MATCH_PARENT,LayoutParams.WRAP_CONTENT));
         return scroll;
+    }
+    static WidgetBody bodyOf(LinearLayout card){
+        if(card!=null)for(int i=0;i<card.getChildCount();i++)if(card.getChildAt(i) instanceof WidgetBody)return (WidgetBody)card.getChildAt(i);
+        return null;
     }
     static int position(LinearLayout card){
         for(int i=0;i<card.getChildCount();i++)if(card.getChildAt(i) instanceof WidgetBody)return card.getChildAt(i).getScrollY();
@@ -75,10 +63,13 @@ final class WidgetBody extends ScrollView {
     /** Only vertical gestures starting over a scrollable body take priority over page swipes. */
     static boolean hit(View view,float x,float y){
         if(view==null||!view.isShown())return false;
-        android.graphics.Rect local=new android.graphics.Rect();
-        if(!view.getLocalVisibleRect(local))return false;
-        int[] screen=new int[2];view.getLocationOnScreen(screen);
-        return local.contains((int)Math.floor(x-screen[0]),(int)Math.floor(y-screen[1]));
+        // Global bounds are clipped in root-view coordinates; raw MotionEvent
+        // positions are screen coordinates. Do not use local visible bounds
+        // (they include a ScrollView's content scroll offset).
+        android.graphics.Rect visible=new android.graphics.Rect();
+        if(!view.getGlobalVisibleRect(visible))return false;
+        int[] origin=new int[2];view.getRootView().getLocationOnScreen(origin);
+        return visible.contains((int)Math.floor(x-origin[0]),(int)Math.floor(y-origin[1]));
     }
     static WidgetBody at(View view,float x,float y){
         if(!hit(view,x,y))return null;

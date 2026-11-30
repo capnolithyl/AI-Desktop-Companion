@@ -1,6 +1,6 @@
 # Mikan Launcher — living feature reference
 
-**Source baseline:** v1.6.5 (versionCode 73), inner scroll gesture fix and optional task pagination, 2026-11-29.
+**Source baseline:** v1.6.6 (versionCode 74), vertical widget gesture ownership, 2026-11-29.
 **Development:** [PR #117](https://github.com/capnolithyl/AI-Desktop-Companion/pull/117), branch `feature/mikan-launcher-v01`. Check current branch and Gradle version before changing this document.
 **Purpose:** a free, personal, offline-first Android launcher inspired by the Mikan OS home-screen mockup. Separate from Pocket Mikan, desktop Mikan and the NAS. This document tracks the launcher only.
 
@@ -441,3 +441,5 @@ All mixed-layout tiles use eight equal viewport-relative rows per screen, with e
 - v1.6.4 follow-up: invalidate grid and scroll body measurement on viewport size changes; inner scrolling claims gestures when it can scroll and releases at the edge. No additional geometry change.
 
 - v1.6.5: owner confirms fixed grid substantially improved, reports difficulty scrolling Tasks. WidgetBody now reserves ancestor interception only (never disables its own ScrollView interception), retains directional ownership during a list drag, and uses clipped local bounds translated from screen coordinates for gesture hit testing, including task folder strips. Tasks defaults to continuous scrolling; optional pagination (3 task rows without folders, 2 with folders) via widget overflow or Settings > Widgets; fixed grid size unaffected and overflow still reachable by scrolling for small spans. Preference saved and included in layout backup. Device touch verification pending.
+
+- v1.6.6: owner reports downward task scrolling works but returning upward fails on a lower spatial-map page. Correct hit testing by comparing screen touch coordinates with clipped root-relative visible rectangles translated to screen space, not ScrollView content-relative rectangles. An overflowing widget body owns vertical swipes in both directions, even at its edges; direct task body hit check supplements recursive hit detection. Horizontal page swipes retained, vertical navigation remains available outside overflowing bodies (e.g. card header or empty grid); no handoff at list edges. Pagination remains selectable; grid geometry unchanged. Added pure spatial gesture policy regression checks. CI/device touch validation pending.

@@ -20,6 +20,14 @@ public final class HomePageMapTest {
         check(HomePageMap.axis(100,20,8)==1&&HomePageMap.axis(10,100,8)==2&&HomePageMap.axis(50,50,8)==0);
         check(HomePageMap.verticalAllowed(-100,true,true,false)&&HomePageMap.verticalAllowed(100,true,false,true));
         check(!HomePageMap.verticalAllowed(-100,true,false,true)&&!HomePageMap.verticalAllowed(100,true,true,false)&&!HomePageMap.verticalAllowed(100,false,false,false));
+        // A scrollable widget owns vertical gestures in BOTH directions, even
+        // at an edge and on the bottom/top row of a wrapping spatial map.
+        for(boolean up:new boolean[]{false,true})for(boolean down:new boolean[]{false,true}){
+            check(!HomePageMap.verticalAllowed(100,true,up,down,true));
+            check(!HomePageMap.verticalAllowed(-100,true,up,down,true));
+        }
+        check(HomePageMap.verticalAllowed(100,true,false,false,false));
+        check(HomePageMap.verticalAllowed(-100,true,false,false,false));
         HomePageMap loop=HomePageMap.resolve("12,13,17,11,7",5);
         check(loop.neighbor(1,1,0,true)==3&&loop.neighbor(3,-1,0,true)==1);
         check(loop.neighbor(2,0,1,true)==4&&loop.neighbor(4,0,-1,true)==2);

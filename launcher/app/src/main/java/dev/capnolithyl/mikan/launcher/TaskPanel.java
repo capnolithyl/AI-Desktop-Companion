@@ -63,6 +63,10 @@ final class TaskPanel {
     boolean isFolderStripTouch(float x,float y){
         return WidgetBody.hit(folderStrip,x,y);
     }
+    boolean ownsVerticalTouch(float x,float y){
+        WidgetBody body=WidgetBody.bodyOf(card);
+        return body!=null&&body.hasOverflow()&&WidgetBody.hit(body,x,y);
+    }
     boolean paginated(){return prefs.getBoolean("taskWidgetPagination",false);}
     void setPaginated(boolean enabled){
         prefs.edit().putBoolean("taskWidgetPagination",enabled).apply();

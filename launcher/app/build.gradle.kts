@@ -11,8 +11,8 @@ android {
         applicationId = "dev.capnolithyl.mikan.launcher"
         minSdk = 26
         targetSdk = 35
-        versionCode = 73
-        versionName = "1.6.5"
+        versionCode = 74
+        versionName = "1.6.6"
     }
     signingConfigs {
         if (signing.isNotEmpty()) create("personal") {

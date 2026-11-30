@@ -114,6 +114,9 @@ final class HomePageMap {
         return 0;
     }
     static boolean verticalAllowed(float dy,boolean inViewport,boolean canScrollUp,boolean canScrollDown){
-        return inViewport&&(dy>0&&!canScrollUp||dy<0&&!canScrollDown);
+        return verticalAllowed(dy,inViewport,canScrollUp,canScrollDown,false);
+    }
+    static boolean verticalAllowed(float dy,boolean inViewport,boolean canScrollUp,boolean canScrollDown,boolean widgetOwnsTouch){
+        return !widgetOwnsTouch&&inViewport&&(dy>0&&!canScrollUp||dy<0&&!canScrollDown);
     }
 }

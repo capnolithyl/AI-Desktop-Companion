@@ -116,7 +116,7 @@ public class HomeActivity extends Activity {
     private float touchX,touchY;
     private boolean seekGesture,pageDragging,pageGestureBlocked;
     private int pageDragAxis;
-    private boolean pageStartInViewport,pageStartCanScrollUp,pageStartCanScrollDown;
+    private boolean pageStartInViewport,pageStartCanScrollUp,pageStartCanScrollDown,pageStartWidgetScroll;
     private ScrollView homeScroll;
     private FrameLayout homeViewport;
     private final HomePageMotion pageMotion=new HomePageMotion();
@@ -1803,7 +1803,7 @@ public class HomeActivity extends Activity {
         else if(old!=null)old.release();
     }
     private void resetPageGesture(){
-        pageDragging=false;pageGestureBlocked=false;seekGesture=false;pageDragAxis=0;pageStartInViewport=false;pageStartCanScrollUp=false;pageStartCanScrollDown=false;
+        pageDragging=false;pageGestureBlocked=false;seekGesture=false;pageDragAxis=0;pageStartInViewport=false;pageStartCanScrollUp=false;pageStartCanScrollDown=false;pageStartWidgetScroll=false;
         HomePageMotion.reset(homeScroll);
     }
     private void cancelPageTouch(MotionEvent event){
@@ -1975,7 +1975,11 @@ public class HomeActivity extends Activity {
         if(action==MotionEvent.ACTION_DOWN){
             pageMotion.finish();resetPageGesture();touchX=event.getX();touchY=event.getY();
             pageStartInViewport=touchInside(homeViewport,event.getRawX(),event.getRawY());
-            if(homeScroll!=null){pageStartCanScrollUp=homeScroll.canScrollVertically(-1);pageStartCanScrollDown=homeScroll.canScrollVertically(1);WidgetBody inner=WidgetBody.at(homeScroll,event.getRawX(),event.getRawY());if(inner!=null){pageStartCanScrollUp|=inner.canScrollVertically(-1);pageStartCanScrollDown|=inner.canScrollVertically(1);}}
+            if(homeScroll!=null){
+                pageStartCanScrollUp=homeScroll.canScrollVertically(-1);pageStartCanScrollDown=homeScroll.canScrollVertically(1);
+                WidgetBody inner=WidgetBody.at(homeScroll,event.getRawX(),event.getRawY());
+                pageStartWidgetScroll=(inner!=null&&inner.hasOverflow())||(tasks!=null&&tasks.ownsVerticalTouch(event.getRawX(),event.getRawY()));
+            }
             seekGesture=(music!=null&&music.isSeekTouch(event.getRawX(),event.getRawY()))||nativeWidgets.isTouch(event.getRawX(),event.getRawY())||(tasks!=null&&tasks.isFolderStripTouch(event.getRawX(),event.getRawY()));
         }
         if(action==MotionEvent.ACTION_POINTER_DOWN){
@@ -1991,7 +1995,7 @@ public class HomeActivity extends Activity {
                     if(axis==1&&pageCount()>1){pageDragAxis=1;pageDragging=true;cancelPageTouch(event);}
                     else if(axis==2){
                         int target=pageNeighbor(0,dy<0?1:-1);
-                        if(target>=0&&HomePageMap.verticalAllowed(dy,pageStartInViewport,pageStartCanScrollUp,pageStartCanScrollDown)){pageDragAxis=2;pageDragging=true;cancelPageTouch(event);}
+                        if(target>=0&&HomePageMap.verticalAllowed(dy,pageStartInViewport,pageStartCanScrollUp,pageStartCanScrollDown,pageStartWidgetScroll)){pageDragAxis=2;pageDragging=true;cancelPageTouch(event);}
                         else pageGestureBlocked=true;
                     }else if(Math.abs(dy)>slop*2&&Math.abs(dy)>=Math.abs(dx))pageGestureBlocked=true;
                 }else if(Math.abs(dy)>slop&&Math.abs(dy)>=Math.abs(dx))pageGestureBlocked=true;
@@ -2018,7 +2022,7 @@ public class HomeActivity extends Activity {
             pageDragAxis=0;
             return true;
         }
-        if(action==MotionEvent.ACTION_UP&&!seekGesture&&(!spatialPages()||!pageStartInViewport)&&root!=null&&touchY>root.getHeight()-dp(180)&&touchY-event.getY()>dp(70)&&Math.abs(dx)<dp(90)){
+        if(action==MotionEvent.ACTION_UP&&!seekGesture&&!pageStartWidgetScroll&&(!spatialPages()||!pageStartInViewport)&&root!=null&&touchY>root.getHeight()-dp(180)&&touchY-event.getY()>dp(70)&&Math.abs(dx)<dp(90)){
             cancelPageTouch(event);showDrawer();return true;
         }
         if(action==MotionEvent.ACTION_CANCEL)resetPageGesture();
