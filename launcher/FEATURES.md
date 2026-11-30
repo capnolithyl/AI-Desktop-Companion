@@ -1,6 +1,6 @@
 # Mikan Launcher — living feature reference
 
-**Source baseline:** v1.6.4 (versionCode 72), strict fixed mixed grid, 2026-11-29.
+**Source baseline:** v1.6.5 (versionCode 73), inner scroll gesture fix and optional task pagination, 2026-11-29.
 **Development:** [PR #117](https://github.com/capnolithyl/AI-Desktop-Companion/pull/117), branch `feature/mikan-launcher-v01`. Check current branch and Gradle version before changing this document.
 **Purpose:** a free, personal, offline-first Android launcher inspired by the Mikan OS home-screen mockup. Separate from Pocket Mikan, desktop Mikan and the NAS. This document tracks the launcher only.
 
@@ -439,3 +439,5 @@ Mixed-grid ChatGPT, Heroes' Feast, Cinema and Beholder use stable span-based hei
 All mixed-layout tiles use eight equal viewport-relative rows per screen, with exact width/height, no intrinsic-content inflation and the same viewport in edit and normal modes. More than eight rows scroll vertically. All resize menus offer valid spans through 12 and a Full page option when vacant. Existing dedicated auto-fill workspace widgets migrate once to a real 8-row span; other saved placements remain, subject to valid minimum spans. Editor tools moved into header overflow so grid is not displaced. Swipe tile bodies to scroll; hold body or drag top-left grip to move, bottom-right resize; edge auto-scroll during drag. Tasks now scroll all direct open tasks, folder strip and anchored Manage; briefing/contacts use scrollable bodies; simpler built-ins use bounded scrolling wrappers. Hosted Android widget rendering remains provider-controlled. Legacy section layout is not a fixed grid. Geometry regression tests updated. CI and device validation pending.
 
 - v1.6.4 follow-up: invalidate grid and scroll body measurement on viewport size changes; inner scrolling claims gestures when it can scroll and releases at the edge. No additional geometry change.
+
+- v1.6.5: owner confirms fixed grid substantially improved, reports difficulty scrolling Tasks. WidgetBody now reserves ancestor interception only (never disables its own ScrollView interception), retains directional ownership during a list drag, and uses clipped local bounds translated from screen coordinates for gesture hit testing, including task folder strips. Tasks defaults to continuous scrolling; optional pagination (3 task rows without folders, 2 with folders) via widget overflow or Settings > Widgets; fixed grid size unaffected and overflow still reachable by scrolling for small spans. Preference saved and included in layout backup. Device touch verification pending.

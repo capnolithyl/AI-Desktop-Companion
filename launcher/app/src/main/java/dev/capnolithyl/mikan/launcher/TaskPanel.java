@@ -61,9 +61,18 @@ final class TaskPanel {
     BriefingRules.TaskSummary summary(LocalDate today){return BriefingRules.tasks(model.ordered(),today);}
     void detach(){card=null;folderStrip=null;renderedDate=null;}
     boolean isFolderStripTouch(float x,float y){
-        if(folderStrip==null||!folderStrip.isShown())return false;
-        int[] location=new int[2];folderStrip.getLocationOnScreen(location);
-        return x>=location[0]&&x<location[0]+folderStrip.getWidth()&&y>=location[1]&&y<location[1]+folderStrip.getHeight();
+        return WidgetBody.hit(folderStrip,x,y);
+    }
+    boolean paginated(){return prefs.getBoolean("taskWidgetPagination",false);}
+    void setPaginated(boolean enabled){
+        prefs.edit().putBoolean("taskWidgetPagination",enabled).apply();
+        taskPage=0;WidgetBody.reset(card);renderCard();
+    }
+    private void widgetOptions(View anchor){
+        PopupMenu menu=new PopupMenu(ui,anchor);
+        menu.getMenu().add("Manage projects and tasks").setOnMenuItemClickListener(item->{manage();return true;});
+        menu.getMenu().add(paginated()?"Use scrolling":"Use pagination").setOnMenuItemClickListener(item->{setPaginated(!paginated());return true;});
+        menu.show();
     }
     void refreshDate(){if(card!=null&&!LocalDate.now().equals(renderedDate))renderCard();}
     View view(){card=vertical();card.setPadding(dp(12),dp(10),dp(12),dp(10));card.setBackground(MikanTheme.panel(activity,20));renderCard();return card;}
@@ -113,7 +122,9 @@ final class TaskPanel {
         if(!homeFolder.isEmpty()){heading.setFocusable(true);heading.setContentDescription("Go to all project folders");heading.setOnClickListener(v->browseHome(""));}
         header.addView(heading,new LinearLayout.LayoutParams(0,-2,1));
         header.addView(action("+","New task in this folder",()->edit(null,homeFolder)),new LinearLayout.LayoutParams(dp(44),dp(44)));
-        header.addView(action("⋯","Open project manager",this::manage),new LinearLayout.LayoutParams(dp(44),dp(44)));card.addView(header);
+        TextView options=action("⋯","Task widget options",()->{});
+        options.setOnClickListener(v->widgetOptions(v));
+        header.addView(options,new LinearLayout.LayoutParams(dp(44),dp(44)));card.addView(header);
         List<String> children=model.children(homeFolder);
         if(!children.isEmpty()){
             space(card,5);
@@ -131,13 +142,22 @@ final class TaskPanel {
             space(card,4);
         }
         List<LocalTasks.Task> direct=model.directOpen(homeFolder);
+        boolean paged=paginated();int per=children.isEmpty()?3:2;
+        int pages=LocalTasks.pageCount(direct.size(),per);
+        taskPage=paged?LocalTasks.clampPage(taskPage,pages):0;
         if(!direct.isEmpty()){
-            for(LocalTasks.Task task:direct)card.addView(row(task,false));
+            int from=paged?taskPage*per:0,end=paged?Math.min(direct.size(),from+per):direct.size();
+            for(int i=from;i<end;i++)card.addView(row(direct.get(i),false));
         }else{
             TextView empty=text(children.isEmpty()?"All caught up ♡":"Pick a folder to see its tasks ♡",13,MUTED,false);
             empty.setPadding(dp(5),dp(12),dp(5),dp(12));card.addView(empty);
         }
         LinearLayout footer=horizontal();
+        if(paged&&pages>1){
+            TextView prev=action("‹","Previous tasks",()->{WidgetBody.reset(card);taskPage--;renderCard();});prev.setEnabled(taskPage>0);prev.setAlpha(taskPage>0?1f:.35f);footer.addView(prev,new LinearLayout.LayoutParams(dp(44),dp(44)));
+            footer.addView(text((taskPage+1)+"/"+pages,12,MUTED,true));
+            TextView next=action("›","Next tasks",()->{WidgetBody.reset(card);taskPage++;renderCard();});next.setEnabled(taskPage+1<pages);next.setAlpha(taskPage+1<pages?1f:.35f);footer.addView(next,new LinearLayout.LayoutParams(dp(44),dp(44)));
+        }
         half(footer,chip("Manage", "Manage projects and tasks",false,this::manage));card.addView(footer);
         WidgetBody.wrap(card,1,1,scrollY,false);
     }

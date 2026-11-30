@@ -1059,6 +1059,7 @@ public class HomeActivity extends Activity {
                 settingsUi.toggle(body,"Mikan kitchen remarks","Optional dinner, groceries and coffee hints from the connected cookbook",prefs.getBoolean("mikanFeastHints",false),on->{prefs.edit().putBoolean("mikanFeastHints",on).apply();showSettings();});
                 settingsUi.row(body,"Manage quick contacts","Choose favorite people and numbers",contacts::manage);
                 settingsUi.toggle(body,"Briefing notifications","Show number of apps with active notifications, not message contents",prefs.getBoolean("briefingNotify",true),on->{prefs.edit().putBoolean("briefingNotify",on).apply();LauncherNotifications.refreshIfConnected();if(on&&!LauncherNotifications.allowed(this))notificationAccess();showSettings();});
+                settingsUi.toggle(body,"Paginate tasks widget","Use previous/next task pages instead of a continuous list",tasks.paginated(),on->{tasks.setPaginated(on);showSettings();});
                 settingsUi.row(body,"Manage local tasks","Add, edit or complete tasks",tasks::manage);
                 settingsUi.heading(body,"ANDROID WIDGETS");
                 settingsUi.row(body,"Add Android widget","Choose an installed app's widget",()->chooseNativeWidgetPage());

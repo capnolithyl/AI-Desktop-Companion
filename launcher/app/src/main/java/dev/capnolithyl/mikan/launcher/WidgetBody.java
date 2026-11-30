@@ -9,20 +9,34 @@ import java.util.*;
 final class WidgetBody extends ScrollView {
     private WidgetBody(Context c){super(c);setFillViewport(true);setVerticalScrollBarEnabled(true);setNestedScrollingEnabled(false);}
     private float startX,startY;
-    @Override public boolean dispatchTouchEvent(android.view.MotionEvent event){
+    private boolean startUp,startDown,axisChosen;
+    private void reserveParent(boolean reserve){
+        // Never call this ViewGroup's own requestDisallowInterceptTouchEvent:
+        // that disables its onInterceptTouchEvent and leaves clickable rows
+        // holding the gesture instead of allowing ScrollView to drag.
+        ViewParent parent=getParent();
+        if(parent!=null)parent.requestDisallowInterceptTouchEvent(reserve);
+    }
+    @Override public boolean dispatchTouchEvent(MotionEvent event){
         int action=event.getActionMasked();
-        if(action==android.view.MotionEvent.ACTION_DOWN){
-            startX=event.getX();startY=event.getY();
-            if(canScrollVertically(-1)||canScrollVertically(1))requestDisallowInterceptTouchEvent(true);
-        }else if(action==android.view.MotionEvent.ACTION_MOVE){
+        if(action==MotionEvent.ACTION_DOWN){
+            startX=event.getX();startY=event.getY();axisChosen=false;
+            startUp=canScrollVertically(-1);startDown=canScrollVertically(1);
+            if(startUp||startDown)reserveParent(true);
+        }else if(action==MotionEvent.ACTION_MOVE&&!axisChosen){
             float dx=event.getX()-startX,dy=event.getY()-startY;
-            if(Math.abs(dy)>Math.abs(dx)&&Math.abs(dy)>android.view.ViewConfiguration.get(getContext()).getScaledTouchSlop()){
-                requestDisallowInterceptTouchEvent(canScrollVertically(dy<0?1:-1));
+            int slop=ViewConfiguration.get(getContext()).getScaledTouchSlop();
+            if(Math.abs(dy)>slop&&Math.abs(dy)>Math.abs(dx)){
+                axisChosen=true;
+                // Keep ownership for the entire drag once it starts moving a
+                // list. Only a new outward gesture at an edge can go to Home.
+                reserveParent(dy<0?startDown:startUp);
+            }else if(Math.abs(dx)>slop&&Math.abs(dx)>Math.abs(dy)){
+                axisChosen=true;
             }
-        }else if(action==android.view.MotionEvent.ACTION_UP||action==android.view.MotionEvent.ACTION_CANCEL){
-            requestDisallowInterceptTouchEvent(false);
         }
-        return super.dispatchTouchEvent(event);
+        try{return super.dispatchTouchEvent(event);}
+        finally{if(action==MotionEvent.ACTION_UP||action==MotionEvent.ACTION_CANCEL)reserveParent(false);}
     }
     private int dp(int n){return Math.round(n*getResources().getDisplayMetrics().density);}
     @Override protected void onMeasure(int w,int h){
@@ -59,10 +73,15 @@ final class WidgetBody extends ScrollView {
         if(scrollY>0)scroll.post(()->scroll.scrollTo(0,scrollY));
     }
     /** Only vertical gestures starting over a scrollable body take priority over page swipes. */
+    static boolean hit(View view,float x,float y){
+        if(view==null||!view.isShown())return false;
+        android.graphics.Rect local=new android.graphics.Rect();
+        if(!view.getLocalVisibleRect(local))return false;
+        int[] screen=new int[2];view.getLocationOnScreen(screen);
+        return local.contains((int)Math.floor(x-screen[0]),(int)Math.floor(y-screen[1]));
+    }
     static WidgetBody at(View view,float x,float y){
-        if(view==null||!view.isShown())return null;
-        android.graphics.Rect bounds=new android.graphics.Rect();
-        if(!view.getGlobalVisibleRect(bounds)||!bounds.contains((int)x,(int)y))return null;
+        if(!hit(view,x,y))return null;
         if(view instanceof WidgetBody)return (WidgetBody)view;
         if(view instanceof ViewGroup){ViewGroup g=(ViewGroup)view;for(int i=g.getChildCount()-1;i>=0;i--){WidgetBody found=at(g.getChildAt(i),x,y);if(found!=null)return found;}}
         return null;
