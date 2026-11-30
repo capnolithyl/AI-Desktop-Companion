@@ -452,3 +452,5 @@ Optional Home widget and Settings > Widgets/Mikan > Work reminders. Separate loc
 
 
 - v1.7.1: Tap an unused + square in the spatial map (browse or Arrange with no selected page) to append a new blank numeric page at that exact cell, optionally rename immediately, and persist its minimum count and position. Existing page IDs, names, app and widget placement are unchanged. Selected-page moves still move/swap rather than add. Full 25-cell capacity now supported by manual page editor, minimum-page selector and native widget placement. Removal remains in page editor. Added append/persistence/full-map tests; CI and device validation pending.
+
+Release v1.7.1 (build 77): both Android and Windows PR builds passed, including spatial map regression tests; publish the signed APK from the launcher branch so existing installations can update without merging the whole development PR. Runtime reminder and page-map verification remains pending.
