@@ -64,7 +64,7 @@ final class CinemaPanel {
         int view=tab,p=page;String lib=library;execute(()->client.refresh(view,lib,p),false);
     }
     private void select(int next){
-        if(busy)return;tab=next;page=0;if(next<4)prefs.edit().putInt("cinemaTab",next).apply();
+        if(busy)return;WidgetBody.reset(card);tab=next;page=0;if(next<4)prefs.edit().putInt("cinemaTab",next).apply();
         if(connected())refresh(false);else render();
     }
     private void setPage(int value){
@@ -123,7 +123,7 @@ final class CinemaPanel {
     private void weight(LinearLayout parent,View v){LinearLayout.LayoutParams p=new LinearLayout.LayoutParams(0,-2,1);p.setMargins(dp(2),0,dp(2),0);parent.addView(v,p);}
     private void gap(int n){card.addView(new View(activity),new LinearLayout.LayoutParams(1,dp(n)));}
     private void render(){
-        if(card==null)return;card.removeAllViews();
+        if(card==null)return;int scrollY=WidgetBody.position(card);card.removeAllViews();
         LinearLayout header=horizontal(),heading=vertical();TextView title=text("Mikan Cinema ♡",17,CREAM,true);title.setSingleLine(true);title.setEllipsize(TextUtils.TruncateAt.END);heading.addView(title);
         String state=busy?"Checking the library…":failed?status:!connected()?"Connect your Jellyfin server":fresh()?"Your little cinema · synced":"Last fetched · refresh";
         TextView sub=text(state,11,failed?0xffff9c86:MUTED,false);sub.setSingleLine(true);sub.setEllipsize(TextUtils.TruncateAt.END);sub.setContentDescription(state);heading.addView(sub);header.addView(heading,new LinearLayout.LayoutParams(0,-2,1));
@@ -143,6 +143,7 @@ final class CinemaPanel {
         TextView countLabel=text(valid&&count>0?(page+1)+" / "+pages+" · "+count+" shown":TABS[tab],12,MUTED,true);countLabel.setSingleLine(true);countLabel.setEllipsize(TextUtils.TruncateAt.END);countLabel.setGravity(Gravity.CENTER);pagination.addView(countLabel,new LinearLayout.LayoutParams(0,-2,1));
         TextView next=action("›","Next media",false,()->setPage(page+1));next.setEnabled(!busy&&valid&&page+1<pages);next.setAlpha(next.isEnabled()?1f:.35f);pagination.addView(next,new LinearLayout.LayoutParams(dp(44),dp(44)));card.addView(pagination);gap(4);
         TextView link=action(connected()?"Open Jellyfin ↗":"Connect Jellyfin",connected()?"Open Jellyfin in browser":"Connect your Jellyfin server",true,()->{if(connected())open(null,result==null?"":result.server);else connection();});link.setEnabled(!busy);card.addView(link);
+        WidgetBody.wrap(card,6,3,scrollY,true);
     }
     private View mediaRow(CinemaClient.Item item,String placeholder){
         // Fixed row height for all tabs, placeholders and long titles; scale for accessibility.

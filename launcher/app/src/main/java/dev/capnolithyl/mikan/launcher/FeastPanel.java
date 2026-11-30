@@ -97,7 +97,7 @@ final class FeastPanel {
     private void weight(LinearLayout row,View view){LinearLayout.LayoutParams p=new LinearLayout.LayoutParams(0,-2,1);p.setMargins(dp(2),0,dp(2),0);row.addView(view,p);}
     private void item(LinearLayout parent,View v){LinearLayout.LayoutParams p=new LinearLayout.LayoutParams(-1,-2);p.bottomMargin=dp(4);parent.addView(v,p);}
     private boolean fresh(){return snapshot!=null&&!failed&&FeastRules.fresh(snapshot.received,System.currentTimeMillis());}
-    private void select(int index){tab=index;page=0;prefs.edit().putInt("feastTab",tab).apply();render();}
+    private void select(int index){WidgetBody.reset(card);tab=index;page=0;prefs.edit().putInt("feastTab",tab).apply();render();}
     private void open(String section,String recipe,boolean create){
         String origin=FeastRules.origin(prefs.getString("feastOrigin",""));String url=FeastRules.link(origin,section,recipe,create);
         if(url.isEmpty()){connection();return;}
@@ -105,7 +105,7 @@ final class FeastPanel {
         catch(RuntimeException e){Toast.makeText(activity,"No browser available.",Toast.LENGTH_SHORT).show();}
     }
     private void render(){
-        if(card==null)return;card.removeAllViews();int color=ACCENT[tab];
+        if(card==null)return;int scrollY=WidgetBody.position(card);card.removeAllViews();int color=ACCENT[tab];
         LinearLayout header=horizontal();LinearLayout heading=vertical();TextView title=text("Heroes' Feast ♡",17,CREAM,true);heading.addView(title);
         String subtitle=busy?"Fetching the kitchen…":failed?status:snapshot==null?"Your family kitchen":fresh()?"The family kitchen · synced":"Last fetched data · refresh";
         TextView sub=text(subtitle,11,failed?0xffff9c86:MUTED,false);sub.setMaxLines(tab==0?1:2);sub.setEllipsize(TextUtils.TruncateAt.END);sub.setContentDescription(subtitle);heading.addView(sub);header.addView(heading,new LinearLayout.LayoutParams(0,-2,1));
@@ -123,6 +123,7 @@ final class FeastPanel {
             if(tab==1)renderGroceries();else renderRecipes();
             renderFooter(color);
         }
+        WidgetBody.wrap(card,4,(tab==0||snapshot!=null)?2:0,scrollY,tab==0);
     }
     private void renderFooter(int color){
         card.addView(new View(activity),new LinearLayout.LayoutParams(1,0,1));
@@ -168,7 +169,7 @@ final class FeastPanel {
     private void renderGroceries(){
         int color=ACCENT[1],total=snapshot.groceries.size(),remaining=snapshot.remaining();card.addView(text(total==0?"Shopping list is empty ♡":remaining+" left · "+(total-remaining)+" collected",13,color,true));
         ProgressBar progress=new ProgressBar(activity,null,android.R.attr.progressBarStyleHorizontal);progress.setMax(Math.max(1,total));progress.setProgress(total-remaining);progress.setProgressTintList(ColorStateList.valueOf(color));progress.setProgressBackgroundTintList(ColorStateList.valueOf(0xff5a4038));card.addView(progress,new LinearLayout.LayoutParams(-1,dp(7)));gap(card,5);
-        int per=4;page=FeastRules.clampPage(page,total,per);String category="";
+        int per=12;page=FeastRules.clampPage(page,total,per);String category="";
         for(int i=page*per;i<Math.min(total,(page+1)*per);i++){
             FeastClient.Grocery g=snapshot.groceries.get(i);
             if(!g.category.equals(category)){category=g.category;TextView label=text(category.isEmpty()?"Uncategorized":category,11,MUTED,true);label.setPadding(dp(4),dp(3),0,0);card.addView(label);}
@@ -189,7 +190,7 @@ final class FeastPanel {
             if(suggested==null)suggested=recipes.get((int)Math.floorMod(LocalDate.now().toEpochDay(),(long)recipes.size()));
             final FeastClient.Recipe choice=suggested;LinearLayout special=horizontal();special.setBackground(surface(0xff59402e,color,14));special.setPadding(dp(10),dp(6),dp(6),dp(6));LinearLayout words=vertical();words.addView(text("Coffee of the moment",11,color,true));TextView name=text(choice.name,15,CREAM,true);name.setMaxLines(2);words.addView(name);special.addView(words,new LinearLayout.LayoutParams(0,-2,1));words.setOnClickListener(v->open("coffee",choice.id,false));special.addView(action("⤨","Choose another coffee",color,false,()->{List<FeastClient.Recipe> others=new ArrayList<>(recipes);others.remove(choice);if(!others.isEmpty())coffeePick=others.get(new Random().nextInt(others.size())).id;render();}),new LinearLayout.LayoutParams(dp(44),dp(44)));item(card,special);
         }
-        int per=3;page=FeastRules.clampPage(page,recipes.size(),per);
+        int per=12;page=FeastRules.clampPage(page,recipes.size(),per);
         if(recipes.isEmpty())card.addView(text("No saved recipes in this view yet ♡",13,MUTED,false));
         for(int i=page*per;i<Math.min(recipes.size(),(page+1)*per);i++){
             FeastClient.Recipe r=recipes.get(i);LinearLayout row=horizontal();row.setBackground(surface(0xff38292c,0,10));row.setPadding(dp(9),dp(6),dp(6),dp(6));row.setMinimumHeight(dp(44));LinearLayout words=vertical();TextView name=text(r.name,13,CREAM,true);name.setMaxLines(2);name.setEllipsize(TextUtils.TruncateAt.END);words.addView(name);if(baby)words.addView(text(FeastRules.ageLabel(r.age),11,color,false));row.addView(words,new LinearLayout.LayoutParams(0,-2,1));row.addView(text("↗",13,color,true));row.setFocusable(true);row.setContentDescription("Open "+r.name);row.setOnClickListener(v->open(baby?"baby":"coffee",r.id,false));item(card,row);
@@ -198,9 +199,9 @@ final class FeastPanel {
     }
     private void pagination(int total,int per,int color){
         int pages=Math.max(1,(total+per-1)/per);if(pages<=1)return;LinearLayout row=horizontal();
-        TextView prev=action("‹","Previous items",color,false,()->{page--;render();});prev.setEnabled(page>0);prev.setAlpha(page>0?1f:.35f);row.addView(prev,new LinearLayout.LayoutParams(dp(44),dp(44)));
+        TextView prev=action("‹","Previous items",color,false,()->{WidgetBody.reset(card);page--;render();});prev.setEnabled(page>0);prev.setAlpha(page>0?1f:.35f);row.addView(prev,new LinearLayout.LayoutParams(dp(44),dp(44)));
         TextView middle=text((page+1)+" / "+pages,12,MUTED,true);middle.setGravity(Gravity.CENTER);row.addView(middle,new LinearLayout.LayoutParams(0,-2,1));
-        TextView next=action("›","Next items",color,false,()->{page++;render();});next.setEnabled(page+1<pages);next.setAlpha(page+1<pages?1f:.35f);row.addView(next,new LinearLayout.LayoutParams(dp(44),dp(44)));card.addView(row);
+        TextView next=action("›","Next items",color,false,()->{WidgetBody.reset(card);page++;render();});next.setEnabled(page+1<pages);next.setAlpha(page+1<pages?1f:.35f);row.addView(next,new LinearLayout.LayoutParams(dp(44),dp(44)));card.addView(row);
     }
     List<MikanRemarks.Remark> hints(int hour){
         List<MikanRemarks.Remark> hints=new ArrayList<>();

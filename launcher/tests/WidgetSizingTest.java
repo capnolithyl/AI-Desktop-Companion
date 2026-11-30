@@ -5,6 +5,10 @@ import java.util.Arrays;
 public final class WidgetSizingTest {
     static void check(boolean ok){if(!ok)throw new AssertionError();}
     public static void main(String[] args){
+        if(!WidgetSizing.adaptive("widget:chatGptPage")||!WidgetSizing.adaptive("widget:cinemaPage")||WidgetSizing.adaptive("widget:musicPage"))throw new AssertionError("adaptive keys");
+        if(WidgetSizing.adaptiveHeight(5,82)!=410)throw new AssertionError("stable span");
+        int[] exact=new int[5];WidgetSizing.fitExact(exact,503);if(java.util.Arrays.stream(exact).sum()!=503||exact[0]!=101||exact[4]!=100)throw new AssertionError("viewport fit");
+
         check(WidgetSizing.requiredHeight(350,3,3,44)==350);
         check(WidgetSizing.requiredHeight(350,4,3,44)==394);
         check(WidgetSizing.requiredHeight(350,2,3,44)==350);

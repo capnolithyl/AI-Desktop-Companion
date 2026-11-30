@@ -26,7 +26,7 @@ final class MixedHomeGrid extends ViewGroup {
     private final Map<View,String> keys=new LinkedHashMap<>();
     private final Map<View,View> contents=new HashMap<>();
     private final int columns;private final boolean editing;private final Callbacks callbacks;
-    private int[] edges;private int rows;private MixedLayout.Rect preview;private boolean valid;
+    private int[] edges;private int rows;private boolean fillPage;private MixedLayout.Rect preview;private boolean valid;
     private String selected;private float downX,downY;
     private boolean placing;
     private final Paint paint=new Paint(Paint.ANTI_ALIAS_FLAG);
@@ -40,6 +40,7 @@ final class MixedHomeGrid extends ViewGroup {
         rows=1;for(MixedLayout.Rect rect:positions.values())rows=Math.max(rows,rect.y+rect.h);if(editing)rows=Math.min(MixedLayout.ROW_LIMIT,rows+2);
         setWillNotDraw(false);setClipChildren(false);
     }
+    void fillPage(){fillPage=true;}
     private int dp(float n){return Math.round(n*getResources().getDisplayMetrics().density);}
     private GradientDrawable outline(int color){GradientDrawable d=new GradientDrawable();d.setColor(0x00000000);d.setCornerRadius(dp(12));d.setStroke(dp(1),color);return d;}
     void item(String key,View content){
@@ -129,6 +130,10 @@ final class MixedHomeGrid extends ViewGroup {
             // Hosted RemoteViews fill the final exact grid rectangle; their intrinsic
             // measurement must not force a row larger than the user's chosen span.
             if(MixedLayout.nativeKey(entry.getValue()))continue;
+            if(WidgetSizing.adaptive(entry.getValue())){
+                WidgetSizing.ensureHeight(heights,r.y,r.h,WidgetSizing.adaptiveHeight(r.h,dp(82)));
+                continue;
+            }
             // Measure natural content directly, not the MATCH_PARENT frame or edit handles.
             // The second pass then gives every widget its full exact rectangle.
             View content=contents.get(v);content.measure(MeasureSpec.makeMeasureSpec(childWidth,MeasureSpec.EXACTLY),MeasureSpec.makeMeasureSpec(0,MeasureSpec.UNSPECIFIED));
@@ -136,6 +141,9 @@ final class MixedHomeGrid extends ViewGroup {
             int need=WidgetSizing.requiredHeight(content.getMeasuredHeight()+dp(6),r.h,spec==null?r.h:spec.h,dp(44));
             WidgetSizing.ensureHeight(heights,r.y,r.h,need);
         }
+        // For a dedicated workspace page, the outer fillViewport remeasure
+        // provides the exact remaining space between header and dock.
+        if(fillPage){int mode=MeasureSpec.getMode(heightSpec);int target=mode==MeasureSpec.EXACTLY?MeasureSpec.getSize(heightSpec):dp(180);WidgetSizing.fitExact(heights,Math.max(1,target));}
         edges=new int[rows+1];for(int y=0;y<rows;y++)edges[y+1]=edges[y]+heights[y];
         for(Map.Entry<View,String> entry:keys.entrySet()){
             MixedLayout.Rect r=positions.get(entry.getValue());entry.getKey().measure(MeasureSpec.makeMeasureSpec(Math.max(1,(r.x+r.w)*width/columns-r.x*width/columns-dp(6)),MeasureSpec.EXACTLY),MeasureSpec.makeMeasureSpec(Math.max(1,edges[r.y+r.h]-edges[r.y]-dp(6)),MeasureSpec.EXACTLY));

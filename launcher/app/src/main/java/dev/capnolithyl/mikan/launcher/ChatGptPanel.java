@@ -29,7 +29,7 @@ final class ChatGptPanel {
     private void weight(LinearLayout row,View v){LinearLayout.LayoutParams q=new LinearLayout.LayoutParams(0,-2,1);q.setMargins(dp(2),0,dp(2),0);row.addView(v,q);}
     private void gap(int n){card.addView(new View(a),new LinearLayout.LayoutParams(1,dp(n)));}
     View view(){card=vertical();card.setPadding(dp(12),dp(10),dp(12),dp(10));card.setBackground(MikanTheme.panel(a,22));render();return card;}
-    private void select(int t){tab=t;page=0;p.edit().putInt("tab",t).apply();render();}
+    private void select(int t){WidgetBody.reset(card);tab=t;page=0;p.edit().putInt("tab",t).apply();render();}
     private void launchApp(){
         try{Intent i=a.getPackageManager().getLaunchIntentForPackage(ChatGptData.PACKAGE);if(i!=null){a.startActivity(i);return;}}catch(RuntimeException ignored){}
         open(ChatGptLinks.HOME);
@@ -49,7 +49,7 @@ final class ChatGptPanel {
     }
     private String date(long ms){return android.text.format.DateFormat.getMediumDateFormat(a).format(new Date(ms))+" "+android.text.format.DateFormat.getTimeFormat(a).format(new Date(ms));}
     private void render(){
-        if(card==null)return;previous=signature();card.removeAllViews();LinearLayout head=horizontal(),words=vertical();words.addView(text("ChatGPT ♡",17,CREAM,true));
+        if(card==null)return;int scrollY=WidgetBody.position(card);previous=signature();card.removeAllViews();LinearLayout head=horizontal(),words=vertical();words.addView(text("ChatGPT ♡",17,CREAM,true));
         int unread=ChatGptData.unread(p);words.addView(text(unread>0?unread+" unread in Mikan":"Your AI workspace",11,MUTED,false));
         head.addView(words,new LinearLayout.LayoutParams(0,-2,1));head.addView(button("Open",false,this::launchApp));head.addView(button("+ Chat",false,()->open(ChatGptLinks.HOME)));card.addView(head);gap(6);
         LinearLayout tabs=horizontal();weight(tabs,button("Projects",tab==0,()->select(0)));weight(tabs,button("Chats",tab==1,()->select(1)));weight(tabs,button("Alerts"+(unread>0?" "+unread:""),tab==2,()->select(2)));card.addView(tabs);gap(6);
@@ -59,22 +59,23 @@ final class ChatGptPanel {
             if(!capture||!access){
                 row(!capture?"Notification history is off":"Notification access needed","Opt in to local ChatGPT-only alerts.",!capture?this::manage:requestAccess,null);
             }else{
-                JSONArray history=ChatGptData.array(p,"history");total=history.length();page=Math.min(page,Math.max(0,(total-1)/3));
+                JSONArray history=ChatGptData.array(p,"history");total=history.length();
                 if(total==0)row("No captured alerts yet",LauncherNotifications.ready()?"New ChatGPT alerts will appear here.":"Waiting for Android notification listener.",null,null);
-                for(int i=page*3;i<Math.min(total,page*3+3);i++){JSONObject o=history.optJSONObject(i);if(o==null)continue;String id=o.optString("id"),title=o.optString("title",""),body=o.optString("body","");
+                for(int i=0;i<total;i++){JSONObject o=history.optJSONObject(i);if(o==null)continue;String id=o.optString("id"),title=o.optString("title",""),body=o.optString("body","");
                     row((o.optBoolean("read")?"":"● ")+(title.isEmpty()?"ChatGPT notification":title),date(o.optLong("at"))+(body.isEmpty()?"":" · "+body),()->{ChatGptData.mark(p,id);render();if(!LauncherNotifications.openChatGpt(id))launchApp();},null);
                 }
             }
         }else{
-            List<JSONObject> links=ChatGptData.links(p,tab==0);total=links.size();page=Math.min(page,Math.max(0,(total-1)/3));
+            List<JSONObject> links=ChatGptData.links(p,tab==0);total=links.size();
             if(total==0)row(tab==0?"No projects saved":"No chats saved","Pin a link or import your browser sidebar.",this::manage,null);
-            for(int i=page*3;i<Math.min(total,page*3+3);i++){JSONObject o=links.get(i);String url=o.optString("url");boolean pinned=ChatGptData.pinned(p,url);
+            for(int i=0;i<total;i++){JSONObject o=links.get(i);String url=o.optString("url");boolean pinned=ChatGptData.pinned(p,url);
                 row((pinned?"★ ":"")+o.optString("title"),pinned?"Pinned · hold to manage":"Sidebar snapshot · hold to pin",()->open(url),()->new AlertDialog.Builder(a,R.style.MikanTaskDialog).setTitle(o.optString("title")).setItems(new String[]{pinned?"Unpin":"Pin","Open"},(dialog,which)->{if(which==1)open(url);else{if(pinned)ChatGptData.unpin(p,url);else ChatGptData.pin(p,o);render();}}).show());
             }
-            if(p.getLong("importedAt",0)>0)card.addView(text("Sidebar snapshot · "+date(p.getLong("importedAt",0)),10,MUTED,false));
         }
-        LinearLayout footer=horizontal();int max=Math.max(0,(total-1)/3);if(max>0){weight(footer,button("‹",false,()->{if(page>0){page--;render();}}));TextView count=text((page+1)+"/"+(max+1),12,MUTED,false);count.setGravity(Gravity.CENTER);weight(footer,count);weight(footer,button("›",false,()->{if(page<max){page++;render();}}));}
-        weight(footer,button("Manage",false,this::manage));card.addView(footer);
+        TextView summary=text(tab==2?total+" saved alerts":total+(tab==0?" projects":" chats")+(p.getLong("importedAt",0)>0?" · "+date(p.getLong("importedAt",0)):""),10,MUTED,false);
+        summary.setSingleLine(true);summary.setEllipsize(TextUtils.TruncateAt.END);card.addView(summary);
+        LinearLayout footer=horizontal();weight(footer,button("Manage",false,this::manage));card.addView(footer);
+        WidgetBody.wrap(card,4,2,scrollY,false);
     }
     void manage(){
         String[] choices={"Pin project or chat link","Import sidebar snapshot","Manage pinned links","Clear imported snapshot",p.getBoolean("capture",false)?"Disable notification history":"Enable notification history",p.getBoolean("previews",false)?"Hide and erase notification previews":"Show notification previews","Mark all alerts read","Clear alert history","Android notification access"};

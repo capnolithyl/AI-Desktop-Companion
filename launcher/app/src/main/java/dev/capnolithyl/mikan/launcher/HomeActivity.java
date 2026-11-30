@@ -1359,7 +1359,7 @@ public class HomeActivity extends Activity {
         else if(key.equals("devicePage"))w=columns;
         else if(key.equals("tasksPage")||key.equals("briefingPage")||key.equals("contactsPage")){w=columns;h=3;}
         else if(key.equals("feastPage")||key.equals("cinemaPage")||key.equals("beholderPage")||key.equals("chatGptPage")){min=columns;w=columns;h=5;}
-        return new MixedLayout.Spec(widgetGridKey(key),min,key.equals("mikanPage")?2:1,w,h);
+        return new MixedLayout.Spec(widgetGridKey(key),min,WidgetSizing.adaptive(widgetGridKey(key))?3:key.equals("mikanPage")?2:1,w,h);
     }
     private void renderMixedHome(LinearLayout body){
         ensureHomeSlots();int columns=prefs.getInt("columns",4),cap=slotCapacity();List<MixedLayout.Spec> specs=new ArrayList<>();
@@ -1415,7 +1415,13 @@ public class HomeActivity extends Activity {
             if(content!=null)grid.item(spec.key,content);
         }
         if(editingMixed){body.addView(action("Close vertical gaps",grid::compact));gap(body,6);}
-        body.addView(grid,new LinearLayout.LayoutParams(-1,-2));
+        boolean fullPage=false;
+        if(!editingMixed&&specs.size()==1&&fallback.isEmpty()){
+            MixedLayout.Spec only=specs.get(0);MixedLayout.Rect rect=current.get(only.key);
+            fullPage=WidgetSizing.adaptive(only.key)&&rect!=null&&rect.x==0&&rect.y==0&&rect.w==columns;
+        }
+        if(fullPage){grid.fillPage();mixedScroll.setFillViewport(true);}
+        body.addView(grid,new LinearLayout.LayoutParams(-1,-2,fullPage?1:0));
         for(NativeWidgets.Entry entry:fallback)appendNativeWidget(body,entry,true);
     }
     private void appendNativeWidget(LinearLayout body,NativeWidgets.Entry entry,boolean fallback){
@@ -1465,7 +1471,7 @@ public class HomeActivity extends Activity {
         MixedLayout.Spec spec=null;for(MixedLayout.Spec item:specs)if(item.key.equals(key))spec=item;
         if(spec==null)return;
         List<MixedLayout.Rect> sizes=new ArrayList<>();List<String> labels=new ArrayList<>();
-        for(int width=spec.minW;width<=Math.min(columns,spec.maxW);width++)for(int height=spec.minH;height<=Math.min(spec.maxH,MixedLayout.nativeKey(key)?12:Math.max(4,old.h));height++){
+        for(int width=spec.minW;width<=Math.min(columns,spec.maxW);width++)for(int height=spec.minH;height<=Math.min(spec.maxH,MixedLayout.nativeKey(key)||WidgetSizing.adaptive(key)?12:Math.max(4,old.h));height++){
             MixedLayout.Rect rect=new MixedLayout.Rect(old.x,old.y,width,height);
             if(spec.accepts(rect,columns)&&MixedLayout.vacant(current,key,rect,columns)){sizes.add(rect);labels.add(width+" × "+height+(width==old.w&&height==old.h?" (current)":""));}
         }
@@ -1949,7 +1955,7 @@ public class HomeActivity extends Activity {
         if(action==MotionEvent.ACTION_DOWN){
             pageMotion.finish();resetPageGesture();touchX=event.getX();touchY=event.getY();
             pageStartInViewport=touchInside(homeViewport,event.getRawX(),event.getRawY());
-            if(homeScroll!=null){pageStartCanScrollUp=homeScroll.canScrollVertically(-1);pageStartCanScrollDown=homeScroll.canScrollVertically(1);}
+            if(homeScroll!=null){pageStartCanScrollUp=homeScroll.canScrollVertically(-1);pageStartCanScrollDown=homeScroll.canScrollVertically(1);WidgetBody inner=WidgetBody.at(homeScroll,event.getRawX(),event.getRawY());if(inner!=null){pageStartCanScrollUp|=inner.canScrollVertically(-1);pageStartCanScrollDown|=inner.canScrollVertically(1);}}
             seekGesture=(music!=null&&music.isSeekTouch(event.getRawX(),event.getRawY()))||nativeWidgets.isTouch(event.getRawX(),event.getRawY())||(tasks!=null&&tasks.isFolderStripTouch(event.getRawX(),event.getRawY()));
         }
         if(action==MotionEvent.ACTION_POINTER_DOWN){

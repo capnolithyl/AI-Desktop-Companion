@@ -92,7 +92,7 @@ final class BeholderPanel {
         LinearLayout words=vertical();words.addView(text(label,14,CREAM,true));TextView value=text(detail,12,color,false);value.setMaxLines(2);value.setEllipsize(TextUtils.TruncateAt.END);words.addView(value);row.addView(words,new LinearLayout.LayoutParams(0,-2,1));card.addView(row);gap(5);
     }
     private void render(){
-        if(card==null)return;card.removeAllViews();LinearLayout header=horizontal(),title=vertical();title.addView(text("Beholder ♡",17,CREAM,true));
+        if(card==null)return;int scrollY=WidgetBody.position(card);card.removeAllViews();LinearLayout header=horizontal(),title=vertical();title.addView(text("Beholder ♡",17,CREAM,true));
         String state=busy?"Checking the server…":failed?status:!connected()?"Connect your NAS":fresh()?"Connected · metrics refreshed":"Last reading · refresh";
         TextView sub=text(state,11,failed?RED:fresh()?GREEN:MUTED,false);sub.setSingleLine(true);sub.setEllipsize(TextUtils.TruncateAt.END);sub.setContentDescription(state);title.addView(sub);header.addView(title,new LinearLayout.LayoutParams(0,-2,1));
         TextView reload=button("↻","Refresh Beholder",false,()->refresh(true));reload.setEnabled(!busy);header.addView(reload,new LinearLayout.LayoutParams(dp(44),dp(44)));card.addView(header);gap(6);
@@ -112,8 +112,9 @@ final class BeholderPanel {
         }
         card.addView(new View(activity),new LinearLayout.LayoutParams(1,0,1));
         LinearLayout footer=horizontal();weight(footer,button(connected()?"Open Mikan ↗":"Connect Beholder","Open or connect Beholder",true,()->{if(connected())open();else connection();}));weight(footer,button("Connection","Manage Beholder connection",false,this::connection));card.addView(footer);
+        WidgetBody.wrap(card,4,1,scrollY,true);
     }
-    private void select(int next){tab=next;prefs.edit().putInt("beholderTab",tab).apply();render();}
+    private void select(int next){WidgetBody.reset(card);tab=next;prefs.edit().putInt("beholderTab",tab).apply();render();}
     private void open(){String base=client.base();if(base.isEmpty())return;try{activity.startActivity(new Intent(Intent.ACTION_VIEW,Uri.parse(base+"/")).addCategory(Intent.CATEGORY_BROWSABLE));}catch(RuntimeException e){Toast.makeText(activity,"No browser available.",Toast.LENGTH_SHORT).show();}}
     List<MikanRemarks.Remark> hints(){
         if(!prefs.getBoolean("mikanBeholderHints",false)||!connected()||!fresh())return Collections.emptyList();

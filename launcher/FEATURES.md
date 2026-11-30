@@ -1,6 +1,6 @@
 # Mikan Launcher — living feature reference
 
-**Source baseline:** v1.6.1 (versionCode 69), custom Home page names, 2026-11-29.
+**Source baseline:** v1.6.2 (versionCode 70), responsive workspace widgets, 2026-11-29.
 **Development:** [PR #117](https://github.com/capnolithyl/AI-Desktop-Companion/pull/117), branch `feature/mikan-launcher-v01`. Check current branch and Gradle version before changing this document.
 **Purpose:** a free, personal, offline-first Android launcher inspired by the Mikan OS home-screen mockup. Separate from Pocket Mikan, desktop Mikan and the NAS. This document tracks the launcher only.
 
@@ -431,3 +431,6 @@ Optional page widget in both layouts: Projects / Chats / Alerts, pinned links, t
 - Hold any occupied map square in Browse or Arrange mode to rename it; tap still jumps or arranges as before. Home editor also offers Rename page. Names appear in map tiles, the spatial footer, page editor and widget placement selectors. Up to 24 characters; blank resets to the numbered default. Long map names can truncate visually; accessibility retains the full label.
 - Local sparse page-ID metadata, independent of spatial coordinates; explicit page deletion shifts labels and linear editor swaps move labels with contents. Existing unlabeled layouts remain unchanged; backup includes validated names, and older backups restore numbered defaults. No new permission, network request or dependency.
 - Regression cases added to HomePageMapTest for normalization, roundtrip, swap/removal, blank reset and invalid backup input. CI, APK publication, physical map layout and gesture/restart/backup validation pending. Existing 3D transitions, wraparound and page contents unchanged.
+
+### Responsive workspace cards (v1.6.2)
+Mixed-grid ChatGPT, Heroes' Feast, Cinema and Beholder use stable span-based heights, a shared bounded scrolling body and anchored footer; a sole full-width workspace at the top of its page fills the remaining viewport automatically (normal mode). ChatGPT shows all locally available items by scrolling instead of three-at-a-time paging; grocery/recipe batches expanded to 12. Cinema and Beholder rows stretch in spare space. Inner vertical scrolling takes priority when the touched list can scroll in that direction; horizontal page navigation preserved. Resize menu offers up to 12 rows; other tiles retain existing behavior. Edit mode shows stable grid spans, not automatic full-page viewport sizing. No project import fix in this release. CI/device validation pending.
