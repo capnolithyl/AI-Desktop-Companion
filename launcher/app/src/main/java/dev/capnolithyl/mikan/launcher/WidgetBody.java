@@ -8,6 +8,22 @@ import java.util.*;
 /** Shared fixed-chrome / flexible scroll body for multi-view native panels. */
 final class WidgetBody extends ScrollView {
     private WidgetBody(Context c){super(c);setFillViewport(true);setVerticalScrollBarEnabled(true);setNestedScrollingEnabled(false);}
+    private float startX,startY;
+    @Override public boolean dispatchTouchEvent(android.view.MotionEvent event){
+        int action=event.getActionMasked();
+        if(action==android.view.MotionEvent.ACTION_DOWN){
+            startX=event.getX();startY=event.getY();
+            if(canScrollVertically(-1)||canScrollVertically(1))requestDisallowInterceptTouchEvent(true);
+        }else if(action==android.view.MotionEvent.ACTION_MOVE){
+            float dx=event.getX()-startX,dy=event.getY()-startY;
+            if(Math.abs(dy)>Math.abs(dx)&&Math.abs(dy)>android.view.ViewConfiguration.get(getContext()).getScaledTouchSlop()){
+                requestDisallowInterceptTouchEvent(canScrollVertically(dy<0?1:-1));
+            }
+        }else if(action==android.view.MotionEvent.ACTION_UP||action==android.view.MotionEvent.ACTION_CANCEL){
+            requestDisallowInterceptTouchEvent(false);
+        }
+        return super.dispatchTouchEvent(event);
+    }
     private int dp(int n){return Math.round(n*getResources().getDisplayMetrics().density);}
     @Override protected void onMeasure(int w,int h){
         // Section layouts and the grid's natural pass must never expand to the full list.

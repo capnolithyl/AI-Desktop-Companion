@@ -56,7 +56,13 @@ final class MixedHomeGrid extends ViewGroup {
         Viewport(Context c){super(c);setFillViewport(false);}
         void bind(MixedHomeGrid next){grid=next;next.viewport=this;requestLayout();}
         @Override protected void onMeasure(int w,int h){
-            if(grid!=null)grid.viewportHeight=Math.max(1,MeasureSpec.getSize(h)-getPaddingTop()-getPaddingBottom());
+            if(grid!=null){
+                int available=Math.max(1,MeasureSpec.getSize(h)-getPaddingTop()-getPaddingBottom());
+                if(grid.viewportHeight!=available){
+                    grid.viewportHeight=available;grid.forceLayout();
+                    if(getChildCount()>0)getChildAt(0).forceLayout();
+                }
+            }
             super.onMeasure(w,h);
         }
     }
