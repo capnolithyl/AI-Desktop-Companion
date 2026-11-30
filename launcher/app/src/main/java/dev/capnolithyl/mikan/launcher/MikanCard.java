@@ -25,8 +25,9 @@ final class MikanCard {
     private static final int PEACH=0xffffbf88,CREAM=0xffffe9d5,MUTED=0xffe1bda9;
     private final Context context;
     private final FrameLayout root;
-    private final TextView greeting,subtitle,actionHint;
-    private final LinearLayout bubble;
+    private final TextView greeting,subtitle,actionHint,name;
+    private final LinearLayout copy,heading,bubble;
+    private final View headingGap,messageGap;
     private final ImageView picture;
     private final Drawable fallbackArtwork;
     private final java.util.function.BiFunction<MikanExpression,String,Drawable> expressionArt;
@@ -38,7 +39,12 @@ final class MikanCard {
     private String fallback="";
     MikanCard(Context context,Drawable artwork,boolean transparent,String shortcutLabel,Runnable open,java.util.function.Consumer<MikanRemarks.Remark> onRemark,java.util.function.BiFunction<MikanExpression,String,Drawable> expressionArt){
         this.context=context;this.fallbackArtwork=artwork;this.expressionArt=expressionArt;
-        root=new FrameLayout(context);root.setMinimumHeight(dp(172));root.setClipToOutline(true);
+        root=new FrameLayout(context){
+            @Override protected void onMeasure(int widthSpec,int heightSpec){
+                fitContent(widthSpec,heightSpec);
+                super.onMeasure(widthSpec,heightSpec);
+            }
+        };root.setMinimumHeight(dp(172));root.setClipToOutline(true);
         GradientDrawable background=MikanTheme.panel(context,25);
         root.setBackground(background);root.setElevation(dp(2));
         LinearLayout row=new LinearLayout(context);row.setOrientation(LinearLayout.HORIZONTAL);row.setGravity(Gravity.CENTER_VERTICAL);row.setBaselineAligned(false);
@@ -54,17 +60,17 @@ final class MikanCard {
         }
         ImageView spark=new ImageView(context);spark.setImageDrawable(new MikanMark(MikanMark.SPARK,PEACH));
         FrameLayout.LayoutParams sparkParams=new FrameLayout.LayoutParams(dp(24),dp(24),Gravity.TOP|Gravity.RIGHT);sparkParams.topMargin=dp(12);sparkParams.rightMargin=dp(3);art.addView(spark,sparkParams);
-        LinearLayout copy=new LinearLayout(context);copy.setOrientation(LinearLayout.VERTICAL);copy.setGravity(Gravity.CENTER_VERTICAL);copy.setPadding(dp(2),dp(11),dp(12),dp(11));
-        copy.setMinimumHeight(dp(172));row.addView(copy,new LinearLayout.LayoutParams(0,-2,1.06f));
-        LinearLayout heading=new LinearLayout(context);heading.setGravity(Gravity.CENTER_VERTICAL);copy.addView(heading);
-        TextView name=label("Mikan ♡",20,PEACH,true);name.setTypeface(Typeface.create("casual",Typeface.ITALIC));heading.addView(name,new LinearLayout.LayoutParams(0,-2,1));
+        copy=new LinearLayout(context);copy.setOrientation(LinearLayout.VERTICAL);copy.setGravity(Gravity.CENTER_VERTICAL);copy.setPadding(dp(2),dp(11),dp(12),dp(11));
+        row.addView(copy,new LinearLayout.LayoutParams(0,-2,1.06f));
+        heading=new LinearLayout(context);heading.setGravity(Gravity.CENTER_VERTICAL);copy.addView(heading);
+        name=label("Mikan ♡",20,PEACH,true);name.setSingleLine(true);name.setEllipsize(android.text.TextUtils.TruncateAt.END);name.setTypeface(Typeface.create("casual",Typeface.ITALIC));heading.addView(name,new LinearLayout.LayoutParams(0,-2,1));
         ImageView paw=new ImageView(context);paw.setImageDrawable(new MikanMark(MikanMark.PAW,PEACH));heading.addView(paw,new LinearLayout.LayoutParams(dp(18),dp(18)));
-        space(copy,6);
+        headingGap=space(copy,6);
         bubble=new LinearLayout(context);bubble.setOrientation(LinearLayout.VERTICAL);
         bubble.setBackground(new Bubble(context));bubble.setPadding(dp(16),dp(9),dp(9),dp(9));copy.addView(bubble,new LinearLayout.LayoutParams(-1,-2));
-        greeting=label("",16,CREAM,true);bubble.addView(greeting);
-        space(bubble,3);subtitle=label("",13,MUTED,false);subtitle.setMinLines(3);bubble.addView(subtitle);
-        actionHint=label("",10,PEACH,true);actionHint.setGravity(Gravity.END);actionHint.setSingleLine(true);actionHint.setEllipsize(android.text.TextUtils.TruncateAt.END);actionHint.setVisibility(View.INVISIBLE);bubble.addView(actionHint,new LinearLayout.LayoutParams(-1,-2));
+        greeting=label("",16,CREAM,true);greeting.setSingleLine(true);greeting.setEllipsize(android.text.TextUtils.TruncateAt.END);bubble.addView(greeting);
+        messageGap=space(bubble,3);subtitle=label("",13,MUTED,false);subtitle.setMaxLines(6);subtitle.setEllipsize(android.text.TextUtils.TruncateAt.END);bubble.addView(subtitle);
+        actionHint=label("",10,PEACH,true);actionHint.setGravity(Gravity.END);actionHint.setSingleLine(true);actionHint.setEllipsize(android.text.TextUtils.TruncateAt.END);actionHint.setVisibility(View.GONE);bubble.addView(actionHint,new LinearLayout.LayoutParams(-1,-2));
         art.setFocusable(true);art.setContentDescription(shortcutLabel);art.setOnClickListener(v->open.run());
         art.setForeground(ripple(12));
         // Separate targets. Freeze the visible remark during a touch so its action
@@ -81,6 +87,45 @@ final class MikanCard {
         setRemark(null);
     }
     View view(){return root;}
+    /** Fit the character and copy into the actual grid rectangle, not an
+     * intrinsic 172dp card inside a ScrollView. Section mode remains natural. */
+    private void fitContent(int widthSpec,int heightSpec){
+        boolean fixed=View.MeasureSpec.getMode(heightSpec)==View.MeasureSpec.EXACTLY;
+        int height=View.MeasureSpec.getSize(heightSpec),width=View.MeasureSpec.getSize(widthSpec);
+        boolean compact=fixed&&(height<dp(185)||width<dp(340));
+        boolean tight=fixed&&(height<dp(135)||width<dp(280));
+        int outerY=dp(tight?4:compact?6:11),innerY=dp(tight?4:compact?6:9);
+        copy.setPadding(dp(2),outerY,dp(compact?8:12),outerY);
+        bubble.setPadding(dp(compact?13:16),innerY,dp(compact?7:9),innerY);
+        gapSize(headingGap,tight?3:compact?4:6);gapSize(messageGap,compact?2:3);
+        size(name,tight?15:compact?18:20);size(greeting,tight?12:compact?14:16);
+        size(subtitle,tight?11:compact?12:13);size(actionHint,tight?9:10);
+        int lines=6;
+        if(fixed){
+            // Measure real chrome at the current font scale; reserve the action
+            // label rather than allowing a long remark to push it offscreen.
+            int copyWidth=Math.max(1,Math.round(width*.53f)-copy.getPaddingLeft()-copy.getPaddingRight());
+            int innerWidth=Math.max(1,copyWidth-bubble.getPaddingLeft()-bubble.getPaddingRight());
+            int chrome=copy.getPaddingTop()+copy.getPaddingBottom()+naturalHeight(heading,copyWidth)
+                +headingGap.getLayoutParams().height+bubble.getPaddingTop()+bubble.getPaddingBottom()
+                +naturalHeight(greeting,innerWidth)+messageGap.getLayoutParams().height
+                +(actionHint.getVisibility()==View.GONE?0:naturalHeight(actionHint,innerWidth));
+            lines=WidgetSizing.fittingLines(height,chrome,subtitle.getLineHeight(),8);
+        }
+        if(subtitle.getMaxLines()!=lines)subtitle.setMaxLines(lines);
+    }
+    private int naturalHeight(View v,int width){
+        v.measure(View.MeasureSpec.makeMeasureSpec(width,View.MeasureSpec.EXACTLY),View.MeasureSpec.makeMeasureSpec(0,View.MeasureSpec.UNSPECIFIED));
+        return v.getMeasuredHeight();
+    }
+    private void size(TextView v,int sp){
+        float px=android.util.TypedValue.applyDimension(android.util.TypedValue.COMPLEX_UNIT_SP,sp,context.getResources().getDisplayMetrics());
+        if(Math.abs(v.getTextSize()-px)>.1f)v.setTextSize(android.util.TypedValue.COMPLEX_UNIT_PX,px);
+    }
+    private void gapSize(View v,int amount){
+        android.view.ViewGroup.LayoutParams p=v.getLayoutParams();int h=dp(amount);
+        if(p.height!=h){p.height=h;v.setLayoutParams(p);}
+    }
     private RippleDrawable ripple(int radius){
         GradientDrawable mask=new GradientDrawable();mask.setColor(Color.WHITE);mask.setCornerRadius(dp(radius));
         return new RippleDrawable(ColorStateList.valueOf(0x22ffbf88),null,mask);
@@ -92,7 +137,7 @@ final class MikanCard {
         boolean actionable=value!=null&&value.actionable();
         String hint=actionable?value.label+" ↗":"";
         if(!hint.contentEquals(actionHint.getText()))actionHint.setText(hint);
-        int visibility=actionable?View.VISIBLE:View.INVISIBLE;if(actionHint.getVisibility()!=visibility)actionHint.setVisibility(visibility);
+        int visibility=actionable?View.VISIBLE:View.GONE;if(actionHint.getVisibility()!=visibility)actionHint.setVisibility(visibility);
         bubble.setClickable(value!=null);bubble.setFocusable(value!=null);
         String description=greeting.getText()+". "+note+(actionable?". Open "+value.label:value!=null?". Tap for another remark.":"");
         if(!description.contentEquals(bubble.getContentDescription()==null?"":bubble.getContentDescription()))bubble.setContentDescription(description);
@@ -119,7 +164,7 @@ final class MikanCard {
         fallback=note;setRemark(currentRemark);
     }
     private int dp(float n){return Math.round(n*context.getResources().getDisplayMetrics().density);}
-    private void space(LinearLayout parent,int n){parent.addView(new View(context),new LinearLayout.LayoutParams(1,dp(n)));}
+    private View space(LinearLayout parent,int n){View gap=new View(context);parent.addView(gap,new LinearLayout.LayoutParams(1,dp(n)));return gap;}
     private TextView label(String value,int size,int color,boolean bold){TextView v=new TextView(context);v.setText(value);v.setTextSize(size);v.setTextColor(color);v.setIncludeFontPadding(false);if(bold)v.setTypeface(Typeface.DEFAULT,Typeface.BOLD);return v;}
     private GradientDrawable gradient(int top,int bottom,int radius,int border){GradientDrawable d=new GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM,new int[]{top,bottom});d.setCornerRadius(dp(radius));d.setStroke(dp(1),border);return d;}
     private static final class Bubble extends Drawable {
