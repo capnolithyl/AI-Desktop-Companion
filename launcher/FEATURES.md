@@ -1,6 +1,6 @@
 # Mikan Launcher — living feature reference
 
-**Source baseline:** v1.7.1 (versionCode 77), direct spatial page creation, 2026-11-30.
+**Source baseline:** v1.7.2 (versionCode 78), grouped settings navigation, 2026-11-30.
 **Development:** [PR #117](https://github.com/capnolithyl/AI-Desktop-Companion/pull/117), branch `feature/mikan-launcher-v01`. Check current branch and Gradle version before changing this document.
 **Purpose:** a free, personal, offline-first Android launcher inspired by the Mikan OS home-screen mockup. Separate from Pocket Mikan, desktop Mikan and the NAS. This document tracks the launcher only.
 
@@ -454,3 +454,5 @@ Optional Home widget and Settings > Widgets/Mikan > Work reminders. Separate loc
 - v1.7.1: Tap an unused + square in the spatial map (browse or Arrange with no selected page) to append a new blank numeric page at that exact cell, optionally rename immediately, and persist its minimum count and position. Existing page IDs, names, app and widget placement are unchanged. Selected-page moves still move/swap rather than add. Full 25-cell capacity now supported by manual page editor, minimum-page selector and native widget placement. Removal remains in page editor. Added append/persistence/full-map tests; CI and device validation pending.
 
 Release v1.7.1 (build 77): both Android and Windows PR builds passed, including spatial map regression tests; publish the signed APK from the launcher branch so existing installations can update without merging the whole development PR. Runtime reminder and page-map verification remains pending.
+
+- v1.7.2: Settings information architecture: Widgets is a grouped catalog showing each widget's current page or Hidden; each opens its own placement and relevant options. Android widgets and shared arrangement have separate pages. Home screen splits into pages/navigation, grid/dock, apps/folders and Drive. Mikan splits into art, remarks and companion connection. Back returns to parent category; existing preference keys, existing controls, app/widget layout and stored connections retained. Weather/calendar controls are accessible through their individual widget pages; no settings migration. CI and device validation pending.

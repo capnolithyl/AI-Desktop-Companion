@@ -978,8 +978,11 @@ public class HomeActivity extends Activity {
     private void openSettings(){settingsSection=SettingsHub.Section.HUB;showSettings();}
     private void backFromSettings(){
         hideKeyboard();
-        if(settingsSection!=SettingsHub.Section.HUB){settingsSection=SettingsHub.Section.HUB;showSettings();}else showHome();
+        if(settingsSection!=SettingsHub.Section.HUB){settingsSection=settingsSection.parent();showSettings();}else showHome();
     }
+    private void navigateSettings(SettingsHub.Section section){settingsSection=section;showSettings();}
+    private void settingsMenu(LinearLayout body,SettingsHub.Section section){settingsUi.menu(body,section,()->navigateSettings(section));}
+    private void widgetMenu(LinearLayout body,SettingsHub.Section section,String key){int p=widgetPage(key);settingsUi.row(body,section.title,(p==0?"Hidden":pageLabel(p-1))+" · "+section.description,()->navigateSettings(section));}
     private void showSettings(){
         editingMixed=false;editingHome=false;
         if(!settings)settingsSection=SettingsHub.Section.HUB;
@@ -1007,19 +1010,21 @@ public class HomeActivity extends Activity {
                 setting(body,"Open Android wallpaper settings",()->{try{startActivity(new Intent(Intent.ACTION_SET_WALLPAPER));}catch(Exception ex){Toast.makeText(this,"Use Android Settings > Wallpaper & style.",Toast.LENGTH_LONG).show();}});
                 break;
             case HOME:
-                settingsUi.heading(body,"MIKAN DRIVE");
-                settingsUi.toggle(body,"Activate with Android Auto","Show simplified phone Home while Android Auto is projecting; normal layout returns on disconnect",prefs.getBoolean("driveAuto",false),on->{
-                    prefs.edit().putBoolean("driveAuto",on).apply();
-                    if(on){drive.enable();startDriveObservation();}else{drive.disable();stopDriveObservation();}
-                    showSettings();
-                });
-                settingsUi.row(body,"Preview Drive mode","Try the two-card layout while parked; Exit returns to Home",()->{drive.preview();showDrive();});
-                settingsUi.heading(body,"LAYOUT");
+                settingsMenu(body,SettingsHub.Section.HOME_PAGES);
+                settingsMenu(body,SettingsHub.Section.HOME_GRID);
+                settingsMenu(body,SettingsHub.Section.HOME_SHORTCUTS);
+                settingsMenu(body,SettingsHub.Section.DRIVE);
+                break;
+            case HOME_PAGES:
                 setting(body,"Edit home screen",this::openHomeEditor);
                 settingsUi.toggle(body,"2D home pages","Swipe in four directions; scrollable pages use vertical swipes at their edges",prefs.getBoolean("spatialHome",false),on->{prefs.edit().putBoolean("spatialHome",on).apply();showSettings();});
-                settingsUi.row(body,"Arrange page map","Move existing pages on a 5 × 5 map without moving their contents",()->openSpatialMap(true));
+                settingsUi.row(body,"Arrange page map","Add, rename and move pages on a 5 × 5 map",()->openSpatialMap(true));
                 settingsUi.toggle(body,"Wraparound pages","Keep swiping past an edge to reach the opposite side of the map",prefs.getBoolean("wrapHomePages",true),on->{prefs.edit().putBoolean("wrapHomePages",on).apply();showSettings();});
                 settingsUi.choice(body,"Page transitions",new String[]{"3D cube","Flat slide"},prefs.getBoolean("cubeHomeMotion",true)?0:1,i->{prefs.edit().putBoolean("cubeHomeMotion",i==0).apply();showSettings();});
+                setting(body,"Minimum home pages: "+prefs.getInt("minPages",1),()->{int[] values=new int[HomePageMap.CAPACITY];for(int i=0;i<values.length;i++)values[i]=i+1;chooseNumber("minPages","Minimum home pages",values);});
+                if(prefs.contains("homeSlotsV1"))setting(body,"Reset app positions",()->new AlertDialog.Builder(this).setTitle("Reset app positions?").setMessage("Return to automatically packed apps. Favorites, folders, dock and widgets remain.").setNegativeButton("Cancel",null).setPositiveButton("Reset",(d,i)->{prefs.edit().remove("homeSlotsV1").apply();homeSlots=null;showSettings();}).show());
+                break;
+            case HOME_GRID:
                 settingsUi.toggle(body,"Mixed app & widget grid","Optional live grid; turn off to return to sections",prefs.getBoolean("mixedHome",false),on->{if(on)enableMixedLayout();else prefs.edit().putBoolean("mixedHome",false).apply();showSettings();});
                 if(prefs.getBoolean("mixedHome",false))setting(body,"Reset mixed grid positions",()->new AlertDialog.Builder(this).setTitle("Reset mixed grid?").setMessage("Repack widgets and apps. Existing favorites and page assignments remain.").setNegativeButton("Cancel",null).setPositiveButton("Reset",(d,i)->{prefs.edit().remove("mixedGridV1").remove("nativeMixedGridV1").apply();showSettings();}).show());
                 settingsUi.toggle(body,"Compact home spacing","Tighter gaps and outer padding without shrinking icons or widgets",prefs.getBoolean("compactHomeSpacing",true),on->{prefs.edit().putBoolean("compactHomeSpacing",on).apply();showSettings();});
@@ -1030,48 +1035,145 @@ public class HomeActivity extends Activity {
                 settingsUi.choice(body,"Dock size",new String[]{"3 apps","4 apps","5 apps"},prefs.getInt("dockCount",5)-3,i->{prefs.edit().putInt("dockCount",i+3).apply();showSettings();});
                 settingsUi.toggle(body,"Floating dock","Individual icons without a shared background",prefs.getBoolean("floatingDock",true),on->{prefs.edit().putBoolean("floatingDock",on).apply();showSettings();});
                 settingsUi.toggle(body,"Favorites heading","Show the label above your pinned apps",prefs.getBoolean("showFavoritesLabel",false),on->{prefs.edit().putBoolean("showFavoritesLabel",on).apply();showSettings();});
-                setting(body,"Minimum home pages: "+prefs.getInt("minPages",1),()->{int[] values=new int[HomePageMap.CAPACITY];for(int i=0;i<values.length;i++)values[i]=i+1;chooseNumber("minPages","Minimum home pages",values);});
-                if(prefs.contains("homeSlotsV1"))setting(body,"Reset app positions",()->new AlertDialog.Builder(this).setTitle("Reset app positions?").setMessage("Return to automatically packed apps. Favorites, folders, dock and widgets remain.").setNegativeButton("Cancel",null).setPositiveButton("Reset",(d,i)->{prefs.edit().remove("homeSlotsV1").apply();homeSlots=null;showSettings();}).show());
+                break;
+            case HOME_SHORTCUTS:
                 settingsUi.heading(body,"SHORTCUTS & FOLDERS");
                 setting(body,"Manage favorites",this::manageFavorites);
                 setting(body,"Customize app icons",this::chooseIconApp);
                 setting(body,"Create app folder",this::createFolder);
                 setting(body,"Manage folders",this::manageFolders);
                 break;
+            case DRIVE:
+                settingsUi.toggle(body,"Activate with Android Auto","Show simplified phone Home while Android Auto is projecting; normal layout returns on disconnect",prefs.getBoolean("driveAuto",false),on->{
+                    prefs.edit().putBoolean("driveAuto",on).apply();
+                    if(on){drive.enable();startDriveObservation();}else{drive.disable();stopDriveObservation();}
+                    showSettings();
+                });
+                settingsUi.row(body,"Preview Drive mode","Try the two-card layout while parked; Exit returns to Home",()->{drive.preview();showDrive();});
+                break;
             case WIDGETS:
-                settingsUi.heading(body,"WIDGET PLACEMENT");
-                settingsUi.note(body,"Choose a home page for each widget, or hide it completely.");
-                widgetSetting(body,"Clock","clockPage",1);widgetSetting(body,"Mikan","mikanPage",1);widgetSetting(body,"Music","musicPage",1);
-                widgetSetting(body,"Weather","weatherPage",1);widgetSetting(body,"Upcoming events","agendaPage",1);
+                settingsUi.heading(body,"EVERYDAY");
+                widgetMenu(body,SettingsHub.Section.W_CLOCK,"clockPage");
+                widgetMenu(body,SettingsHub.Section.W_MIKAN,"mikanPage");
+                widgetMenu(body,SettingsHub.Section.W_MUSIC,"musicPage");
+                widgetMenu(body,SettingsHub.Section.W_WEATHER,"weatherPage");
+                widgetMenu(body,SettingsHub.Section.W_AGENDA,"agendaPage");
+                widgetMenu(body,SettingsHub.Section.W_DEVICE,"devicePage");
+                settingsUi.heading(body,"PRODUCTIVITY");
+                widgetMenu(body,SettingsHub.Section.W_TASKS,"tasksPage");
+                widgetMenu(body,SettingsHub.Section.W_BRIEFING,"briefingPage");
+                widgetMenu(body,SettingsHub.Section.W_CONTACTS,"contactsPage");
+                widgetMenu(body,SettingsHub.Section.W_WORK,"workPage");
+                widgetMenu(body,SettingsHub.Section.W_CHATGPT,"chatGptPage");
+                settingsUi.heading(body,"HOME & SERVICES");
+                widgetMenu(body,SettingsHub.Section.W_FEAST,"feastPage");
+                widgetMenu(body,SettingsHub.Section.W_CINEMA,"cinemaPage");
+                widgetMenu(body,SettingsHub.Section.W_BEHOLDER,"beholderPage");
+                settingsUi.heading(body,"LAYOUT & ANDROID");
+                settingsMenu(body,SettingsHub.Section.W_ANDROID);
+                settingsMenu(body,SettingsHub.Section.W_LAYOUT);
+                break;
+            case W_CLOCK:
+                settingsUi.heading(body,"PLACEMENT");
+                widgetSetting(body,"Clock","clockPage",1);
+                settingsUi.heading(body,"APP SHORTCUT");
+                settingsUi.row(body,widgetName("clock")+" opens",widgetTargetLabel("clock"),()->chooseWidgetApp("clock",false));
+                break;
+            case W_MIKAN:
+                settingsUi.heading(body,"PLACEMENT");
+                widgetSetting(body,"Mikan","mikanPage",1);
+                settingsUi.heading(body,"CHARACTER");
+                settingsUi.row(body,"Character settings","Artwork, messages and companion connection",()->navigateSettings(SettingsHub.Section.MIKAN));
+                break;
+            case W_MUSIC:
+                settingsUi.heading(body,"PLACEMENT");
+                widgetSetting(body,"Music","musicPage",1);
+                settingsUi.heading(body,"APP SHORTCUT");
+                settingsUi.row(body,widgetName("music")+" opens",widgetTargetLabel("music"),()->chooseWidgetApp("music",false));
+                settingsUi.note(body,"Music controls still control playback.");
+                break;
+            case W_WEATHER:
+                settingsUi.heading(body,"PLACEMENT");
+                widgetSetting(body,"Weather","weatherPage",1);
+                settingsUi.heading(body,"FORECAST");
+                setting(body,"Weather city: "+dashboard.city(),dashboard::chooseCity);
+                settingsUi.choice(body,"Temperature units",new String[]{"°F","°C"},prefs.getBoolean("weatherF",true)?0:1,i->{if((i==0)!=prefs.getBoolean("weatherF",true))dashboard.toggleUnits();showSettings();});
+                setting(body,"Refresh weather",dashboard::manualWeatherRefresh);
+                settingsUi.note(body,"Open-Meteo forecast. No GPS permission; city lookup uses the internet.");
+                settingsUi.heading(body,"APP SHORTCUT");
+                settingsUi.row(body,widgetName("weather")+" opens",widgetTargetLabel("weather"),()->chooseWidgetApp("weather",false));
+                break;
+            case W_AGENDA:
+                settingsUi.heading(body,"PLACEMENT");
+                widgetSetting(body,"Upcoming events","agendaPage",1);
+                settingsUi.heading(body,"CALENDAR");
+                settingsUi.row(body,"Calendar access",checkSelfPermission(android.Manifest.permission.READ_CALENDAR)==android.content.pm.PackageManager.PERMISSION_GRANTED?"Allowed":"Not granted",dashboard::requestCalendar);
+                settingsUi.toggle(body,"Show calendar titles","Hide event names for more privacy",prefs.getBoolean("agendaTitles",true),on->{prefs.edit().putBoolean("agendaTitles",on).apply();showSettings();});
+                setting(body,"Calendar diagnostics",dashboard::calendarDiagnostics);
+                settingsUi.note(body,"Long-press Upcoming to refresh events or check local calendar availability.");
+                break;
+            case W_DEVICE:
+                settingsUi.heading(body,"PLACEMENT");
                 widgetSetting(body,"Device information","devicePage",0);
+                break;
+            case W_TASKS:
+                settingsUi.heading(body,"PLACEMENT");
                 widgetSetting(body,"Tasks & reminders","tasksPage",0);
-                widgetSetting(body,"Mikan daily briefing","briefingPage",0);
-                widgetSetting(body,"Quick contacts","contactsPage",0);
-                widgetSetting(body,"Heroes' Feast","feastPage",0);
-                widgetSetting(body,"ChatGPT","chatGptPage",0);
-                widgetSetting(body,"Work reminders","workPage",0);
-                settingsUi.row(body,"Configure work reminders","Clock-in, clock-out, days off and notification permissions",()->WorkReminders.manage(this));
-                settingsUi.row(body,"Manage ChatGPT workspace","Pins, sidebar import, optional local alerts",chatGpt::manage);
-                widgetSetting(body,"Beholder stats","beholderPage",0);
-                settingsUi.row(body,"Connect Beholder",beholder.connected()?"Connected · scoped stats credential":"Connect the private Mikan NAS",beholder::connection);
-                settingsUi.toggle(body,"Mikan server remarks","Optional comments about Beholder resource usage",prefs.getBoolean("mikanBeholderHints",false),on->{prefs.edit().putBoolean("mikanBeholderHints",on).apply();showSettings();});
-                widgetSetting(body,"Mikan Cinema","cinemaPage",0);
-                settingsUi.row(body,"Connect Jellyfin",cinema.connected()?"Connected · manage session":"Connect your Jellyfin user account",cinema::connection);
-                settingsUi.toggle(body,"Mikan cinema remarks","Optional movie and episode hints using your selected Jellyfin view",prefs.getBoolean("mikanCinemaHints",false),on->{prefs.edit().putBoolean("mikanCinemaHints",on).apply();showSettings();});
-                settingsUi.row(body,"Connect Heroes' Feast",feast.connected()?"Connected · manage session":"Connect your family cookbook",feast::connection);
-                settingsUi.toggle(body,"Mikan kitchen remarks","Optional dinner, groceries and coffee hints from the connected cookbook",prefs.getBoolean("mikanFeastHints",false),on->{prefs.edit().putBoolean("mikanFeastHints",on).apply();showSettings();});
-                settingsUi.row(body,"Manage quick contacts","Choose favorite people and numbers",contacts::manage);
-                settingsUi.toggle(body,"Briefing notifications","Show number of apps with active notifications, not message contents",prefs.getBoolean("briefingNotify",true),on->{prefs.edit().putBoolean("briefingNotify",on).apply();LauncherNotifications.refreshIfConnected();if(on&&!LauncherNotifications.allowed(this))notificationAccess();showSettings();});
+                settingsUi.heading(body,"TASKS");
                 settingsUi.toggle(body,"Paginate tasks widget","Use previous/next task pages instead of a continuous list",tasks.paginated(),on->{tasks.setPaginated(on);showSettings();});
                 settingsUi.row(body,"Manage local tasks","Add, edit or complete tasks",tasks::manage);
-                settingsUi.heading(body,"ANDROID WIDGETS");
+                break;
+            case W_BRIEFING:
+                settingsUi.heading(body,"PLACEMENT");
+                widgetSetting(body,"Mikan daily briefing","briefingPage",0);
+                settingsUi.heading(body,"CONTENT");
+                settingsUi.toggle(body,"Briefing notifications","Show number of apps with active notifications, not message contents",prefs.getBoolean("briefingNotify",true),on->{prefs.edit().putBoolean("briefingNotify",on).apply();LauncherNotifications.refreshIfConnected();if(on&&!LauncherNotifications.allowed(this))notificationAccess();showSettings();});
+                break;
+            case W_CONTACTS:
+                settingsUi.heading(body,"PLACEMENT");
+                widgetSetting(body,"Quick contacts","contactsPage",0);
+                settingsUi.heading(body,"CONTACTS");
+                settingsUi.row(body,"Manage quick contacts","Choose favorite people and numbers",contacts::manage);
+                break;
+            case W_WORK:
+                settingsUi.heading(body,"PLACEMENT");
+                widgetSetting(body,"Work reminders","workPage",0);
+                settingsUi.heading(body,"REMINDERS");
+                settingsUi.row(body,"Configure work reminders","Clock-in, clock-out, days off and notification permissions",()->WorkReminders.manage(this));
+                break;
+            case W_CHATGPT:
+                settingsUi.heading(body,"PLACEMENT");
+                widgetSetting(body,"ChatGPT","chatGptPage",0);
+                settingsUi.heading(body,"WORKSPACE");
+                settingsUi.row(body,"Manage ChatGPT workspace","Pins, sidebar import, optional local alerts",chatGpt::manage);
+                break;
+            case W_FEAST:
+                settingsUi.heading(body,"PLACEMENT");
+                widgetSetting(body,"Heroes' Feast","feastPage",0);
+                settingsUi.heading(body,"CONNECTION");
+                settingsUi.row(body,"Connect Heroes' Feast",feast.connected()?"Connected · manage session":"Connect your family cookbook",feast::connection);
+                settingsUi.toggle(body,"Mikan kitchen remarks","Optional dinner, groceries and coffee hints from the connected cookbook",prefs.getBoolean("mikanFeastHints",false),on->{prefs.edit().putBoolean("mikanFeastHints",on).apply();showSettings();});
+                break;
+            case W_CINEMA:
+                settingsUi.heading(body,"PLACEMENT");
+                widgetSetting(body,"Mikan Cinema","cinemaPage",0);
+                settingsUi.heading(body,"CONNECTION");
+                settingsUi.row(body,"Connect Jellyfin",cinema.connected()?"Connected · manage session":"Connect your Jellyfin user account",cinema::connection);
+                settingsUi.toggle(body,"Mikan cinema remarks","Optional movie and episode hints using your selected Jellyfin view",prefs.getBoolean("mikanCinemaHints",false),on->{prefs.edit().putBoolean("mikanCinemaHints",on).apply();showSettings();});
+                break;
+            case W_BEHOLDER:
+                settingsUi.heading(body,"PLACEMENT");
+                widgetSetting(body,"Beholder stats","beholderPage",0);
+                settingsUi.heading(body,"CONNECTION");
+                settingsUi.row(body,"Connect Beholder",beholder.connected()?"Connected · scoped stats credential":"Connect the private Mikan NAS",beholder::connection);
+                settingsUi.toggle(body,"Mikan server remarks","Optional comments about Beholder resource usage",prefs.getBoolean("mikanBeholderHints",false),on->{prefs.edit().putBoolean("mikanBeholderHints",on).apply();showSettings();});
+                break;
+            case W_ANDROID:
                 settingsUi.row(body,"Add Android widget","Choose an installed app's widget",()->chooseNativeWidgetPage());
                 for(NativeWidgets.Entry entry:nativeWidgets.entries())settingsUi.row(body,nativeWidgets.label(entry),pageLabel(entry.page-1)+" · "+entry.height+" dp",()->nativeWidgetOptions(entry));
                 settingsUi.note(body,"In mixed layout, move and resize Android widgets in Home edit mode. In section layout, widgets appear below the home grid. Manage page and removal here.");
-                settingsUi.heading(body,"TAP SHORTCUTS");
-                for(String kind:new String[]{"music","weather","clock"})settingsUi.row(body,widgetName(kind)+" opens",widgetTargetLabel(kind),()->chooseWidgetApp(kind,false));
-                settingsUi.note(body,"Music controls still control playback. Long-press weather for forecast settings.");
-                settingsUi.heading(body,"ARRANGEMENT");
+                break;
+            case W_LAYOUT:
                 settingsUi.choice(body,"Widget layout",new String[]{"Side by side","Stacked"},prefs.getBoolean("pairWidgets",true)?0:1,i->{prefs.edit().putBoolean("pairWidgets",i==0).apply();showSettings();});
                 settingsUi.toggle(body,"Pair clock and weather","When both are on the same page",prefs.getBoolean("pairTop",true),on->{prefs.edit().putBoolean("pairTop",on).apply();showSettings();});
                 settingsUi.toggle(body,"Pair music and calendar","When both are on the same page",prefs.getBoolean("pairBottom",true),on->{prefs.edit().putBoolean("pairBottom",on).apply();showSettings();});
@@ -1091,6 +1193,12 @@ public class HomeActivity extends Activity {
                 settingsUi.note(body,"Long-press Upcoming to refresh events or check local calendar availability.");
                 break;
             case MIKAN:
+                settingsMenu(body,SettingsHub.Section.MIKAN_ART);
+                settingsMenu(body,SettingsHub.Section.MIKAN_REMARKS);
+                settingsMenu(body,SettingsHub.Section.MIKAN_CONNECTION);
+                settingsUi.row(body,"Work reminders","Clock-in and clock-out notifications",()->navigateSettings(SettingsHub.Section.W_WORK));
+                break;
+            case MIKAN_ART:
                 settingsUi.heading(body,"CHARACTER ART");
                 boolean dynamicExpressions=prefs.getBoolean("mikanExpressions",true);
                 Drawable cutout=characterArt.get();
@@ -1103,7 +1211,8 @@ public class HomeActivity extends Activity {
                 setting(body,"Remove character artwork",()->new AlertDialog.Builder(this).setTitle("Return to portrait?").setNegativeButton("Cancel",null).setPositiveButton("Remove",(d,w)->{characterArt.reset();showSettings();}).show());
                 setting(body,"Reset portrait",()->new AlertDialog.Builder(this).setTitle("Reset portrait?").setNegativeButton("Cancel",null).setPositiveButton("Reset",(d,w)->{portraits.reset();showSettings();}).show());
                 settingsUi.note(body,"Use a transparent PNG for character artwork. Imported images are preserved; turn off dynamic expressions to display them.");
-                settingsUi.row(body,"Work reminders","A little nudge to clock in and out",()->WorkReminders.manage(this));
+                break;
+            case MIKAN_REMARKS:
                 settingsUi.heading(body,"LITTLE REMARKS");
                 settingsUi.toggle(body,"Dynamic messages","Contextual remarks and playful greetings",prefs.getBoolean("mikanRemarks",true),on->{prefs.edit().putBoolean("mikanRemarks",on).apply();LauncherNotifications.refreshIfConnected();showSettings();});
                 settingsUi.toggle(body,"Notification hints","Mention active messaging, email and ChatGPT notifications, never their contents",prefs.getBoolean("mikanNotifyHints",true),on->{prefs.edit().putBoolean("mikanNotifyHints",on).apply();LauncherNotifications.refreshIfConnected();if(on&&!LauncherNotifications.allowed(this))notificationAccess();showSettings();});
@@ -1115,6 +1224,8 @@ public class HomeActivity extends Activity {
                 settingsUi.toggle(body,"NAS health remarks","Check Beholder’s health every 5 minutes while Mikan is visible; no login required",prefs.getBoolean("mikanWebHints",false),on->{prefs.edit().putBoolean("mikanWebHints",on).apply();webStartedAt=-1;showSettings();});
                 settingsUi.row(body,"Notification access",LauncherNotifications.allowed(this)?"Allowed":"Not granted",this::notificationAccess);
                 settingsUi.note(body,"Remarks rotate while Home is visible. Tap the artwork for Pocket Mikan, the bubble for its indicated app, or an idle bubble for another remark. No AI or notification contents. Network requests only if optional web reachability checks are enabled.");
+                break;
+            case MIKAN_CONNECTION:
                 settingsUi.heading(body,"COMPANION CONNECTION");
                 settingsUi.row(body,"Open Pocket Mikan",pocketAvailable()?"App installed":"App unavailable",this::openMikan);
                 settingsUi.note(body,"The home card prefers Pocket Mikan. The saved web address is only a fallback; Pocket Mikan manages its own connection.");
@@ -1300,7 +1411,7 @@ public class HomeActivity extends Activity {
             runOnUiThread(()->{
                 checkingWeb=false;if(isFinishing()||isDestroyed()||!url.equals(prefs.getString("mikanWebUrl","")))return;
                 checkedWebUrl=url;webStatus=status;webCheckedAt=android.os.SystemClock.elapsedRealtime();
-                if(manual){Toast.makeText(this,status.label+" · last check only",Toast.LENGTH_LONG).show();if(settings&&settingsSection==SettingsHub.Section.MIKAN)showSettings();}
+                if(manual){Toast.makeText(this,status.label+" · last check only",Toast.LENGTH_LONG).show();if(settings&&settingsSection==SettingsHub.Section.MIKAN_CONNECTION)showSettings();}
                 // Foreground refresh consumes this snapshot only when opt-in is enabled.
             });
         },"mikan-web-check").start();

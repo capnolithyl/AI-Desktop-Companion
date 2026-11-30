@@ -28,8 +28,37 @@ final class SettingsHub {
         WEATHER("Weather & calendar","Forecasts and upcoming events",MikanMark.WEATHER),
         MIKAN("Mikan","Character artwork and web connection",MikanMark.CAT),
         ACCESS("Permissions & privacy","Notifications, media and calendar",MikanMark.SHIELD),
-        SYSTEM("System & updates","Default launcher and software updates",MikanMark.DOWNLOAD);
+        SYSTEM("System & updates","Default launcher and software updates",MikanMark.DOWNLOAD),
+        HOME_PAGES("Pages & navigation","Page map, transitions and home editor",MikanMark.GRID),
+        HOME_GRID("Grid & dock","Grid density, icons, dock and spacing",MikanMark.GRID),
+        HOME_SHORTCUTS("Apps & folders","Favorites, custom icons and folders",MikanMark.GRID),
+        DRIVE("Mikan Drive","Android Auto and parked preview",MikanMark.SPARK),
+        W_CLOCK("Clock","Clock app shortcut",MikanMark.WIDGET),
+        W_MIKAN("Mikan card","Character settings",MikanMark.CAT),
+        W_MUSIC("Music","Player shortcut",MikanMark.WIDGET),
+        W_WEATHER("Weather","City, units and shortcut",MikanMark.WEATHER),
+        W_AGENDA("Upcoming events","Calendar permissions and privacy",MikanMark.WIDGET),
+        W_DEVICE("Device information","Home page placement",MikanMark.WIDGET),
+        W_TASKS("Tasks & reminders","Pagination and local tasks",MikanMark.WIDGET),
+        W_BRIEFING("Mikan daily briefing","Notification summary",MikanMark.WIDGET),
+        W_CONTACTS("Quick contacts","Favorite contacts",MikanMark.WIDGET),
+        W_FEAST("Heroes' Feast","Cookbook connection and remarks",MikanMark.WIDGET),
+        W_CINEMA("Mikan Cinema","Jellyfin and remarks",MikanMark.WIDGET),
+        W_BEHOLDER("Beholder stats","NAS connection and remarks",MikanMark.WIDGET),
+        W_CHATGPT("ChatGPT","Workspace pins and alerts",MikanMark.WIDGET),
+        W_WORK("Work reminders","Schedule and Paylocity",MikanMark.WIDGET),
+        W_ANDROID("Android widgets","Add or manage installed app widgets",MikanMark.WIDGET),
+        W_LAYOUT("Widget arrangement","Pairing, stacking and section order",MikanMark.GRID),
+        MIKAN_ART("Character artwork","Portrait, cutout and expressions",MikanMark.CAT),
+        MIKAN_REMARKS("Messages & reactions","Dynamic remarks, holidays and hints",MikanMark.CAT),
+        MIKAN_CONNECTION("Companion connection","Pocket Mikan, web address and NAS health",MikanMark.CAT);
         final String title,description;final int icon;
+        Section parent(){
+            if(name().startsWith("W_"))return WIDGETS;
+            if(name().startsWith("HOME_")||this==DRIVE)return HOME;
+            if(name().startsWith("MIKAN_"))return MIKAN;
+            return HUB;
+        }
         Section(String title,String description,int icon){this.title=title;this.description=description;this.icon=icon;}
     }
     private final Activity activity;
@@ -47,8 +76,8 @@ final class SettingsHub {
     private LinearLayout copy(String title,String subtitle){LinearLayout l=column();l.addView(text(title,16,CREAM,true));if(!subtitle.isEmpty()){gap(l,4);l.addView(text(subtitle,12,MUTED,false));}return l;}
     LinearLayout render(LinearLayout page,Section section,Runnable back,Consumer<Section> navigate){
         LinearLayout header=line();header.setPadding(0,dp(3),0,dp(8));
-        TextView b=text("‹",32,PEACH,false);b.setGravity(Gravity.CENTER);b.setContentDescription(section==Section.HUB?"Back to home":"Back to settings");b.setBackground(shape(0x554b342c,17,0x557e563d));clickable(b,back);header.addView(b,new LinearLayout.LayoutParams(dp(46),dp(46)));
-        LinearLayout title=copy(section.title,section==Section.HUB?"MIKAN OS  ♡":"Settings");LinearLayout.LayoutParams tp=new LinearLayout.LayoutParams(0,-2,1);tp.leftMargin=dp(12);header.addView(title,tp);
+        TextView b=text("‹",32,PEACH,false);b.setGravity(Gravity.CENTER);b.setContentDescription(section==Section.HUB?"Back to home":"Back to "+section.parent().title);b.setBackground(shape(0x554b342c,17,0x557e563d));clickable(b,back);header.addView(b,new LinearLayout.LayoutParams(dp(46),dp(46)));
+        LinearLayout title=copy(section.title,section==Section.HUB?"MIKAN OS  ♡":section.parent().title);LinearLayout.LayoutParams tp=new LinearLayout.LayoutParams(0,-2,1);tp.leftMargin=dp(12);header.addView(title,tp);
         header.addView(icon(section.icon),new LinearLayout.LayoutParams(dp(26),dp(26)));page.addView(header);gap(page,8);
         ScrollView scroll=new ScrollView(activity);scroll.setFillViewport(false);scroll.setClipToPadding(false);
         LinearLayout body=column();body.setPadding(0,dp(4),0,dp(16));scroll.addView(body,new ScrollView.LayoutParams(-1,-2));page.addView(scroll,new LinearLayout.LayoutParams(-1,0,1));
@@ -56,13 +85,13 @@ final class SettingsHub {
             LinearLayout hero=card();hero.setPadding(dp(16),dp(16),dp(16),dp(16));ImageView paw=icon(MikanMark.PAW);hero.addView(paw,new LinearLayout.LayoutParams(dp(35),dp(35)));
             LinearLayout c=copy("Your cozy little corner","Make Mikan OS your own.");LinearLayout.LayoutParams cp=new LinearLayout.LayoutParams(0,-2,1);cp.leftMargin=dp(14);hero.addView(c,cp);addCard(body,hero);
             heading(body,"CUSTOMIZE");
-            for(Section dest:Section.values()){if(dest==Section.HUB)continue;if(dest==Section.ACCESS)heading(body,"SYSTEM");menu(body,dest,()->navigate.accept(dest));}
+            for(Section dest:Section.values()){if(dest==Section.HUB||dest.parent()!=Section.HUB||dest==Section.WEATHER)continue;if(dest==Section.ACCESS)heading(body,"SYSTEM");menu(body,dest,()->navigate.accept(dest));}
             gap(body,8);TextView version=text("Mikan Launcher  ·  v"+version(),12,MUTED,false);version.setGravity(Gravity.CENTER);body.addView(version);
         }else note(body,section.description);
         return body;
     }
     private String version(){try{return activity.getPackageManager().getPackageInfo(activity.getPackageName(),0).versionName;}catch(Exception e){return "unknown";}}
-    private void menu(LinearLayout body,Section section,Runnable action){
+    void menu(LinearLayout body,Section section,Runnable action){
         LinearLayout r=card();ImageView mark=icon(section.icon);mark.setPadding(dp(10),dp(10),dp(10),dp(10));mark.setBackground(shape(0xff5e4032,14,0));r.addView(mark,new LinearLayout.LayoutParams(dp(46),dp(46)));
         LinearLayout c=copy(section.title,section.description);LinearLayout.LayoutParams p=new LinearLayout.LayoutParams(0,-2,1);p.leftMargin=dp(12);r.addView(c,p);
         TextView arrow=text("›",26,PEACH,false);r.addView(arrow);clickable(r,action);addCard(body,r);
