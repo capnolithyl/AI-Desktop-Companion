@@ -1,6 +1,6 @@
 # Mikan Launcher — living feature reference
 
-**Source baseline:** v1.7.6 (versionCode 82), stable minimap pill width, 2026-11-30.
+**Source baseline:** v1.7.7 (versionCode 83), adaptive calendar agenda, 2026-11-30.
 **Development:** [PR #117](https://github.com/capnolithyl/AI-Desktop-Companion/pull/117), branch `feature/mikan-launcher-v01`. Check current branch and Gradle version before changing this document.
 **Purpose:** a free, personal, offline-first Android launcher inspired by the Mikan OS home-screen mockup. Separate from Pocket Mikan, desktop Mikan and the NAS. This document tracks the launcher only.
 
@@ -464,3 +464,5 @@ Release v1.7.1 (build 77): both Android and Windows PR builds passed, including 
 - v1.7.5: Bottom spatial navigation pill replaces its generic icon with a 30dp miniature of the exact 5×5 map: muted empty cells, amber occupied cells and a bright peach current cell with center marker. Retains page name/count, 38dp height, tap for full map and hold for Arrange. Updates with navigation/rearrangement using the same map model, including sparse/full maps; available even with a single spatial page so users can add more. Linear navigation and saved layouts unchanged. Added pure miniature position/highlight regression cases; CI and device validation pending.
 
 - v1.7.6: Spatial minimap pill reserves the widest rendered page label including its counter, measured with the actual label font. Identical pill width and minimap alignment across pages, recalculated on page/name/count or screen/font changes. Existing 38dp height and actions retained; very long names ellipsize at the existing screen-aware cap. Added pure label width tests. CI and phone validation pending.
+
+- v1.7.7: Upcoming calendar no longer hard-limits the mixed-grid widget to two events. Queries the next 30 days locally (up to 40 occurrences in memory), displays as many complete measured rows as fit in the exact allocated rectangle, increases type size for larger/wider cards, and avoids an extra scroll wrapper. Compact natural section layout retains two events; new standalone grid placements default to full width, previous grid geometry retained. Tap still opens Android calendar and long-press offers existing options. No additional permissions, network, or persistence. Added row-fit regression tests; CI and phone verification pending.

@@ -29,6 +29,11 @@ public final class WidgetSizingTest {
         check(WidgetSizing.workPortrait(400,320,2)>WidgetSizing.workPortrait(400,160,0));
         check(WidgetSizing.workPortrait(400,500,3)>WidgetSizing.workPortrait(400,320,2));
         check(WidgetSizing.workPortrait(250,500,3)<=250/3);
+        check(WidgetSizing.agendaRows(100,new int[]{45,50,60},10)==2);
+        check(WidgetSizing.agendaRows(99,new int[]{100,20},10)==0);
+        check(WidgetSizing.agendaRows(155,new int[]{45,50,60},10)==3);
+        check(WidgetSizing.agendaRows(500,new int[]{45,50,60},2)==2);
+        check(WidgetSizing.agendaRows(-1,new int[]{45},10)==0);
         check(WidgetSizing.adaptive("widget:chatGptPage"));
         check(!WidgetSizing.adaptive("widget:tasksPage"));
         System.out.println("Fixed widget geometry tests passed");

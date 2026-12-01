@@ -43,6 +43,7 @@ import org.json.JSONObject;
 /** Foreground-only dashboard data. Calendar never leaves the device. */
 final class DashboardCards {
     static final int CALENDAR_REQUEST=81;
+    private static final int AGENDA_DAYS=30,AGENDA_LIMIT=40;
     private static final int PEACH=0xffffbf88,CREAM=0xffffe9d5,MUTED=0xffe1bda9;
     private static final long WEATHER_TTL=30*60*1000L, RETRY_DELAY=5*60*1000L;
     private final Activity activity;
@@ -57,7 +58,8 @@ final class DashboardCards {
     private long nextTimedEvent,agendaSampleAt;
     private boolean briefingVisible;
     private AgendaResult briefingAgenda;
-    private LinearLayout weatherRoot,agendaRoot;
+    private LinearLayout weatherRoot;
+    private AgendaPanel agendaRoot;
     private TextView weatherTemp,weatherCondition,weatherRange,weatherNote;
     private WeatherGlyph weatherGlyph;
     private final Runnable tick=new Runnable(){
@@ -265,7 +267,7 @@ final class DashboardCards {
     private boolean calendarAllowed(){return activity.checkSelfPermission(Manifest.permission.READ_CALENDAR)==PackageManager.PERMISSION_GRANTED;}
     void requestCalendar(){
         if(calendarAllowed()){new AlertDialog.Builder(activity).setTitle("Calendar access enabled").setMessage("Events are read from calendars visible on this phone, and never sent to Mikan or stored by the launcher. Revoke permission in Android app settings.").setPositiveButton("OK",null).show();return;}
-        new AlertDialog.Builder(activity).setTitle("Upcoming events").setMessage("Allow read-only access to your Android calendars to display the next two events on your home screen. No calendar data leaves the phone.").setNegativeButton("Cancel",null).setPositiveButton("Allow",(d,w)->activity.requestPermissions(new String[]{Manifest.permission.READ_CALENDAR},CALENDAR_REQUEST)).show();
+        new AlertDialog.Builder(activity).setTitle("Upcoming events").setMessage("Allow read-only access to your Android calendars to display upcoming events on your home screen. No calendar data leaves the phone.").setNegativeButton("Cancel",null).setPositiveButton("Allow",(d,w)->activity.requestPermissions(new String[]{Manifest.permission.READ_CALENDAR},CALENDAR_REQUEST)).show();
     }
     void calendarPermissionChanged(){lastCalendar=-60000;refreshCalendar(true);}
     void manualCalendarRefresh(){if(!calendarAllowed()){requestCalendar();return;}toast("Refreshing calendar…");refreshCalendar(true);}
@@ -282,8 +284,9 @@ final class DashboardCards {
             });
         });
     }
-    View agendaView(){
-        agendaRoot=panel();agendaRoot.setMinimumHeight(dp(128));agendaRoot.setFocusable(true);agendaRoot.setOnClickListener(v->{if(calendarAllowed())openCalendar();else requestCalendar();});
+    View agendaView(){return agendaView(false);}
+    View agendaView(boolean fixedGrid){
+        agendaRoot=new AgendaPanel(fixedGrid);agendaRoot.setMinimumHeight(dp(128));agendaRoot.setFocusable(true);agendaRoot.setOnClickListener(v->{if(calendarAllowed())openCalendar();else requestCalendar();});
         agendaRoot.setOnLongClickListener(v->{if(!calendarAllowed())requestCalendar();else new AlertDialog.Builder(activity).setTitle("Upcoming events").setItems(new String[]{"Refresh events","Calendar diagnostics","Open calendar"},(dialog,which)->{if(which==0)manualCalendarRefresh();else if(which==1)calendarDiagnostics();else openCalendar();}).show();return true;});
         renderAgenda(null,calendarAllowed()?"Loading events…":"Tap to enable calendar");
         if(resumed)refreshCalendar(true);return agendaRoot;
@@ -314,7 +317,7 @@ final class DashboardCards {
                 "Canceled rows: "+canceled+"\n"+
                 "Outside agenda window: "+outside+"\n"+
                 "Eligible upcoming events: "+eligible+"\n"+
-                "Widget displays up to: 2\n"+
+                "Agenda window: "+AGENDA_DAYS+" days; up to "+AGENDA_LIMIT+" cached occurrences in memory; visible count depends on widget size\n"+
                 (error==null?"Query completed.":"Query failed: "+error)+"\n\n"+
                 "Only counts are included. No calendar names, accounts or event titles. Android may not expose calendars that are unsynced or in another profile.";
         }
@@ -322,13 +325,14 @@ final class DashboardCards {
     private AgendaResult readAgenda(boolean diagnostics){return readAgenda(diagnostics,false);}
     private AgendaResult readAgenda(boolean diagnostics,boolean forBriefing){
         AgendaResult result=new AgendaResult();
-        long start=System.currentTimeMillis(),end=start+7*24*60*60*1000L;
+        long start=System.currentTimeMillis();
         result.zone=java.time.ZoneId.systemDefault();result.day=java.time.Instant.ofEpochMilli(start).atZone(result.zone).toLocalDate();
+        long end=java.time.Instant.ofEpochMilli(start).atZone(result.zone).plusDays(AGENDA_DAYS).toInstant().toEpochMilli();
         BriefingRules.Day day=new BriefingRules.Day(result.day,result.zone);
         try{
             String[] columns={CalendarContract.Instances.TITLE,CalendarContract.Instances.BEGIN,CalendarContract.Instances.END,CalendarContract.Instances.ALL_DAY,CalendarContract.Instances.STATUS};
             java.util.Calendar local=java.util.Calendar.getInstance(),utc=java.util.Calendar.getInstance(TimeZone.getTimeZone("UTC"));
-            utc.clear();utc.set(local.get(java.util.Calendar.YEAR),local.get(java.util.Calendar.MONTH),local.get(java.util.Calendar.DAY_OF_MONTH));long utcToday=utc.getTimeInMillis(),utcEnd=utcToday+8*86400000L;
+            utc.clear();utc.set(local.get(java.util.Calendar.YEAR),local.get(java.util.Calendar.MONTH),local.get(java.util.Calendar.DAY_OF_MONTH));long utcToday=utc.getTimeInMillis(),utcEnd=utcToday+(AGENDA_DAYS+1L)*86400000L;
             // Android's documented helper selects visible calendars. Do NOT use
             // status != CANCELED in SQL: NULL is neither true nor false there.
             try(Cursor c=CalendarContract.Instances.query(activity.getContentResolver(),columns,start-86400000L,end+86400000L)){
@@ -344,11 +348,11 @@ final class DashboardCards {
                     }
                     if(allDay?(finish<=utcToday||begin>=utcEnd):(finish<start||begin>end)){result.outside++;continue;}
                     result.eligible++;
-                    if(result.events.size()<2){
+                    if(result.events.size()<AGENDA_LIMIT){
                         String title=c.getString(0);
                         result.events.add(new Event(title==null||title.isEmpty()?"Calendar event":title,begin,finish,allDay));
                     }
-                    if(!diagnostics&&!forBriefing&&result.events.size()==2)break;
+                    if(!diagnostics&&!forBriefing&&result.events.size()==AGENDA_LIMIT)break;
                 }
             }
         }catch(Exception ex){result.error=ex.getClass().getSimpleName();result.events.clear();}
@@ -388,15 +392,73 @@ final class DashboardCards {
         return df.format(new Date(e.begin));
     }
     private void renderAgenda(List<Event> events,String message){
-        if(agendaRoot==null)return;agendaRoot.removeAllViews();
-        LinearLayout head=horizontal();android.widget.ImageView glyph=new android.widget.ImageView(activity);glyph.setImageDrawable(new MikanMark(MikanMark.CALENDAR,PEACH));head.addView(glyph,new LinearLayout.LayoutParams(dp(19),dp(19)));TextView heading=label("Upcoming",14,CREAM,true);heading.setPadding(dp(6),0,0,0);head.addView(heading);agendaRoot.addView(head);
-        gap(agendaRoot,8);View rule=new View(activity);rule.setBackgroundColor(0x447f5740);agendaRoot.addView(rule,new LinearLayout.LayoutParams(-1,dp(1)));gap(agendaRoot,7);
-        if(message!=null||events==null||events.isEmpty()){TextView empty=label(message!=null?message:"No events in the next 7 days ♡",12,MUTED,false);agendaRoot.addView(empty);android.widget.ImageView cat=new android.widget.ImageView(activity);cat.setImageDrawable(new MikanMark(MikanMark.CAT,PEACH));cat.setAlpha(.55f);LinearLayout.LayoutParams cp=new LinearLayout.LayoutParams(dp(36),dp(36));cp.gravity=Gravity.RIGHT;agendaRoot.addView(cat,cp);return;}
-        for(Event e:events){
-            TextView day=label(eventDate(e),10,PEACH,true);agendaRoot.addView(day);gap(agendaRoot,2);
-            TextView title=label("•  "+(prefs.getBoolean("agendaTitles",true)?e.title:"Calendar event"),12,CREAM,true);title.setMaxLines(2);title.setEllipsize(TextUtils.TruncateAt.END);agendaRoot.addView(title);
+        if(agendaRoot!=null)agendaRoot.render(events,message);
+    }
+    /** Grid mode fits complete event rows to the allocated rectangle. Natural
+     * section mode keeps the compact two-event card. No content-driven resizing. */
+    private final class AgendaPanel extends LinearLayout {
+        private final boolean fixedGrid;
+        private final LinearLayout header;
+        private final List<LinearLayout> rows=new ArrayList<>();
+        private final List<TextView> dates=new ArrayList<>(),titles=new ArrayList<>(),times=new ArrayList<>();
+        private final TextView heading;
+        private LinearLayout empty;
+        private int lastSize=-1;
+        AgendaPanel(boolean fixedGrid){
+            super(activity);this.fixedGrid=fixedGrid;setOrientation(VERTICAL);setPadding(dp(11),dp(10),dp(11),dp(10));
+            setBackground(MikanTheme.panel(activity,23));setElevation(dp(2));setClipToOutline(true);
+            header=vertical();
+            LinearLayout head=horizontal();android.widget.ImageView glyph=new android.widget.ImageView(activity);
+            glyph.setImageDrawable(new MikanMark(MikanMark.CALENDAR,PEACH));head.addView(glyph,new LinearLayout.LayoutParams(dp(19),dp(19)));
+            heading=label("Upcoming",14,CREAM,true);heading.setPadding(dp(6),0,0,0);head.addView(heading);header.addView(head);
+            gap(header,8);View rule=new View(activity);rule.setBackgroundColor(0x447f5740);header.addView(rule,new LinearLayout.LayoutParams(-1,dp(1)));gap(header,7);addView(header);
+        }
+        void render(List<Event> events,String message){
+            if(getChildCount()>1)removeViews(1,getChildCount()-1);
+            rows.clear();dates.clear();titles.clear();times.clear();empty=null;lastSize=-1;
+            if(message!=null||events==null||events.isEmpty()){
+                empty=vertical();TextView note=label(message!=null?message:"No events in the next "+AGENDA_DAYS+" days ♡",12,MUTED,false);empty.addView(note);
+                android.widget.ImageView cat=new android.widget.ImageView(activity);cat.setImageDrawable(new MikanMark(MikanMark.CAT,PEACH));cat.setAlpha(.55f);
+                LinearLayout.LayoutParams cp=new LinearLayout.LayoutParams(dp(36),dp(36));cp.gravity=Gravity.RIGHT;empty.addView(cat,cp);addView(empty);return;
+            }
             java.text.DateFormat time=android.text.format.DateFormat.getTimeFormat(activity);
-            TextView when=label(e.allDay?"All day":time.format(new Date(e.begin))+" – "+time.format(new Date(e.end)),10,MUTED,false);agendaRoot.addView(when);gap(agendaRoot,7);
+            for(Event e:events){
+                LinearLayout row=vertical();
+                TextView date=label(eventDate(e),10,PEACH,true);row.addView(date);gap(row,2);
+                TextView title=label("•  "+(prefs.getBoolean("agendaTitles",true)?e.title:"Calendar event"),12,CREAM,true);title.setMaxLines(2);title.setEllipsize(TextUtils.TruncateAt.END);row.addView(title);
+                TextView when=label(e.allDay?"All day":time.format(new Date(e.begin))+" – "+time.format(new Date(e.end)),10,MUTED,false);row.addView(when);gap(row,7);
+                dates.add(date);titles.add(title);times.add(when);rows.add(row);addView(row,new LinearLayout.LayoutParams(-1,-2));
+                if(!fixedGrid&&rows.size()==2)break;
+            }
+            requestLayout();
+        }
+        @Override protected void onMeasure(int widthSpec,int heightSpec){
+            boolean fixed=fixedGrid&&View.MeasureSpec.getMode(heightSpec)==View.MeasureSpec.EXACTLY;
+            int width=View.MeasureSpec.getSize(widthSpec),height=View.MeasureSpec.getSize(heightSpec);
+            boolean expanded=fixed&&width>=dp(280)&&height>=dp(235);
+            int size=expanded?1:0;
+            if(size!=lastSize){
+                lastSize=size;heading.setTextSize(expanded?17:14);
+                for(TextView v:dates)v.setTextSize(expanded?12:10);
+                for(TextView v:titles)v.setTextSize(expanded?14:12);
+                for(TextView v:times)v.setTextSize(expanded?12:10);
+            }
+            if(!rows.isEmpty()){
+                int count=Math.min(2,rows.size());
+                if(fixed){
+                    int contentWidth=Math.max(1,width-getPaddingLeft()-getPaddingRight());
+                    int w=View.MeasureSpec.makeMeasureSpec(contentWidth,View.MeasureSpec.EXACTLY),h=View.MeasureSpec.makeMeasureSpec(0,View.MeasureSpec.UNSPECIFIED);
+                    header.measure(w,h);
+                    int[] sizes=new int[rows.size()];
+                    int available=height-getPaddingTop()-getPaddingBottom()-header.getMeasuredHeight();
+                    for(int i=0;i<rows.size();i++) {LinearLayout row=rows.get(i);row.measure(w,h);sizes[i]=row.getMeasuredHeight();}
+                    count=WidgetSizing.agendaRows(available,sizes,rows.size());
+                }
+                for(int i=0;i<rows.size();i++){
+                    View row=rows.get(i);int visible=i<count?View.VISIBLE:View.GONE;if(row.getVisibility()!=visible)row.setVisibility(visible);
+                }
+            }
+            super.onMeasure(widthSpec,heightSpec);
         }
     }
     private static final class WeatherGlyph extends View {

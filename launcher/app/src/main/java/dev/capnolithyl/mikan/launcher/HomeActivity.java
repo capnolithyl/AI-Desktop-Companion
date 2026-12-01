@@ -1480,7 +1480,7 @@ public class HomeActivity extends Activity {
         else if(key.equals("clockPage")){h=1;w=large?columns:(canPair()&&prefs.getBoolean("pairTop",true)?2:columns);}
         else if(key.equals("weatherPage"))w=large?columns:(canPair()&&prefs.getBoolean("pairTop",true)?columns-2:columns);
         else if(key.equals("musicPage"))w=large?columns:(canPair()&&prefs.getBoolean("pairBottom",true)?2:columns);
-        else if(key.equals("agendaPage"))w=large?columns:(canPair()&&prefs.getBoolean("pairBottom",true)?columns-2:columns);
+        else if(key.equals("agendaPage"))w=large?columns:(widgetHere("musicPage",1)&&canPair()&&prefs.getBoolean("pairBottom",true)?columns-2:columns);
         else if(key.equals("devicePage"))w=columns;
         else if(key.equals("workPage")){min=columns;w=columns;h=3;}
         else if(key.equals("tasksPage")||key.equals("briefingPage")||key.equals("contactsPage")){w=columns;h=3;}
@@ -1551,7 +1551,7 @@ public class HomeActivity extends Activity {
                 content=nativeWidgets.view(entry);if(editingMixed)content.setContentDescription(nativeWidgets.label(entry));
              }else if(spec.key.startsWith("widget:")){
                 String kind=spec.key.substring(7);content=buildMixedWidget(kind,position.w<columns);
-                if(content!=null&&!WidgetSizing.adaptive(spec.key)&&!Arrays.asList("tasksPage","briefingPage","contactsPage","mikanPage","workPage").contains(kind))content=WidgetBody.contain(content);
+                if(content!=null&&!WidgetSizing.adaptive(spec.key)&&!Arrays.asList("tasksPage","briefingPage","contactsPage","mikanPage","workPage","agendaPage").contains(kind))content=WidgetBody.contain(content);
             }
             else{App app=find(spec.key);content=app==null?text("Unavailable",11,MUTED,false):tile(app,true);}
             if(content!=null)grid.item(spec.key,content);
@@ -1580,7 +1580,7 @@ public class HomeActivity extends Activity {
             case "mikanPage":
                 mikanCard=createMikanCard();return mikanCard.view();
             case "musicPage":music=new MusicPanel(this,compact);widgetLink(music.view(),"Open music app",()->openWidgetApp("music"));return music.view();
-            case "agendaPage":return dashboard.agendaView();
+            case "agendaPage":return dashboard.agendaView(true);
             case "devicePage":return deviceWidget();
             case "tasksPage":return tasks.view();
             case "briefingPage":return briefing.view();

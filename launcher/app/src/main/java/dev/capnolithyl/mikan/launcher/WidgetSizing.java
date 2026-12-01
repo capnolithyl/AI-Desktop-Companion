@@ -24,5 +24,14 @@ final class WidgetSizing {
         int target=tier==0?44:tier==1?64:tier==2?Math.min(112,heightDp/3):Math.min(176,heightDp/3);
         return Math.max(32,Math.min(target,widthDp/3));
     }
+    /** Number of complete agenda rows that fit below the fixed heading. */
+    static int agendaRows(int available,int[] rowHeights,int limit){
+        int remaining=Math.max(0,available),count=0;
+        for(int height:rowHeights){
+            if(count>=limit||height>remaining)break;
+            remaining-=Math.max(0,height);count++;
+        }
+        return count;
+    }
     static boolean adaptive(String key){return "widget:chatGptPage".equals(key)||"widget:feastPage".equals(key)||"widget:cinemaPage".equals(key)||"widget:beholderPage".equals(key);}
 }
