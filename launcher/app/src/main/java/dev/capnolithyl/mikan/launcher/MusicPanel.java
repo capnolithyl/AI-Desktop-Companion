@@ -7,6 +7,14 @@ import android.graphics.Canvas;
 import android.graphics.Paint;
 import android.graphics.Path;
 import android.graphics.Typeface;
+import android.graphics.ColorFilter;
+import android.graphics.PixelFormat;
+import android.graphics.RectF;
+import android.graphics.Rect;
+import android.graphics.drawable.Drawable;
+import android.graphics.drawable.LayerDrawable;
+import android.graphics.Shader;
+import android.graphics.LinearGradient;
 import android.graphics.drawable.GradientDrawable;
 import android.graphics.drawable.RippleDrawable;
 import android.media.MediaMetadata;
@@ -30,7 +38,8 @@ final class MusicPanel {
     private static final int PEACH=0xffffbf88,CREAM=0xffffe9d5,MUTED=0xffe1bda9;
     private static final int STEPS=1000;
     private final Context context;
-    private final boolean drive;
+    private final boolean drive,artBackdrop;
+    private final AlbumBackdrop backdrop;
     private final LinearLayout root,buttons,timeline;
     private final TextView title,artist,elapsed,total;
     private final MediaButton prev,play,next;
@@ -51,9 +60,11 @@ final class MusicPanel {
     MusicPanel(Context context,boolean compact){this(context,compact,false);}
     MusicPanel(Context context,boolean compact,boolean drive){
         this.context=context;this.drive=drive;
+        this.artBackdrop=!drive&&context.getSharedPreferences("launcher",Context.MODE_PRIVATE).getBoolean("musicArtBackdrop",true);
         boolean portraitDrive=drive&&context.getResources().getConfiguration().orientation!=android.content.res.Configuration.ORIENTATION_LANDSCAPE;
         root=new LinearLayout(context);root.setOrientation(LinearLayout.VERTICAL);root.setPadding(dp(drive?16:compact?9:12),dp(drive?18:9),dp(drive?16:compact?9:12),dp(drive?14:7));
-        root.setBackground(MikanTheme.panel(context,23));root.setElevation(dp(2));
+        backdrop=new AlbumBackdrop();
+        root.setBackground(artBackdrop?new LayerDrawable(new Drawable[]{MikanTheme.panel(context,23),backdrop}):MikanTheme.panel(context,23));root.setElevation(dp(2));
         root.setMinimumHeight(dp(drive?200:compact?148:145));
         LinearLayout row=new LinearLayout(context);row.setOrientation(portraitDrive?LinearLayout.VERTICAL:LinearLayout.HORIZONTAL);row.setGravity(portraitDrive?Gravity.CENTER:Gravity.CENTER_VERTICAL);root.addView(row,new LinearLayout.LayoutParams(-1,-2));
         artwork=new ImageView(context);artwork.setScaleType(ImageView.ScaleType.CENTER_CROP);
@@ -126,7 +137,7 @@ final class MusicPanel {
         }catch(RuntimeException ignored){}
     }
     private void empty(String message){
-        controller=null;playback=null;duration=0;track=null;scrubbing=false;optimisticUntil=0;displayedArtwork=null;title.setText("Now playing");artist.setText(message);artwork.setImageResource(android.R.drawable.ic_media_play);
+        controller=null;playback=null;duration=0;track=null;scrubbing=false;optimisticUntil=0;displayedArtwork=null;backdrop.setArt(null);title.setText("Now playing");artist.setText(message);artwork.setImageResource(android.R.drawable.ic_media_play);
         buttons.setVisibility(View.VISIBLE);play.setPlaying(false);enable(prev,false);enable(play,false);enable(next,false);
         timeline.setVisibility(View.INVISIBLE);seek.setEnabled(false);setPositionProgress(0);elapsed.setText("--:--");total.setText("--:--");
     }
@@ -171,12 +182,55 @@ final class MusicPanel {
             if(song==null)song=m.getString(MediaMetadata.METADATA_KEY_DISPLAY_TITLE);
             title.setText(song==null?"Now playing":song);artist.setText(who==null?best.getPackageName():who);
             Bitmap bitmap=m.getBitmap(MediaMetadata.METADATA_KEY_ALBUM_ART);if(bitmap==null)bitmap=m.getBitmap(MediaMetadata.METADATA_KEY_ART);if(bitmap==null)bitmap=m.getBitmap(MediaMetadata.METADATA_KEY_DISPLAY_ICON);
-            if(bitmap==null){if(displayedArtwork!=null||artwork.getDrawable()==null)artwork.setImageResource(android.R.drawable.ic_media_play);}else if(bitmap!=displayedArtwork)artwork.setImageBitmap(bitmap);displayedArtwork=bitmap;
+            if(bitmap==null){if(displayedArtwork!=null||artwork.getDrawable()==null)artwork.setImageResource(android.R.drawable.ic_media_play);}else if(bitmap!=displayedArtwork)artwork.setImageBitmap(bitmap);
+            if(artBackdrop&&bitmap!=displayedArtwork)backdrop.setArt(bitmap);displayedArtwork=bitmap;
             buttons.setVisibility(View.VISIBLE);boolean playing=state!=null&&state.getState()==PlaybackState.STATE_PLAYING;play.setPlaying(playing);
             long actions=state==null?0:state.getActions();enable(prev,(actions&PlaybackState.ACTION_SKIP_TO_PREVIOUS)!=0);enable(next,(actions&PlaybackState.ACTION_SKIP_TO_NEXT)!=0);enable(play,(actions&(PlaybackState.ACTION_PLAY_PAUSE|(playing?PlaybackState.ACTION_PAUSE:PlaybackState.ACTION_PLAY)))!=0);
             timeline.setVisibility(duration>0?View.VISIBLE:View.INVISIBLE);boolean canSeek=!drive&&duration>0&&(actions&PlaybackState.ACTION_SEEK_TO)!=0;
             seek.setEnabled(canSeek);seek.setThumbTintList(ColorStateList.valueOf(canSeek?PEACH:0xff99765f));total.setText(format(duration));updatePosition();
         }catch(RuntimeException e){empty("Music unavailable. Check notification access.");}
+    }
+    /** A tiny downsampled and blurred cover, drawn with a contrast scrim.
+     * No GPU effects, network, full-size duplicate artwork or per-frame processing. */
+    private final class AlbumBackdrop extends Drawable {
+        private final Paint paint=new Paint(Paint.ANTI_ALIAS_FLAG|Paint.FILTER_BITMAP_FLAG);
+        private final Path clip=new Path();
+        private final RectF destination=new RectF();
+        private Bitmap soft;
+        void setArt(Bitmap source){
+            if(source==null){if(soft!=null){soft=null;invalidateSelf();}return;}
+            try{
+                final int n=20;Bitmap sample=Bitmap.createScaledBitmap(source,n,n,true);
+                int[] pixels=new int[n*n],blurred=new int[n*n];sample.getPixels(pixels,0,n,0,0,n,n);
+                for(int pass=0;pass<2;pass++){
+                    for(int y=0;y<n;y++)for(int x=0;x<n;x++){
+                        int r=0,g=0,b=0,k=0;
+                        for(int yy=Math.max(0,y-2);yy<=Math.min(n-1,y+2);yy++)for(int xx=Math.max(0,x-2);xx<=Math.min(n-1,x+2);xx++){
+                            int color=pixels[yy*n+xx];r+=(color>>16)&255;g+=(color>>8)&255;b+=color&255;k++;
+                        }
+                        blurred[y*n+x]=0xff000000|((r/k)<<16)|((g/k)<<8)|(b/k);
+                    }
+                    int[] swap=pixels;pixels=blurred;blurred=swap;
+                }
+                if(soft!=null){int[] old=new int[n*n];soft.getPixels(old,0,n,0,0,n,n);if(java.util.Arrays.equals(old,pixels))return;}
+                soft=Bitmap.createBitmap(pixels,n,n,Bitmap.Config.ARGB_8888);invalidateSelf();
+            }catch(RuntimeException ex){soft=null;invalidateSelf();}
+        }
+        @Override public void draw(Canvas canvas){
+            if(soft==null)return;Rect bounds=getBounds();if(bounds.isEmpty())return;
+            float radius=dp(23);destination.set(bounds);clip.reset();clip.addRoundRect(destination,radius,radius,Path.Direction.CW);
+            canvas.save();canvas.clipPath(clip);
+            float side=Math.max(bounds.width(),bounds.height());float left=bounds.exactCenterX()-side/2,top=bounds.exactCenterY()-side/2;
+            paint.setShader(null);paint.setStyle(Paint.Style.FILL);paint.setAlpha(255);
+            canvas.drawBitmap(soft,null,new RectF(left,top,left+side,top+side),paint);
+            paint.setShader(new LinearGradient(bounds.left,bounds.top,bounds.right,bounds.bottom,new int[]{0x99402520,0xc02b2020,0xe2241818},null,Shader.TileMode.CLAMP));
+            canvas.drawRect(destination,paint);paint.setShader(null);
+            paint.setStyle(Paint.Style.STROKE);paint.setStrokeWidth(dp(1));paint.setColor(0xaaa87954);destination.inset(dp(1)/2f,dp(1)/2f);
+            canvas.drawRoundRect(destination,radius,radius,paint);paint.setStyle(Paint.Style.FILL);canvas.restore();
+        }
+        @Override public void setAlpha(int alpha){}
+        @Override public void setColorFilter(ColorFilter filter){}
+        @Override public int getOpacity(){return PixelFormat.TRANSLUCENT;}
     }
     private void enable(View v,boolean enabled){v.setEnabled(enabled);v.setAlpha(enabled?1f:.35f);}
     private final class MediaButton extends View {

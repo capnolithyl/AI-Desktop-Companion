@@ -390,7 +390,8 @@ public class HomeActivity extends Activity {
         if(mixed){mixedScroll=scroll;renderMixedHome(body);if(editingMixed){final int restoreY=mixedScrollY;scroll.post(()->scroll.scrollTo(0,restoreY));}}
         else {
         LinearLayout topWidgets=vertical(),characterBlock=vertical(),appBlock=vertical(),bottomWidgets=vertical();
-        boolean showClock=widgetHere("clockPage",1),showWeather=widgetHere("weatherPage",1);
+        boolean combined=combinedHere();
+        boolean showClock=!combined&&widgetHere("clockPage",1),showWeather=!combined&&widgetHere("weatherPage",1);
         compactClock=showClock&&showWeather&&canPair()&&prefs.getBoolean("pairTop",true);
         LinearLayout clockBlock=vertical();
         if(showClock){
@@ -399,7 +400,8 @@ public class HomeActivity extends Activity {
         if(compactClock){ampm=text("",11,PEACH,false);ampm.setIncludeFontPadding(false);clockBlock.addView(ampm);}
         gap(clockBlock,3);date=text("",15,MUTED,false);date.setIncludeFontPadding(false);clockBlock.addView(date);widgetLink(clockBlock,"Open clock app",()->openWidgetApp("clock"));}
         if(showClock||showWeather){addWidgetRow(topWidgets,showClock?clockBlock:null,showWeather?dashboard.weatherView():null,compactClock);gap(topWidgets,compactSpacing?7:12);}
-        if(widgetHere("mikanPage",1)){
+        if(combined){characterBlock.addView(cozyDashboard(),new LinearLayout.LayoutParams(-1,dp(300)));gap(characterBlock,compactSpacing?7:12);}
+        else if(widgetHere("mikanPage",1)){
             mikanCard=createMikanCard();
             characterBlock.addView(mikanCard.view());gap(characterBlock,compactSpacing?7:12);
         }
@@ -1083,6 +1085,8 @@ public class HomeActivity extends Activity {
             case W_MIKAN:
                 settingsUi.heading(body,"PLACEMENT");
                 widgetSetting(body,"Mikan","mikanPage",1);
+                settingsUi.toggle(body,"Cozy dashboard","Combine clock, weather and Mikan on her page in one seamless card. Separate clock and weather placements on other pages remain.",prefs.getBoolean("cozyDashboard",false),on->{prefs.edit().putBoolean("cozyDashboard",on).apply();showSettings();});
+                settingsUi.note(body,"In mixed grid mode, the combined card needs at least four rows. You can move or resize it in Home edit mode.");
                 settingsUi.heading(body,"CHARACTER");
                 settingsUi.row(body,"Character settings","Artwork, messages and companion connection",()->navigateSettings(SettingsHub.Section.MIKAN));
                 break;
@@ -1092,6 +1096,7 @@ public class HomeActivity extends Activity {
                 settingsUi.heading(body,"APP SHORTCUT");
                 settingsUi.row(body,widgetName("music")+" opens",widgetTargetLabel("music"),()->chooseWidgetApp("music",false));
                 settingsUi.note(body,"Music controls still control playback.");
+                settingsUi.toggle(body,"Album art backdrop","Soft blurred album colors behind the player",prefs.getBoolean("musicArtBackdrop",true),on->{prefs.edit().putBoolean("musicArtBackdrop",on).apply();showSettings();});
                 break;
             case W_WEATHER:
                 settingsUi.heading(body,"PLACEMENT");
@@ -1451,6 +1456,7 @@ public class HomeActivity extends Activity {
         }));dialog.show();
     }
 
+    private boolean combinedHere(){return prefs.getBoolean("cozyDashboard",false)&&widgetHere("mikanPage",1);}
     private boolean widgetHere(String key,int def){return prefs.getInt(key,def)==homePage+1;}
     private int widgetPage(String key){return prefs.getInt(key,("devicePage".equals(key)||"tasksPage".equals(key)||"briefingPage".equals(key)||"contactsPage".equals(key)||"feastPage".equals(key)||"cinemaPage".equals(key)||"beholderPage".equals(key)||"chatGptPage".equals(key)||"workPage".equals(key))?0:1);}
     private int pageCount(){
@@ -1476,7 +1482,7 @@ public class HomeActivity extends Activity {
     }
     private MixedLayout.Spec mixedWidgetSpec(String key,int columns){
         boolean large=getResources().getConfiguration().screenWidthDp<350||getResources().getConfiguration().fontScale>1.2f;int min=large?columns:2,h=2,w=min;
-        if(key.equals("mikanPage")){min=columns>=5&&!large?3:columns;w=columns;h=3;}
+        if(key.equals("mikanPage")){min=combinedHere()?columns:columns>=5&&!large?3:columns;w=columns;h=combinedHere()?4:3;}
         else if(key.equals("clockPage")){h=1;w=large?columns:(canPair()&&prefs.getBoolean("pairTop",true)?2:columns);}
         else if(key.equals("weatherPage"))w=large?columns:(canPair()&&prefs.getBoolean("pairTop",true)?columns-2:columns);
         else if(key.equals("musicPage"))w=large?columns:(canPair()&&prefs.getBoolean("pairBottom",true)?2:columns);
@@ -1485,14 +1491,17 @@ public class HomeActivity extends Activity {
         else if(key.equals("workPage")){min=columns;w=columns;h=3;}
         else if(key.equals("tasksPage")||key.equals("briefingPage")||key.equals("contactsPage")){w=columns;h=3;}
         else if(key.equals("feastPage")||key.equals("cinemaPage")||key.equals("beholderPage")||key.equals("chatGptPage")){min=columns;w=columns;h=5;}
-        return new MixedLayout.Spec(widgetGridKey(key),min,WidgetSizing.adaptive(widgetGridKey(key))?3:key.equals("mikanPage")||key.equals("tasksPage")||key.equals("briefingPage")||key.equals("contactsPage")||key.equals("workPage")?2:1,w,h);
+        return new MixedLayout.Spec(widgetGridKey(key),min,key.equals("mikanPage")&&combinedHere()?4:WidgetSizing.adaptive(widgetGridKey(key))?3:key.equals("mikanPage")||key.equals("tasksPage")||key.equals("briefingPage")||key.equals("contactsPage")||key.equals("workPage")?2:1,w,h);
     }
     private void renderMixedHome(LinearLayout body){
         ensureHomeSlots();int columns=prefs.getInt("columns",4),cap=slotCapacity();List<MixedLayout.Spec> specs=new ArrayList<>();
         List<MixedLayout.Spec> top=new ArrayList<>(),middle=new ArrayList<>(),shortcuts=new ArrayList<>(),bottom=new ArrayList<>();
-        if(widgetHere("clockPage",1))top.add(mixedWidgetSpec("clockPage",columns));
-        if(widgetHere("weatherPage",1))top.add(mixedWidgetSpec("weatherPage",columns));
-        if(widgetHere("mikanPage",1))middle.add(mixedWidgetSpec("mikanPage",columns));
+        if(combinedHere())top.add(mixedWidgetSpec("mikanPage",columns));
+        else {
+            if(widgetHere("clockPage",1))top.add(mixedWidgetSpec("clockPage",columns));
+            if(widgetHere("weatherPage",1))top.add(mixedWidgetSpec("weatherPage",columns));
+            if(widgetHere("mikanPage",1))middle.add(mixedWidgetSpec("mikanPage",columns));
+        }
         for(int i=0;i<cap;i++){String key=homeSlots.at(homePage*cap+i);if(key!=null)shortcuts.add(new MixedLayout.Spec(key,1,1,1,1));}
         if(widgetHere("musicPage",1))bottom.add(mixedWidgetSpec("musicPage",columns));
         if(widgetHere("agendaPage",1))bottom.add(mixedWidgetSpec("agendaPage",columns));
@@ -1578,6 +1587,7 @@ public class HomeActivity extends Activity {
                 date=text("",15,MUTED,false);clockBlock.addView(date);widgetLink(clockBlock,"Open clock app",()->openWidgetApp("clock"));return clockBlock;
             case "weatherPage":return dashboard.weatherView();
             case "mikanPage":
+                if(combinedHere())return cozyDashboard();
                 mikanCard=createMikanCard();return mikanCard.view();
             case "musicPage":music=new MusicPanel(this,compact);widgetLink(music.view(),"Open music app",()->openWidgetApp("music"));return music.view();
             case "agendaPage":return dashboard.agendaView(true);
@@ -1958,6 +1968,24 @@ public class HomeActivity extends Activity {
         new AlertDialog.Builder(this).setTitle("Notification access").setMessage("Android grants broad notification access. Mikan Launcher uses app identifiers for dots and optional notification hints, and active media sessions for playback controls. Message bodies and sender names are not read for hints. The separate optional ChatGPT widget can keep local ChatGPT-only history, with previews off by default. No notification data is sent to Mikan Web. You can revoke access at any time.").setNegativeButton("Cancel",null).setPositiveButton("Open Android settings",(d,w)->{
             try{startActivity(new Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS));}catch(Exception e){Toast.makeText(this,"Open Android notification access settings.",Toast.LENGTH_LONG).show();}
         }).show();
+    }
+    /** One surface, with the original clock/weather/character actions and live data. */
+    private View cozyDashboard(){
+        LinearLayout card=vertical();card.setBackground(MikanTheme.panel(this,25));card.setClipToOutline(true);
+        LinearLayout top=horizontal();top.setPadding(dp(16),dp(5),dp(12),dp(3));top.setBaselineAligned(false);
+        card.addView(top,new LinearLayout.LayoutParams(-1,0,1.05f));
+        LinearLayout time=vertical();time.setGravity(Gravity.CENTER_VERTICAL);time.setPadding(0,0,dp(5),0);top.addView(time,new LinearLayout.LayoutParams(0,-1,1));
+        compactClock=true;LinearLayout clockLine=horizontal();
+        clock=text("",38,CREAM,false);clock.setTypeface(Typeface.create("sans-serif-light",Typeface.NORMAL));clock.setIncludeFontPadding(false);clock.setSingleLine(true);clockLine.addView(clock);time.addView(clockLine);
+        ampm=text("",11,PEACH,false);ampm.setIncludeFontPadding(false);time.addView(ampm);
+        gap(time,3);date=text("",13,MUTED,false);date.setSingleLine(true);date.setEllipsize(android.text.TextUtils.TruncateAt.END);time.addView(date);
+        widgetLink(time,"Open clock app",()->openWidgetApp("clock"));
+        View divider=new View(this);divider.setBackgroundColor(0x447f5740);top.addView(divider,new LinearLayout.LayoutParams(dp(1),dp(58)));
+        top.addView(dashboard.weatherView(true),new LinearLayout.LayoutParams(0,-1,1));
+        View rule=new View(this);rule.setBackgroundColor(0x447f5740);LinearLayout.LayoutParams ruleParams=new LinearLayout.LayoutParams(-1,dp(1));ruleParams.leftMargin=dp(14);ruleParams.rightMargin=dp(14);card.addView(rule,ruleParams);
+        mikanCard=createMikanCard();mikanCard.embed();
+        card.addView(mikanCard.view(),new LinearLayout.LayoutParams(-1,0,1.95f));
+        return card;
     }
     private MikanCard createMikanCard(){
         boolean dynamic=prefs.getBoolean("mikanExpressions",true);
