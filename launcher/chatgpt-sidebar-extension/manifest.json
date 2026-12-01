@@ -1,0 +1,13 @@
+{
+  "manifest_version": 3,
+  "name": "Mikan ChatGPT Sidebar",
+  "version": "1.0.1",
+  "description": "Copy visible ChatGPT project and chat links for Mikan Launcher. No network, cookies or conversation contents.",
+  "permissions": [
+    "activeTab",
+    "scripting"
+  ],
+  "action": {
+    "default_popup": "popup.html"
+  }
+}

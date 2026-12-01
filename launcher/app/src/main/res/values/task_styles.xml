@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <style name="MikanTaskDialog" parent="android:style/Theme.Material.Dialog.Alert">
+        <item name="android:colorAccent">#FFBF88</item>
+        <item name="android:colorBackground">#302226</item>
+        <item name="android:textColorPrimary">#FFE9D5</item>
+        <item name="android:textColorSecondary">#E1BDA9</item>
+        <item name="android:windowBackground">#302226</item>
+        <item name="android:windowLightStatusBar">false</item>
+    </style>
+</resources>
