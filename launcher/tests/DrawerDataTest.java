@@ -10,6 +10,10 @@ public final class DrawerDataTest {
         check(DrawerData.keys("a\nb\n").size()==2);check(!DrawerData.validCategory("foo\tbar"));
         Map<String,Integer> counts=DrawerData.counts("a\t2\nb\t1000001\nc\tinvalid\n");check(counts.size()==1&&counts.get("a")==2);
         boolean bad=false;try{DrawerData.categories("a\tbad\tname");}catch(IllegalArgumentException e){bad=true;}check(bad);
+        Map<String,Long> installed=new HashMap<>();installed.put("new",300L);installed.put("old",100L);installed.put("also new",300L);installed.put("unknown",0L);
+        List<String> apps=new ArrayList<>(Arrays.asList("unknown","old","new","also new","missing"));
+        apps.sort(DrawerData.newestFirst(s->installed.getOrDefault(s,0L),Comparator.<String>naturalOrder()));
+        check(apps.equals(Arrays.asList("also new","new","old","missing","unknown")));
         System.out.println("DrawerData tests passed");
     }
 }

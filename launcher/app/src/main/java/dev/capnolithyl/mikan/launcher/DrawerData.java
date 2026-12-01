@@ -32,6 +32,10 @@ final class DrawerData {
             try{int n=Integer.parseInt(line.substring(tab+1));if(n>0&&n<=1000000)result.put(app,n);}catch(NumberFormatException ignored){}
         }return result;
     }
+    /** Newest installation first; unknown timestamps sort last and ties are stable. */
+    static <T> Comparator<T> newestFirst(java.util.function.ToLongFunction<T> timestamp,Comparator<T> tieBreaker){
+        return Comparator.comparingLong((T item)->Math.max(0L,timestamp.applyAsLong(item))).reversed().thenComparing(tieBreaker);
+    }
     static int bucket(String normalized){
         if(normalized.isEmpty())return 0;char c=normalized.charAt(0);return c>='a'&&c<='z'?c-'a'+1:0;
     }

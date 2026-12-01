@@ -124,9 +124,9 @@ public class HomeActivity extends Activity {
     private final Runnable progressTick=new Runnable(){public void run(){if(music!=null)music.updatePosition();handler.postDelayed(this,1000);}};
     private final Runnable tick=new Runnable(){ public void run(){ updateClock(); refreshSystemStats(); handler.postDelayed(this,15000); } };
     private static final class App {
-        final ComponentName component; final String label,searchLabel,searchPackage; final ResolveInfo info; final String folderKey;
-        App(ComponentName component,String label,ResolveInfo info){this.component=component;this.label=label;this.info=info;this.folderKey=null;this.searchLabel=QuickAppRank.normalize(label);this.searchPackage=QuickAppRank.normalize(component.getPackageName());}
-        App(String key,String label){this.component=null;this.label=label;this.info=null;this.folderKey=key;this.searchLabel=QuickAppRank.normalize(label);this.searchPackage="";}
+        final ComponentName component; final String label,searchLabel,searchPackage; final ResolveInfo info; final String folderKey; final long installedAt;
+        App(ComponentName component,String label,ResolveInfo info,long installedAt){this.installedAt=installedAt;this.component=component;this.label=label;this.info=info;this.folderKey=null;this.searchLabel=QuickAppRank.normalize(label);this.searchPackage=QuickAppRank.normalize(component.getPackageName());}
+        App(String key,String label){this.installedAt=0;this.component=null;this.label=label;this.info=null;this.folderKey=key;this.searchLabel=QuickAppRank.normalize(label);this.searchPackage="";}
         String key(){return folderKey==null?component.flattenToString():folderKey;}
     }
 
@@ -298,11 +298,16 @@ public class HomeActivity extends Activity {
         ArrayList<App> found=new ArrayList<>();
         Intent intent=new Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER);
         android.content.pm.PackageManager pm=getPackageManager();
+        Map<String,Long> installTimes=new HashMap<>();
         for(ResolveInfo info:pm.queryIntentActivities(intent,0)){
             if(info.activityInfo==null||info.activityInfo.packageName.equals(getPackageName()))continue;
             ComponentName component=new ComponentName(info.activityInfo.packageName,info.activityInfo.name);
             CharSequence label=info.loadLabel(pm);
-            found.add(new App(component,label==null?component.getPackageName():label.toString(),info));
+            long installedAt=installTimes.computeIfAbsent(component.getPackageName(),pkg->{
+                try{return Math.max(0L,pm.getPackageInfo(pkg,0).firstInstallTime);}
+                catch(android.content.pm.PackageManager.NameNotFoundException|RuntimeException e){return 0L;}
+            });
+            found.add(new App(component,label==null?component.getPackageName():label.toString(),info,installedAt));
         }
         found.sort(Comparator.comparing((App a)->a.label,String.CASE_INSENSITIVE_ORDER).thenComparing(App::key));return found;
     }
@@ -817,6 +822,8 @@ public class HomeActivity extends Activity {
             }else if(sort==3){
                 Map<String,Integer> counts=DrawerData.counts(prefs.getString("drawerLaunchCountsV1",""));
                 items.sort(Comparator.comparingInt((App app)->counts.getOrDefault(app.key(),0)).reversed().thenComparing(alphabet));
+            }else if(sort==4){
+                items.sort(DrawerData.newestFirst((App app)->app.installedAt,alphabet));
             }else items.sort(alphabet);
             int[] buckets=new int[items.size()];for(int i=0;i<items.size();i++)buckets[i]=DrawerData.bucket(items.get(i).searchLabel);
             layout=DrawerRows.build(buckets,drawerColumns(),sort<2&&normalized.isEmpty());drawerSections=layout.sections;
@@ -842,8 +849,8 @@ public class HomeActivity extends Activity {
         }
     }
     private int drawerColumns(){return Math.max(3,Math.min(5,prefs.getInt("drawerColumns",prefs.getInt("columns",4))));}
-    private int drawerSort(){return Math.max(0,Math.min(3,prefs.getInt("drawerSort",0)));}
-    private String drawerSortName(){return new String[]{"A–Z","Z–A","Recent","Frequent"}[drawerSort()];}
+    private int drawerSort(){return Math.max(0,Math.min(4,prefs.getInt("drawerSort",0)));}
+    private String drawerSortName(){return new String[]{"A–Z","Z–A","Recent","Frequent","Installed"}[drawerSort()];}
     private LinkedHashSet<String> hiddenDrawerApps(){try{return DrawerData.keys(prefs.getString("drawerHiddenV1",""));}catch(RuntimeException e){return new LinkedHashSet<>();}}
     private LinkedHashMap<String,String> drawerCategories(){try{return DrawerData.categories(prefs.getString("drawerCategoriesV1",""));}catch(RuntimeException e){return new LinkedHashMap<>();}}
     private void reloadDrawer(){
@@ -871,7 +878,7 @@ public class HomeActivity extends Activity {
         if(!labels.isEmpty())new AlertDialog.Builder(this).setTitle("Jump to letter").setItems(labels.toArray(new String[0]),(d,i)->{jumpDrawerLetter(letters.get(i));}).setNegativeButton("Cancel",null).show();
     }
     private void chooseDrawerSort(){
-        new AlertDialog.Builder(this).setTitle("Sort apps").setSingleChoiceItems(new String[]{"Alphabetical A–Z","Alphabetical Z–A","Recently launched in Mikan","Frequently launched in Mikan"},drawerSort(),(d,i)->{prefs.edit().putInt("drawerSort",i).apply();d.dismiss();reloadDrawer();}).setNegativeButton("Cancel",null).show();
+        new AlertDialog.Builder(this,R.style.MikanTaskDialog).setTitle("Sort apps").setSingleChoiceItems(new String[]{"Alphabetical A–Z","Alphabetical Z–A","Recently launched in Mikan","Frequently launched in Mikan","Recently installed"},drawerSort(),(d,i)->{prefs.edit().putInt("drawerSort",i).apply();d.dismiss();reloadDrawer();}).setNegativeButton("Cancel",null).show();
     }
     private void chooseDrawerCategory(){
         TreeSet<String> names=new TreeSet<>();names.addAll(drawerCategories().values());

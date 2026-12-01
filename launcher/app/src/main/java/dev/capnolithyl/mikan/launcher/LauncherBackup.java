@@ -41,7 +41,7 @@ final class LauncherBackup {
             case "dreamBackground":return integer(v,0,3);
             case "dreamBlend":return integer(v,0,2);
             case "dreamMotion":return integer(v,0,2);
-            case "drawerSort":return integer(v,0,3);
+            case "drawerSort":return integer(v,0,4);
             case "drawerColumns":return integer(v,3,5);
             case "drawerHiddenV1":{
                 if(!(v instanceof String))throw new IOException("Invalid hidden apps");Set<String> hidden=DrawerData.keys((String)v);for(String item:hidden)if(!component(item))throw new IOException("Invalid app");return String.join("\n",hidden);
