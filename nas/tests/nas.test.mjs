@@ -2051,3 +2051,34 @@ test("selected Hindsight engine exposes only its native bank, pauses legacy lear
     assert.ok(store.library.execute("snapshot",{}).facts.some(f=>f.fact==="Legacy only fact"));
   }finally{await new Promise(r=>server.close(r));store.db.close();}
 });
+
+test("performance compact export omits daily duplication and supports selected model",async()=>{
+ const {formatPerformanceSummary}=await import("../../src/web/nas-performance-export.ts");
+ const stats={count:3,mean:1000,p50:800,p95:2500,min:500,max:2500};
+ const model=(provider,model)=>({provider,model,actualModels:[model],calls:4,failedCalls:1,turns:3,failedTurns:0,metrics:{"Turn / chat":stats,"Stage / chat / memory-yield":stats,"Call / chat / legacy":stats,"Stage / chat / custom":stats},daily:[{date:"daily-only-marker",metrics:{"Turn / chat":stats}}]});
+ const a=model("arli","DeepSeek"),n=model("nvidia","Nemotron");
+ const report={days:7,observedAt:Date.parse("2026-11-28T00:00:00Z"),coverage:{calls:8,chatTraces:6,brainLabTraces:0},groups:[a,n],truncated:false};
+ const summary=formatPerformanceSummary(report);
+ assert.match(summary,/arli \/ DeepSeek/);assert.match(summary,/nvidia \/ Nemotron/);
+ assert.match(summary,/Turn \/ chat: 3 \| 1.00 \| 0.80 \| 2.50/);
+ assert.doesNotMatch(summary,/daily-only-marker|legacy|custom/);
+ const detail=formatPerformanceSummary(report,a);
+ assert.match(detail,/custom/);assert.doesNotMatch(detail,/Nemotron|daily-only-marker|legacy/);
+});
+
+test("Arli catalog survives provider settings restart and preserves cache on failed refresh",async()=>{
+ const store=openStore(":memory:"),env={ARLIAI_API_KEY:"synthetic-arli-key"};
+ let fail=false;
+ const options={db:store.db,env,fetchImpl:async()=>Response.json({data:fail?[]:[{id:"Example-Arli-Model"}]})};
+ const models=providerSettings(options);
+ try{
+  await models.refreshArliModels();
+  const reopened=providerSettings(options);
+  assert.ok(reopened.view().providers.find(p=>p.provider==="arli").models.includes("Example-Arli-Model"));
+  fail=true;await assert.rejects(reopened.refreshArliModels(),/No accessible/);
+  assert.ok(reopened.view().providers.find(p=>p.provider==="arli").models.includes("Example-Arli-Model"));
+  const changed=providerSettings({...options,env:{ARLIAI_API_KEY:"different-arli-key"}});
+  assert.ok(!changed.view().providers.find(p=>p.provider==="arli").models.includes("Example-Arli-Model"));
+  assert.equal(store.db.prepare("SELECT count(*) AS n FROM nas_arli_catalog").get().n,0);
+ }finally{store.db.close();}
+});
