@@ -26,7 +26,7 @@ export function validateDecisions(batch,value){
     return {id:r.id,fingerprint:r.fingerprint,action:d.action,reason:d.reason.trim(),evidence:d.evidence,correction:d.correction.trim()};
   });
 }
-export function createMemoryAuditor({db,hindsight,now=Date.now,secretCheck=containsCredential}){
+export function createMemoryAuditor({db,hindsight,now=Date.now,secretCheck=containsCredential,providerLock=null}){
   db.exec("CREATE TABLE IF NOT EXISTS nas_audit_settings (backend TEXT PRIMARY KEY, enabled INTEGER NOT NULL DEFAULT 0, provider TEXT NOT NULL DEFAULT 'nvidia', daily_batches INTEGER NOT NULL DEFAULT 12); CREATE TABLE IF NOT EXISTS nas_audit_reviews(backend TEXT NOT NULL,bank TEXT NOT NULL,memory_id TEXT NOT NULL,fingerprint TEXT NOT NULL,review_hash TEXT NOT NULL,action TEXT NOT NULL,status TEXT NOT NULL,payload TEXT NOT NULL,updated_at INTEGER NOT NULL,PRIMARY KEY(backend,bank,memory_id)); CREATE TABLE IF NOT EXISTS nas_audit_batches(backend TEXT PRIMARY KEY,payload TEXT NOT NULL); CREATE TABLE IF NOT EXISTS nas_audit_runs(backend TEXT NOT NULL,at INTEGER NOT NULL,status TEXT NOT NULL);");
   db.exec("UPDATE nas_audit_reviews SET status='uncertain' WHERE status='applying'");
   db.exec("CREATE TABLE IF NOT EXISTS nas_audit_retry(backend TEXT PRIMARY KEY,next_at INTEGER NOT NULL);");
@@ -39,7 +39,7 @@ export function createMemoryAuditor({db,hindsight,now=Date.now,secretCheck=conta
   const clearRetry=id=>db.prepare("DELETE FROM nas_audit_retry WHERE backend=?").run(id);
   const backend=()=>hindsight.backend?.()??"legacy";
   const active=()=>hindsight.config().mode==="hindsight";
-  const settings=()=>{const r=db.prepare("SELECT * FROM nas_audit_settings WHERE backend=?").get(backend());return {enabled:!!r?.enabled,provider:r?.provider??"nvidia",dailyBatches:r?.daily_batches??12};};
+  const settings=()=>{const r=db.prepare("SELECT * FROM nas_audit_settings WHERE backend=?").get(backend());return {enabled:!!r?.enabled,provider:providerLock??r?.provider??"nvidia",dailyBatches:r?.daily_batches??12};};
   const assertActive=id=>{if(!active()||backend()!==id)fail("Active memory backend changed",409);};
   const pendingBatch=()=>{const r=db.prepare("SELECT payload FROM nas_audit_batches WHERE backend=?").get(backend());return r?JSON.parse(r.payload):null;};
   const dayStart=()=>Math.floor(now()/86400000)*86400000;
@@ -51,7 +51,7 @@ export function createMemoryAuditor({db,hindsight,now=Date.now,secretCheck=conta
   };
   function save(v){
     if(running)fail("Audit operation in progress",409);
-    if(!v||typeof v.enabled!=="boolean"||!["nvidia","groq","active"].includes(v.provider)||!Number.isInteger(v.dailyBatches)||v.dailyBatches<1||v.dailyBatches>24||v.enabled&&v.consent!==true)fail("Choose a reviewer, daily limit and explicitly approve sending private evidence to that provider");
+    if(!v||typeof v.enabled!=="boolean"||!["nvidia","groq","active","arli"].includes(v.provider)||providerLock&&v.provider!==providerLock||!Number.isInteger(v.dailyBatches)||v.dailyBatches<1||v.dailyBatches>24||v.enabled&&v.consent!==true)fail("Choose a reviewer, daily limit and explicitly approve sending private evidence to that provider");
     db.prepare("INSERT INTO nas_audit_settings VALUES(?,?,?,?) ON CONFLICT(backend) DO UPDATE SET enabled=excluded.enabled,provider=excluded.provider,daily_batches=excluded.daily_batches").run(backend(),+v.enabled,v.provider,v.dailyBatches);
     clearRetry(backend());return status();
   }
@@ -124,7 +124,7 @@ export function createMemoryAuditor({db,hindsight,now=Date.now,secretCheck=conta
         if(!b.records.length){defer(selected,3600000);return;}
         assertActive(b.backend);signal?.throwIfAborted();
         runId=db.prepare("INSERT INTO nas_audit_runs VALUES(?,?,'submitted')").run(b.backend,now()).lastInsertRowid;
-        const output=await generate({system:AUDIT_PROMPT,history:[{role:"user",content:JSON.stringify({records:b.records})}],temperature:0.1,maxTokens:reviewer==="nvidia"?8192:2600,onDelta:()=>{},signal});
+        const output=await generate({system:AUDIT_PROMPT,history:[{role:"user",content:JSON.stringify({records:b.records})}],temperature:0.1,maxTokens:["nvidia","arli"].includes(reviewer)?8192:2600,onDelta:()=>{},signal});
         signal?.throwIfAborted();assertActive(b.backend);
         let parsed;try{parsed=JSON.parse((typeof output==="string"?output:output?.content??"").trim().replace(/^\x60\x60\x60(?:json)?\s*|\s*\x60\x60\x60$/g,""));}catch{fail("Reviewer did not return valid JSON");}
         const decisions=validateDecisions(b,parsed);if(secretCheck(JSON.stringify(decisions)))fail("Review contains a configured credential");commit(b,decisions,reviewer);
