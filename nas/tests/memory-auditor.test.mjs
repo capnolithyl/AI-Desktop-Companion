@@ -110,3 +110,17 @@ test("Nemotron is the default independent reviewer; failed audits retry after an
     assert.equal(f.writes.length,0);
   }finally{f.store.db.close();}
 });
+
+test("Arli-only auditor overrides a legacy reviewer without deleting findings or enabling capture",async()=>{
+  const f=fixture();try{
+    f.auditor.save({enabled:true,provider:"nvidia",dailyBatches:3,consent:true});
+    const locked=createMemoryAuditor({db:f.store.db,hindsight:f.hindsight,providerLock:"arli"});
+    assert.equal(locked.settings().provider,"arli");
+    assert.equal(locked.settings().enabled,true);
+    assert.throws(()=>locked.save({enabled:true,provider:"groq",dailyBatches:3,consent:true}),/Choose a reviewer/);
+    locked.save({enabled:true,provider:"arli",dailyBatches:3,consent:true});
+    await locked.tick(async args=>{assert.equal(args.maxTokens,8192);return JSON.stringify({decisions:JSON.parse(args.history[0].content).records.map(r=>decision(r))});});
+    assert.equal(locked.status().reviewed,2);assert.equal(f.writes.length,0);
+    assert.equal(createMemoryAuditor({db:f.store.db,hindsight:f.hindsight}).settings().provider,"arli");
+  }finally{f.store.db.close();}
+});

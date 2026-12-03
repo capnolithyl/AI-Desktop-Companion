@@ -94,6 +94,7 @@ export function NasModels({models,client,onChanged,busy}:{models:Models;client:N
   const [saving,setSaving]=useState(false);
   const [tab,setTab]=useState<CloudProvider|"usage"|"budgets">(models.provider);
   return <div className="nas-mem-workspace nas-control-stack nas-model-settings">
+    {models.inferenceProviderLock==="arli"&&<p role="status">NAS inference locked to Arli. Other provider settings are retained but cannot be selected. Hindsight server routing is configured separately.</p>}
     <div className="control-page-note"><Cpu size={20}/> Cloud inference runs independently of your PC. Keys are never returned to the browser.</div>
     <div className="nas-provider-tabs" role="group" aria-label="Models and provider sections">
       {models.providers.map(entry=><button key={entry.provider} type="button" aria-pressed={tab===entry.provider} onClick={()=>setTab(entry.provider)}><strong>{names[entry.provider]}</strong><small>{models.provider===entry.provider?"Active":entry.configured?"Configured":"No key"}</small></button>)}
