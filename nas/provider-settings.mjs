@@ -13,6 +13,8 @@ const modelValid=(provider,model)=>typeof model==="string"&&model.length<=120&&/
 const effortOptions=(provider,model)=>["groq","cerebras"].includes(provider)?["low","medium","high"]:provider==="nvidia"&&model==="nvidia/nemotron-3-ultra-550b-a55b"?["auto","none","medium","high"]:[];
 const keyValid=key=>typeof key==="string"&&key.length>=12&&key.length<=512&&!/\s/.test(key);
 export function providerSettings({initial,env={},file="",db,now=Date.now,fetchImpl=fetch}){
+  const inferenceProviderLock=env.MIKAN_INFERENCE_PROVIDER_LOCK||null;
+  if(inferenceProviderLock!==null&&inferenceProviderLock!=="arli")throw Error("Unsupported MIKAN_INFERENCE_PROVIDER_LOCK");
   const initialProvider=initial?.provider??env.MIKAN_PROVIDER??"nvidia";
   if(!PROVIDERS.includes(initialProvider))throw Error("Unsupported MIKAN_PROVIDER");
   const defaults={...DEFAULT_MODELS,[initialProvider]:initial?.model??env.MIKAN_MODEL??DEFAULT_MODELS[initialProvider]};
@@ -79,11 +81,13 @@ export function providerSettings({initial,env={},file="",db,now=Date.now,fetchIm
     const next={...saved,customCatalog:catalog};persist(next);saved=next;
     return view();
   }
+  const effectiveProvider=()=>inferenceProviderLock??saved.provider;
   function view(){
-    return {provider:saved.provider,model:saved.models[saved.provider],historyChars:saved.historyChars,nativeStreaming:saved.nativeStreaming,cerebrasTier:saved.cerebrasTier,reasoningEffort:effortOptions(saved.provider,saved.models[saved.provider]).includes(saved.efforts[saved.provider])?saved.efforts[saved.provider]:null,reasoningOptions:effortOptions(saved.provider,saved.models[saved.provider]),
+    const provider=effectiveProvider();
+    return {inferenceProviderLock,provider,model:saved.models[provider],historyChars:saved.historyChars,nativeStreaming:saved.nativeStreaming,cerebrasTier:saved.cerebrasTier,reasoningEffort:effortOptions(provider,saved.models[provider]).includes(saved.efforts[provider])?saved.efforts[provider]:null,reasoningOptions:effortOptions(provider,saved.models[provider]),
       providers:PROVIDERS.map(provider=>({provider,model:saved.models[provider],models:models(provider),configured:configured(provider),credentialSource:saved.keys[provider]?"nas":configured(provider)?"environment":"missing",imageInput:"unsupported",nativeTools:"unverified",...(provider==="custom"?{baseUrl:saved.customBaseUrl,customNativeTools:saved.customNativeTools}:{})}))};
   }
-  function active(){return configFor(saved.provider,saved.models[saved.provider]);}
+  function active(){const p=effectiveProvider();return configFor(p,saved.models[p]);}
   function configFor(p,model){
     if(!PROVIDERS.includes(p)||!models(p).includes(model))throw invalid("Select an approved configured model");
     if(!configured(p))throw invalid("Configure the selected provider API key in Models & providers.",503);
@@ -135,6 +139,7 @@ export function providerSettings({initial,env={},file="",db,now=Date.now,fetchIm
       next.historyChars=patch.historyChars;
     }
     if(patch.select===true){
+      if(inferenceProviderLock&&p!==inferenceProviderLock)throw invalid("NAS inference is locked to Arli",409);
       if(!configured(p,next))throw invalid("Configure a key before selecting this provider");
       if(!modelValid(p,next.models[p]))throw invalid("Select an approved cloud model");
       next.provider=p;
@@ -199,7 +204,7 @@ export function providerSettings({initial,env={},file="",db,now=Date.now,fetchIm
     db.prepare("INSERT INTO nas_provider_requests(provider,started_at) VALUES(?,?)").run(p,t);
   }
   function cooldown(p){db.prepare("INSERT INTO nas_provider_cooldown(provider,until_ms) VALUES(?,?) ON CONFLICT(provider) DO UPDATE SET until_ms=excluded.until_ms").run(p,now()+300000);}
-  return {view,active,configFor,save,refreshArliModels,refreshCustomModels,available,reserve,cooldown,quota,quotaError,observe,recordUsage,tokenUsage,diagnostics:()=>PROVIDERS.map(p=>quota(p))};
+  return {inferenceProviderLock,view,active,configFor,save,refreshArliModels,refreshCustomModels,available,reserve,cooldown,quota,quotaError,observe,recordUsage,tokenUsage,diagnostics:()=>PROVIDERS.map(p=>quota(p))};
 }
 export function boundedHistory(messages,budget){
   let remaining=budget;
