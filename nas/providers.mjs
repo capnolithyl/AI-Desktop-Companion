@@ -1,4 +1,5 @@
 // Cloud-only provider adapter. Credentials remain on the NAS, never in browser responses.
+import {customBaseUrl} from "./custom-provider.mjs";
 export function providerConfig(env = process.env) {
   const provider = (env.MIKAN_PROVIDER || "nvidia").toLowerCase();
   if (!["nvidia","openrouter","gemini","groq","cerebras","arli"].includes(provider)) throw new Error("Unsupported MIKAN_PROVIDER");
@@ -25,6 +26,27 @@ export function quotaHeaders(headers){
 function remoteError(status) {
   return Object.assign(new Error("Cloud model request failed ("+status+")"),{upstreamStatus:status});
 }
+// Export only bounded, allowlisted diagnostic metadata. Never persist raw error text,
+// response bodies, query content, credentials, or arbitrary network headers.
+const failureCodes=new Set(["output-limit","empty-output","incomplete-stream","invalid-agent-stream","invalid-agent-tool-call","incomplete-tool-stream","missing-stream","missing-structured-output","arli-request-in-flight","local-quota","local-minute","local-daily","cooldown","ECONNRESET","ECONNREFUSED","ETIMEDOUT","ENOTFOUND","EAI_AGAIN","UND_ERR_CONNECT_TIMEOUT","UND_ERR_HEADERS_TIMEOUT","UND_ERR_BODY_TIMEOUT","UND_ERR_SOCKET","UND_ERR_ABORTED","ERR_TLS_CERT_ALTNAME_INVALID","CERT_HAS_EXPIRED","invalid_request_error","rate_limit_exceeded","invalid_api_key","model_not_found","context_length_exceeded","insufficient_quota","tool_use_failed","authentication_error","permission_denied","server_error"]);
+const safeFailureCode=value=>failureCodes.has(value)?value:null;
+const httpStatus=value=>Number.isInteger(value)&&value>=100&&value<=599?value:null;
+export function failureDiagnostic(error,{elapsedMs,timeoutMs,headersMs,firstOutputMs,signal}={}){
+  const status=httpStatus(error?.upstreamStatus??error?.status);
+  const code=safeFailureCode(error?.providerCode)??safeFailureCode(error?.code)??safeFailureCode(error?.cause?.code);
+  const timeout=error?.name==="TimeoutError"||["ETIMEDOUT","UND_ERR_CONNECT_TIMEOUT","UND_ERR_HEADERS_TIMEOUT","UND_ERR_BODY_TIMEOUT"].includes(code);
+  const kind=signal?.aborted?"cancelled":timeout?"timeout":status===429?"rate-limit":status===401||status===403?"authentication-or-permission":status===400||status===422?"invalid-request":status===404?"not-found":status>=500?"upstream-error":status?"http-error":code?"inference-or-network":error?.name==="SyntaxError"?"invalid-json":error?.name==="TypeError"?"network-or-response":"unknown";
+  const d={kind,httpStatus:status,code};
+  for(const [k,v] of Object.entries({elapsedMs,timeoutMs,headersMs,firstOutputMs}))if(Number.isFinite(v)&&v>=0)d[k]=Math.round(v);
+  return d;
+}
+async function providerHttpError(response){
+  const error=remoteError(response.status);
+  // The body is untrusted. Keep only recognized enum codes, never its message.
+  try{const body=await response.json();const code=safeFailureCode(body?.error?.code)??safeFailureCode(body?.error?.type);if(code)error.providerCode=code;}catch{/* Status still provides useful evidence. */}
+  return error;
+}
+
 // Do not retain reasoning prose, raw upstream errors, tool arguments or keys.
 const safeReason=value=>typeof value==="string"&&/^[a-zA-Z0-9_-]{1,40}$/.test(value)?value:null;
 const tokenCount=value=>Number.isSafeInteger(value)&&value>=0&&value<=10000000?value:null;
@@ -57,7 +79,7 @@ async function generateCloudReply({config, system, history, onDelta=()=>{}, onMo
     maxTokens=Math.min(maxTokens,agentEffort==="high"?3072:2048);
   }
   const groqEffort=agentEffort==="high"?"high":agentEffort==="medium"?"medium":"low";
-  if(agentTools&&!["nvidia","groq","cerebras","arli"].includes(provider))throw inferenceError("agent-provider-not-supported");
+  if(agentTools&&(!["nvidia","groq","cerebras","arli","custom"].includes(provider)||provider==="custom"&&config.customNativeTools===false))throw inferenceError("agent-provider-not-supported");
   if (provider === "gemini") {
     onTransport(false);
     const contents = history.map(m=>({
@@ -88,11 +110,11 @@ async function generateCloudReply({config, system, history, onDelta=()=>{}, onMo
     return result;
   }
 
-  const url = provider==="nvidia"
+  const url = provider==="custom"?customBaseUrl(config.baseUrl)+"/chat/completions":provider==="nvidia"
     ? "https://integrate.api.nvidia.com/v1/chat/completions"
     : groq?"https://api.groq.com/openai/v1/chat/completions":cerebras?"https://api.cerebras.ai/v1/chat/completions":provider==="arli"?"https://api.arliai.com/v1/chat/completions":"https://openrouter.ai/api/v1/chat/completions";
   const response = await fetchImpl(url,{
-    method:"POST",
+    method:"POST",...(provider==="custom"?{redirect:"error"}:{}),
     headers:{"Authorization":"Bearer "+key,"Content-Type":"application/json",
       ...(provider==="openrouter"?{"HTTP-Referer":"https://github.com/capnolithyl/AI-Desktop-Companion","X-Title":"Mikan NAS"}:{})},
     body:JSON.stringify({model,stream:!structuredTool&&(!agentTools||agentStream),...(provider==="arli"?{n:1,parallel_tool_calls:false,hide_thinking:true,include_reasoning:false}:{}),...(groq?{max_completion_tokens:maxTokens,reasoning_effort:groqEffort,include_reasoning:false,parallel_tool_calls:false}:cerebras?{max_completion_tokens:maxTokens,reasoning_effort:groqEffort,reasoning_format:"hidden",parallel_tool_calls:false}:provider==="arli"?{max_completion_tokens:maxTokens}:{max_tokens:maxTokens}),temperature,
@@ -103,8 +125,8 @@ async function generateCloudReply({config, system, history, onDelta=()=>{}, onMo
     signal:signal?AbortSignal.any([signal,AbortSignal.timeout(120000)]):AbortSignal.timeout(120000)
   });
   onResponse({status:response.status,headers:quotaHeaders(response.headers)});
-  if (!response.ok) throw remoteError(response.status);
-  if(structuredTool||agentTools&&(!agentStream||response.headers?.get("content-type")?.includes("application/json"))){
+  if (!response.ok) throw await providerHttpError(response);
+  if(structuredTool||agentTools&&(!agentStream||response.headers?.get("content-type")?.includes("application/json"))||provider==="custom"&&response.headers?.get("content-type")?.includes("application/json")){
     onTransport(false);
     const data=await response.json(),choice=data.choices?.[0],message=choice?.message;
     const finish=safeReason(choice?.finish_reason);
@@ -119,6 +141,7 @@ async function generateCloudReply({config, system, history, onDelta=()=>{}, onMo
       if(!calls.length&&!content)throw inferenceError("empty-output");
       return {content,toolCalls:calls.map(c=>({id:c.id,type:"function",function:{name:c.function.name,arguments:c.function.arguments}}))};
     }
+    if(!structuredTool){const content=typeof message?.content==="string"?message.content.trim():"";if(!content)throw inferenceError("empty-output");onDelta(content);return content;}
     const matching=message?.tool_calls?.filter(c=>c.function?.name===structuredTool.function.name)??[];
     if(matching.length===1&&typeof matching[0].function.arguments==="string")return matching[0].function.arguments;
     // Some OpenAI-compatible models provide JSON content instead of a tool call.

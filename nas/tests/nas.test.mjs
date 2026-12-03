@@ -444,7 +444,7 @@ test("NAS cloud settings API is authenticated, selects the next turn and records
     const r=await fetch(base+"/api/chat",{method:"POST",headers,body:JSON.stringify({conversationId:c.id,text:"Hello"})});
     assert.match(await r.text(),/event: done/);
     const {timing,...inference}=store.messages(c.id).at(-1).inference;
-    assert.deepEqual(inference,{provider:"openrouter",requestedModel:"openrouter/free",actualModel:"actual/free-model",outcome:"completed"});
+    assert.deepEqual(inference,{provider:"openrouter",requestedModel:"openrouter/free",actualModel:"actual/free-model",outcome:"completed",memoryEngine:"sqlite"});
     assert.equal(timing.modelCalls,1);assert.ok(timing.totalMs>=0);assert.equal(timing.stages.at(-1).stage,"answer");
   }finally{await new Promise(resolve=>server.close(resolve));store.db.close();rmSync(root,{recursive:true,force:true});}
 });
@@ -1614,14 +1614,16 @@ test("native temporal guidance applies even with web research disabled",async()=
 });
 
 
-test("primary memory path avoids SQLite semantic retrieval unless fallback is requested",async()=>{
+test("selected memory engine never reads legacy SQLite pins, topical context or embeddings",async()=>{
   const {retrieveNasMemory}=await import("../memory-library.mjs");
   let semantic=0,topical=0;const library={semanticRecall:async()=>{semantic++;return null;},context:(_q,_c,o)=>{if(o?.foundationalOnly)return {text:"pins",ids:[],auditLines:[]};topical++;return {text:"sqlite",ids:[],auditLines:[]};}};
   const args={store:{library},conversationId:"c",question:"hello"};
-  const primary=await retrieveNasMemory({...args,memoryEngine:async({base})=>({...base,engine:"hindsight"})});
-  assert.equal(primary.text,"pins");assert.equal(semantic,0);assert.equal(topical,0);
-  const fallback=await retrieveNasMemory({...args,memoryEngine:async({fallback})=>({...await fallback(),engine:"sqlite-fallback"})});
-  assert.equal(fallback.text,"sqlite");assert.equal(semantic,1);assert.equal(topical,1);
+  for(const scope of ["owner","character","editable"]){
+    const primary=await retrieveNasMemory({...args,scope,memoryEngine:async({base,fallback,scope:actual})=>{assert.equal(fallback,undefined);assert.equal(actual,scope==="editable"?"owner":scope);return {...base,engine:"hindsight"};}});
+    assert.equal(primary.text,"");assert.equal(semantic,0);assert.equal(topical,0);
+  }
+  const legacy=await retrieveNasMemory(args);
+  assert.equal(legacy.text,"sqlite");assert.equal(semantic,1);assert.equal(topical,1);
 });
 
 test("on-demand native agent skips eager retrieval and can explicitly recall",async()=>{
@@ -1630,8 +1632,9 @@ test("on-demand native agent skips eager retrieval and can explicitly recall",as
   let recalls=0,modelCalls=0;
   const c=store.newConversation(),question="I'm looking forward to a quiet evening.";
   store.append(c.id,"user",question);
+  store.library.execute("importFacts",{items:[{fact:"Legacy-only pinned detail",category:"profile",tags:[],pinned:true}]});
   const common={store,conversationId:c.id,selected:{provider:"nvidia",model:"test",historyChars:16000},mode:"off",publicAgent:true,retrievalStrategy:"on-demand",reserve:()=>{},canRequest:()=>true,memoryEngine:async({explicitRecall})=>{assert.equal(explicitRecall,true);recalls++;return {text:"Favorite band Cobalt Harbor",ids:[],auditLines:["Favorite band Cobalt Harbor"],engine:"hindsight"};}};
-  const casual=await executeNasTurn({...common,question,requestModel:async()=>({content:"Enjoy the quiet.",toolCalls:[]})});
+  const casual=await executeNasTurn({...common,question,requestModel:async args=>{assert.doesNotMatch(args.system,/Legacy-only pinned detail/);return {content:"Enjoy the quiet.",toolCalls:[]};}});
   assert.equal(casual.memory.engine,"on-demand");assert.equal(recalls,0);
   const ask="What is my favorite band?";store.append(c.id,"user",ask);
   const answer=await executeNasTurn({...common,question:ask,requestModel:async args=>++modelCalls===1?{content:"",toolCalls:[{id:"recall",type:"function",function:{name:"recall_memory",arguments:JSON.stringify({query:"favorite band"})}}]}:{content:"Cobalt Harbor.",toolCalls:[]}});
@@ -1782,6 +1785,271 @@ test("NAS model catalog keeps exact IDs, deduplicates and searches readable name
  assert.equal(filterModels(entries,"nvidia","gemma").length,0);
  const current={provider:"arli",model:"Gemma-4-31B-Artemis-v1.1"};
  assert.equal(modelChoiceKey(filterModels(entries,"all","",current)[0]),modelChoiceKey(current));
+});
+
+
+test("explicit Groq extraction uses its own model and does not block Arli chat",async()=>{
+  const store=openStore(":memory:"),key="12345678901234567890123456789012";
+  const models=providerSettings({db:store.db,env:{MIKAN_PROVIDER:"arli",ARLIAI_API_KEY:"synthetic-arli-secret",GROQ_API_KEY:"synthetic-groq-secret"}});
+  const chat=store.newConversation(),user=store.append(chat.id,"user","I love pears."),assistant=store.append(chat.id,"assistant","Pears are excellent.");
+  assert.equal(store.learning.settings().extractionProvider,"active");
+  store.learning.setSettings({user:true,character:false,extractionProvider:"groq"});
+  store.learning.setSettings({user:true,character:false});
+  assert.equal(store.learning.settings().extractionProvider,"groq");
+  assert.throws(()=>store.learning.setSettings({user:false,character:false,extractionProvider:"unknown"}));
+  assert.equal(store.learning.settings().user,true);
+  store.learning.enqueue(user,assistant,chat.id);
+  let begin,release,memoryActive=false,chatDuringMemory=false,workerConfig;
+  const started=new Promise(resolve=>{begin=resolve;});
+  const held=new Promise(resolve=>{release=resolve;});
+  const server=makeServer({store,key,models,memoryIdleMs:20,memoryPollMs:5,
+    generate:async args=>{
+      if(args.system.startsWith("You are Mikan's memory decision engine")){
+        workerConfig=args.config;memoryActive=true;begin();
+        await held;memoryActive=false;
+        return '{"facts":[],"interests":[],"canon":[]}';
+      }
+      assert.equal(args.config.provider,"arli");
+      chatDuringMemory=memoryActive;args.onDelta("I'm here.");return "I'm here.";
+    }});
+  await new Promise(resolve=>server.listen(0,"127.0.0.1",resolve));
+  const base="http://127.0.0.1:"+server.address().port,headers={Authorization:"Bearer "+key,"Content-Type":"application/json"};
+  let timer;
+  try{
+    await Promise.race([started,new Promise((_,reject)=>{timer=setTimeout(()=>reject(Error("Memory worker did not start")),3000);})]);clearTimeout(timer);
+    assert.equal(workerConfig.provider,"groq");assert.equal(workerConfig.model,"openai/gpt-oss-20b");assert.equal(workerConfig.reasoningEffort,"low");
+    assert.equal(models.active().provider,"arli");
+    const response=await fetch(base+"/api/chat",{method:"POST",headers,body:JSON.stringify({conversationId:chat.id,text:"Hi again"}),signal:AbortSignal.timeout(3000)});
+    assert.equal(response.status,200);assert.match(await response.text(),/I'm here/);
+    assert.equal(chatDuringMemory,true);
+    release();
+    for(let i=0;i<100&&store.learning.isRunning();i++)await new Promise(resolve=>setTimeout(resolve,5));
+    assert.equal(store.learning.isRunning(),false);
+    assert.equal(store.db.prepare("SELECT status FROM nas_learning_jobs WHERE assistant_id=?").get(assistant.id).status,"done");
+    assert.equal(models.quota("groq").requestsLastMinute,1);
+  }finally{clearTimeout(timer);release();await new Promise(resolve=>server.close(resolve));for(let i=0;i<100&&store.learning.isRunning();i++)await new Promise(resolve=>setTimeout(resolve,5));store.db.close();}
+});
+
+test("Groq learning quota rejection preserves the job for bounded retries",async()=>{
+  const store=openStore(":memory:");
+  try{
+    const chat=store.newConversation(),user=store.append(chat.id,"user","I love pears."),assistant=store.append(chat.id,"assistant","Pears are excellent.");
+    store.learning.setSettings({user:true,character:false,extractionProvider:"groq"});store.learning.enqueue(user,assistant,chat.id);
+    const generate=async()=>{throw Object.assign(Error("quota"),{upstreamStatus:429});};
+    const config={provider:"groq",model:"openai/gpt-oss-20b"};
+    await store.learning.processNext(generate,config);
+    assert.equal(store.learning.getStatus().queued,1);assert.equal(store.learning.getStatus().failed,0);
+    assert.ok(store.learning.diagnostics(chat.id).some(e=>e.kind==="deferred"));
+    await store.learning.processNext(generate,config);
+    assert.equal(store.learning.getStatus().queued,1);
+    await store.learning.processNext(generate,config);
+    assert.equal(store.learning.getStatus().queued,0);assert.equal(store.learning.getStatus().failed,1);
+    assert.equal(store.listMemories().length,0);
+  }finally{store.db.close();}
+});
+
+
+test("custom API settings persist endpoint, catalog and scoped credentials without exposing secrets",async()=>{
+  const root=mkdtempSync(join(tmpdir(),"mikan-custom-")),store=openStore(join(root,"db.sqlite3"));
+  try{
+    const file=join(root,"providers.json"),key="synthetic-custom-secret";
+    let count=0;
+    const models=providerSettings({db:store.db,file,env:{NVIDIA_API_KEY:"synthetic-nvidia-secret"},fetchImpl:async(url,opts)=>{
+      count++;assert.equal(url,"https://api.example.com/v1/models");assert.equal(opts.redirect,"error");assert.equal(opts.headers.Authorization,"Bearer "+key);
+      return Response.json({data:[{id:"vendor/model-a"},{id:"vendor/model-b"},{id:key},{id:"invalid model"}]});
+    }});
+    for(const baseUrl of ["http://api.example.com/v1","https://localhost/v1","https://127.0.0.1/v1","https://[::1]/v1","https://user:pass@api.example.com/v1","https://api.example.com/v1?key=secret","https://api.example.com/v1/chat/completions"])assert.throws(()=>models.save({provider:"custom",baseUrl,apiKey:key}),/HTTPS API base/);
+    models.save({provider:"custom",baseUrl:"https://api.example.com/v1/",apiKey:key});
+    assert.equal(models.active().provider,"nvidia");
+    const view=await models.refreshCustomModels();assert.equal(count,1);
+    assert.deepEqual(view.providers.find(p=>p.provider==="custom").models,["vendor/model-a","vendor/model-b"]);
+    assert.ok(!JSON.stringify(view).includes(key));
+    models.save({provider:"custom",model:"vendor/model-b",select:true,customNativeTools:false});
+    assert.equal(models.active().baseUrl,"https://api.example.com/v1");
+    assert.equal(models.active().customNativeTools,false);
+    assert.equal(models.active().key,key);assert.equal(models.quota("custom").minuteLimit,null);
+    const reopened=providerSettings({db:store.db,file});assert.equal(reopened.active().model,"vendor/model-b");
+    assert.ok(reopened.view().providers.find(p=>p.provider==="custom").models.includes("vendor/model-a"));
+    assert.throws(()=>reopened.save({provider:"custom",baseUrl:"https://other.example.com/v1"}),/new API key/);
+    reopened.save({provider:"custom",baseUrl:"https://other.example.com/v1",apiKey:"synthetic-new-secret",model:"vendor/new"});
+    assert.deepEqual(reopened.view().providers.find(p=>p.provider==="custom").models,["vendor/new"]);
+    assert.equal(reopened.active().key,"synthetic-new-secret");
+  }finally{store.db.close();rmSync(root,{recursive:true,force:true});}
+});
+
+test("custom API reuses the standard chat, stream and native tool transport",async()=>{
+  const config={provider:"custom",model:"vendor/model-a",key:"synthetic-custom-secret",baseUrl:"https://api.example.com/v1",customNativeTools:true};
+  const check=(url,opts)=>{assert.equal(url,"https://api.example.com/v1/chat/completions");assert.equal(opts.headers.Authorization,"Bearer "+config.key);assert.equal(opts.redirect,"error");return JSON.parse(opts.body);};
+  const streamed=await generateReply({config,system:"test",history:[{role:"user",content:"Hi"}],fetchImpl:async(url,opts)=>{
+    const body=check(url,opts);assert.equal(body.model,config.model);assert.equal(body.stream,true);assert.ok(!("reasoning_effort" in body));
+    return new Response('data: {"choices":[{"delta":{"content":"Hello"},"finish_reason":"stop"}]}\n\ndata: [DONE]\n\n');
+  }});
+  assert.equal(streamed,"Hello");
+  const tool={type:"function",function:{name:"recall_memory",parameters:{type:"object"}}};
+  const call={id:"call_1",type:"function",function:{name:"recall_memory",arguments:'{"query":"favorite band"}'}};
+  const result=await generateReply({config,system:"test",history:[{role:"user",content:"Hi"}],agentTools:[tool],fetchImpl:async(url,opts)=>{
+    const body=check(url,opts);assert.equal(body.stream,false);assert.deepEqual(body.tools,[tool]);
+    return Response.json({model:config.model,choices:[{finish_reason:"tool_calls",message:{content:null,tool_calls:[call]}}]});
+  }});
+  assert.deepEqual(result.toolCalls,[call]);
+  await assert.rejects(()=>generateReply({config:{...config,customNativeTools:false},system:"test",history:[],agentTools:[tool],fetchImpl:async()=>{throw Error("unexpected fetch");}}),/agent-provider-not-supported/);
+  const buffered=await generateReply({config,system:"test",history:[],fetchImpl:async()=>Response.json({choices:[{finish_reason:"stop",message:{content:"Buffered"}}]})});
+  assert.equal(buffered,"Buffered");
+});
+
+test("memory failure diagnostics distinguish quota, transport timeout and unknown failures without retaining upstream text",async()=>{
+  const {failureDiagnostic}=await import("../providers.mjs");
+  const config={provider:"groq",model:"openai/gpt-oss-20b",key:"synthetic-groq-secret"};
+  let failure;
+  try{await generateReply({config,system:"test",history:[],fetchImpl:async()=>Response.json({error:{code:"rate_limit_exceeded",message:"private message synthetic-groq-secret"}},{status:429})});}catch(e){failure=e;}
+  assert.ok(failure);
+  assert.deepEqual(failureDiagnostic(failure),{kind:"rate-limit",httpStatus:429,code:"rate_limit_exceeded"});
+  assert.equal(failureDiagnostic(new DOMException("private","TimeoutError"),{timeoutMs:120000}).kind,"timeout");
+  assert.equal(failureDiagnostic(Object.assign(new TypeError("private"),{cause:{code:"ECONNREFUSED"}})).code,"ECONNREFUSED");
+  assert.equal(failureDiagnostic(Object.assign(Error("private"),{code:"secret-unrecognized-code"})).code,null);
+  const store=openStore(":memory:");
+  try{
+    const chat=store.newConversation(),user=store.append(chat.id,"user","I love pears."),assistant=store.append(chat.id,"assistant","Pears are excellent.");
+    store.learning.setSettings({user:true,character:false,extractionProvider:"groq"});store.learning.enqueue(user,assistant,chat.id);
+    await store.learning.processNext(async()=>{throw failure;},config);
+    const last=store.learning.getStatus().lastFailure;
+    assert.equal(last.diagnostic.kind,"rate-limit");assert.equal(last.diagnostic.attempt,1);assert.ok(last.diagnostic.inputChars>0);
+    assert.equal(store.learning.getStatus().queued,1);
+    assert.ok(!JSON.stringify(last).includes(config.key));assert.ok(!JSON.stringify(last).includes("private message"));
+  }finally{store.db.close();}
+});
+
+test("private memory diagnostics export includes both stores without exporting chat transcripts or credentials",async()=>{
+  const root=mkdtempSync(join(tmpdir(),"mikan-memory-export-")),store=openStore(join(root,"db.sqlite3"));
+  const key="0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef";
+  const {createHindsight,createHindsightClient}=await import("../hindsight.mjs");
+  const client=createHindsightClient({fetcher:async(url,opts)=>{
+    assert.equal(opts.method,"GET");assert.match(String(url),/memories\/list\?limit=100&offset=0$/);
+    return Response.json({items:[{id:"test-hindsight",text:"Hindsight fact",document_id:"doc-1"}],total:1});
+  }});
+  const hindsight=createHindsight({db:store.db,client});
+  const server=makeServer({store,key,config:{provider:"nvidia",model:"test",key:"not-a-real-provider-key"},hindsight,generate:async()=>{throw Error("unexpected inference");}});
+  try{
+    await new Promise(resolve=>server.listen(0,"127.0.0.1",resolve));
+    const chat=store.newConversation();store.append(chat.id,"user","Excluded full transcript");
+    store.library.execute("addFact",{fact:"Exported SQLite fact"});
+    const url="http://127.0.0.1:"+server.address().port+"/api/diagnostics/memory-export";
+    assert.equal((await fetch(url)).status,401);
+    const response=await fetch(url,{headers:{Authorization:"Bearer "+key}});
+    assert.equal(response.status,200);assert.equal(response.headers.get("cache-control"),"no-store");
+    const data=await response.json();
+    assert.equal(data.schema,"mikan-memory-diagnostics");
+    assert.ok(data.sqlite.library.facts.some(f=>f.fact==="Exported SQLite fact"));
+    assert.equal(data.hindsight.banks[0].status,"complete");assert.equal(data.hindsight.banks[0].items[0].text,"Hindsight fact");
+    const serialized=JSON.stringify(data);assert.ok(!serialized.includes("Excluded full transcript"));assert.ok(!serialized.includes(key));assert.ok(!serialized.includes("not-a-real-provider-key"));
+  }finally{await new Promise(resolve=>server.close(resolve));store.db.close();rmSync(root,{recursive:true,force:true});}
+});
+
+// Mirrors the installed Android wrapper's validExportFilename restriction.
+test("memory diagnostics uses the existing Android JSON export filename allowlist",async()=>{
+  const {memoryDiagnosticsFilename,saveNasJson}=await import("../../src/web/nas-json-export.ts");
+  const filename=memoryDiagnosticsFilename(new Date("2026-11-28T23:00:00Z"));
+  assert.match(filename,/^mikan-nas-(chat|brain)-[A-Za-z0-9_-]{1,100}\.json$/);
+  const previous=globalThis.window;let received;
+  try{
+    globalThis.window={MikanJsonExport:{postMessage:message=>{received=JSON.parse(message);}}};
+    assert.equal(saveNasJson(filename,{schema:"mikan-memory-diagnostics"}),"native");
+    assert.equal(received.filename,filename);assert.equal(JSON.parse(received.text).schema,"mikan-memory-diagnostics");
+  }finally{if(previous===undefined)delete globalThis.window;else globalThis.window=previous;}
+});
+
+test("memory diagnostics preparation keeps collection separate from native save",async()=>{
+  const {prepareMemoryDiagnostics,saveNasJsonText,hasNativeJsonExport}=await import("../../src/web/nas-json-export.ts");
+  const value={schema:"mikan-memory-diagnostics",build:{commit:"test-commit"},sqlite:{facts:["Test ä 🐈"]}};
+  const prepared=prepareMemoryDiagnostics(value);
+  assert.deepEqual(JSON.parse(prepared.text),value);
+  assert.equal(prepared.bytes,Buffer.byteLength(prepared.text,"utf8"));
+  assert.equal(prepared.commit,"test-commit");
+  assert.throws(()=>prepareMemoryDiagnostics({error:"not a snapshot"}),/Unexpected memory diagnostics response/);
+  const previous=globalThis.window;let received;
+  try{
+    globalThis.window={};
+    assert.equal(hasNativeJsonExport(),false);
+    globalThis.window={MikanJsonExport:{postMessage:message=>{received=JSON.parse(message);}}};
+    assert.equal(hasNativeJsonExport(),true);
+    assert.equal(received,undefined);
+    assert.equal(saveNasJsonText(prepared.filename,prepared.text),"native");
+    assert.equal(received.text,prepared.text);
+  }finally{if(previous===undefined)delete globalThis.window;else globalThis.window=previous;}
+});
+
+test("memory diagnostics works with production provider manager and both Hindsight backends without legacy config",async()=>{
+  const store=openStore(":memory:");
+  const key="0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef";
+  const providerKey="synthetic-provider-key-without-standard-prefix";
+  const models=providerSettings({db:store.db,initial:{provider:"nvidia",model:"test",key:providerKey}});
+  const {createHindsightRouter,createHindsightClient}=await import("../hindsight.mjs");
+  const legacyClient=createHindsightClient({fetcher:async()=>Response.json({items:[{id:"legacy-fact",text:"Legacy memory"}],total:1})});
+  const localClient=createHindsightClient({fetcher:async()=>{throw new TypeError("private network error");}});
+  const hindsight=createHindsightRouter({db:store.db,legacyClient,localClient});
+  // Mirror startServer(): models and router injected, no config property.
+  const server=makeServer({store,key,models,hindsight,generate:async()=>{throw Error("unexpected inference");}});
+  try{
+    await new Promise(resolve=>server.listen(0,"127.0.0.1",resolve));
+    store.library.execute("addFact",{fact:"Production export regression"});
+    const chat=store.newConversation();
+    const message=store.append(chat.id,"user","Example");
+    store.learning.recordSearch(chat.id,message.id,{title:"Test",detail:"",lines:[providerKey,key]});
+    const response=await fetch("http://127.0.0.1:"+server.address().port+"/api/diagnostics/memory-export",{headers:{Authorization:"Bearer "+key}});
+    assert.equal(response.status,200);
+    const data=await response.json();
+    assert.ok(data.sqlite.library.facts.some(f=>f.fact==="Production export regression"));
+    assert.equal(data.hindsight.backends.legacy.banks[0].status,"complete");
+    assert.equal(data.hindsight.backends.local.banks[0].status,"unavailable");
+    const serialized=JSON.stringify(data);
+    assert.ok(!serialized.includes(key));assert.ok(!serialized.includes(providerKey));assert.ok(!serialized.includes("private network error"));
+    assert.ok(serialized.includes("[credential removed]"));
+  }finally{await new Promise(resolve=>server.close(resolve));store.db.close();}
+});
+
+test("selected Hindsight engine exposes only its native bank, pauses legacy learning and preserves rollback",async()=>{
+  const store=openStore(":memory:"),key="0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef";
+  const {createHindsightRouter}=await import("../hindsight.mjs");
+  const calls=[];
+  const client={health:async()=>({status:"healthy",database:"connected"}),recall:async(bank)=>({results:[{id:"memory-1",type:"world",text:"Native memory"}]}),
+    listMemories:async(bank,opts)=>{calls.push({bank,...opts});return {items:[{id:"memory-1",fact_type:"world",text:"Native memory"}],total:1};},
+    getMemory:async(bank,id)=>({id,fact_type:"world",text:"Native memory"}),curationSupported:async()=>true,curate:async(bank,id,body)=>{calls.push({bank,id,body});}};
+  const hindsight=createHindsightRouter({db:store.db,legacyClient:client,localClient:client});
+  const server=makeServer({store,key,config:{provider:"nvidia",model:"test",key:"synthetic-provider-key"},hindsight,memoryIdleMs:99999999,generate:async({onDelta,system})=>{assert.doesNotMatch(system,/Legacy only fact/);onDelta("My favorite color is orange.");return "My favorite color is orange.";}});
+  const headers={Authorization:"Bearer "+key,"Content-Type":"application/json"};
+  try{
+    await new Promise(r=>server.listen(0,"127.0.0.1",r));
+    const base="http://127.0.0.1:"+server.address().port+"/api/";
+    const req=(path,method="GET",body)=>fetch(base+path,{headers,method,...(body===undefined?{}:{body:JSON.stringify(body)})});
+    store.library.execute("addFact",{fact:"Legacy only fact"});
+    store.learning.setSettings({user:true,character:true});
+    const old=store.newConversation(),u=store.append(old.id,"user","I enjoy jazz."),v=store.append(old.id,"assistant","Nice.");
+    store.learning.enqueue(u,v,old.id);
+    const prefs={backend:"local",mode:"hindsight",capture:true,captureCharacter:true,dreams:false,dailyBatches:5,dailyDreams:0};
+    assert.equal((await req("hindsight","PUT",prefs)).status,200);
+    assert.equal((await (await req("status")).json()).memoryEngine,"hindsight");
+    const library="hindsight/library?backend=local&scope=character";
+    assert.equal((await fetch(base+library)).status,401);
+    assert.equal((await req("hindsight/library?backend=legacy")).status,409);
+    assert.equal((await req("hindsight/library?backend=local&scope=arbitrary")).status,400);
+    assert.equal((await req("hindsight/library?backend=local&limit=1000")).status,400);
+    const page=await (await req(library+"&q=orange&type=world&limit=25")).json();
+    assert.equal(page.total,1);assert.equal(page.items[0].text,"Native memory");assert.equal(calls[0].bank,"mikan-experimental-character");assert.equal(calls[0].q,"orange");
+    assert.equal((await req(library+"&id=memory-1","PATCH",{action:"invalidate"})).status,400);
+    assert.equal((await req(library+"&id=memory-1","PATCH",{action:"invalidate",confirm:true})).status,200);
+    assert.equal(calls.at(-1).body.state,"invalidated");
+    assert.equal((await req("library","POST",{action:"addFact",args:{fact:"Should not be written"}})).status,409);
+    assert.equal((await req("learning","PUT",{user:false,character:false})).status,409);
+    const chat=store.newConversation();const response=await req("chat","POST",{conversationId:chat.id,text:"What's your favorite color?"});assert.equal(response.status,200);assert.match(await response.text(),/event: done/);
+    assert.equal(store.learning.getStatus().queued,1);
+    assert.equal(hindsight.status().queued,2);
+    assert.equal((await req("hindsight","PUT",{...prefs,mode:"sqlite"})).status,200);
+    assert.equal((await (await req("status")).json()).memoryEngine,"sqlite");
+    assert.equal((await req(library)).status,409);
+    assert.equal(hindsight.status().queued,2);
+    assert.equal(store.learning.getStatus().queued,1);
+    assert.ok(store.library.execute("snapshot",{}).facts.some(f=>f.fact==="Legacy only fact"));
+  }finally{await new Promise(r=>server.close(r));store.db.close();}
 });
 
 test("performance compact export omits daily duplication and supports selected model",async()=>{

@@ -3,6 +3,7 @@ import {parseInterests,parseCanon,canonKey} from "../src/interest-import.ts";
 import {meaningfulTerms} from "../src/memory-ranking.ts";
 import {sessionSummaryPrompt,mergeSessionSummary,validSessionSummaryResponse} from "../src/session-memory.ts";
 import {containsCredential} from "./companion-agent.mjs";
+import {failureDiagnostic} from "./providers.mjs";
 const sensitivePattern=/password|passcode|secret|api[\s_-]*key|private[\s_-]*key|access[\s_-]*token|social security|\bssn\b|credit card|bank account|routing number|account number|street address|medical|diagnos|therapy|therapist|medication|depress|suicid|pregnan|religi|christian|muslim|jewish|politic|voted|ballot|sexual|salary|income|mortgage|loan balance|debt|insurance|https?:\/\/|\b[\w.+-]+@[\w.-]+\.[a-z]{2,}\b|\b\d{3}[- ]?\d{2}[- ]?\d{4}\b|\b\d{1,6}\s+[\w .-]{2,50}\s+(?:street|st|avenue|ave|road|rd|drive|dr|lane|ln)\b/i;
 const sensitive={test:value=>containsCredential(value)||sensitivePattern.test(value)};
 // Privacy guard only. Do not use phrase matching to decide what a message means.
@@ -165,9 +166,12 @@ export function createLearning(db,library){
     return db.prepare("SELECT id,conversation_id AS conversationId,assistant_id AS assistantId,kind,payload_json AS payload,created_at AS createdAt FROM nas_learning_events WHERE conversation_id=? ORDER BY id DESC LIMIT ?").all(conversationId,limit).map(r=>({...r,payload:JSON.parse(r.payload)}));
   }
   db.exec("CREATE TABLE IF NOT EXISTS nas_session_settings(id INTEGER PRIMARY KEY CHECK(id=1),enabled INTEGER NOT NULL DEFAULT 0); INSERT OR IGNORE INTO nas_session_settings(id) VALUES(1)");
-  const settings=()=>{const r=db.prepare("SELECT capture_user AS user,capture_character AS character FROM nas_learning_settings WHERE id=1").get();return {user:!!r.user,character:!!r.character,sessions:!!db.prepare("SELECT enabled FROM nas_session_settings WHERE id=1").get().enabled};};
+  db.exec("CREATE TABLE IF NOT EXISTS nas_learning_provider(id INTEGER PRIMARY KEY CHECK(id=1),provider TEXT NOT NULL DEFAULT 'active'); INSERT OR IGNORE INTO nas_learning_provider(id) VALUES(1)");
+  const settings=()=>{const r=db.prepare("SELECT capture_user AS user,capture_character AS character FROM nas_learning_settings WHERE id=1").get();return {user:!!r.user,character:!!r.character,sessions:!!db.prepare("SELECT enabled FROM nas_session_settings WHERE id=1").get().enabled,extractionProvider:db.prepare("SELECT provider FROM nas_learning_provider WHERE id=1").get().provider};};
   function setSettings(v){
     if(!v||typeof v.user!=="boolean"||typeof v.character!=="boolean")fail("Invalid learning settings");
+    if(v.extractionProvider!==undefined&&!["active","groq"].includes(v.extractionProvider))fail("Invalid memory extraction provider");
+    if(v.extractionProvider!==undefined)db.prepare("UPDATE nas_learning_provider SET provider=? WHERE id=1").run(v.extractionProvider);
     db.prepare("UPDATE nas_learning_settings SET capture_user=?,capture_character=? WHERE id=1").run(+v.user,+v.character);
     if(typeof v.sessions==="boolean")db.prepare("UPDATE nas_session_settings SET enabled=? WHERE id=1").run(+v.sessions);
     if(!v.user)db.exec("UPDATE nas_learning_jobs SET capture_user=0 WHERE status IN ('queued','failed','processing')");
@@ -217,7 +221,8 @@ export function createLearning(db,library){
     const recent=db.prepare("SELECT outcome_json FROM nas_learning_jobs WHERE status='done' AND outcome_json IS NOT NULL ORDER BY rowid DESC LIMIT 1").get();
     const reviews=db.prepare("SELECT id,kind,payload_json AS payload,evidence,target_id AS targetId,target_json AS target FROM nas_learning_reviews WHERE status='pending' ORDER BY id DESC LIMIT 200").all().map(r=>({...r,description:display(r.kind,JSON.parse(r.payload)),current:r.target?display(r.kind,JSON.parse(r.target)):null,payload:undefined,target:undefined}));
     const history=db.prepare("SELECT id,kind,previous_json AS previous,replacement_json AS replacement,changed_at AS changedAt FROM nas_learning_history ORDER BY id DESC LIMIT 100").all().map(r=>({id:r.id,kind:r.kind,previous:display(r.kind,JSON.parse(r.previous)),replacement:display(r.kind,JSON.parse(r.replacement)),changedAt:r.changedAt}));
-    return {settings:settings(),queued:counts.queued??0,failed:counts.failed??0,lastOutcome:recent?JSON.parse(recent.outcome_json):null,reviews,history};
+    const failure=db.prepare("SELECT payload_json,created_at FROM nas_learning_events WHERE kind IN ('failed','deferred') ORDER BY id DESC LIMIT 1").get();
+    return {settings:settings(),queued:counts.queued??0,failed:counts.failed??0,lastFailure:failure?{...JSON.parse(failure.payload_json),createdAt:failure.created_at}:null,lastOutcome:recent?JSON.parse(recent.outcome_json):null,reviews,history};
   }
   function resolve(id,action){
     if(!Number.isSafeInteger(id)||!["accept","dismiss"].includes(action))fail("Invalid review action");
@@ -283,6 +288,9 @@ export function createLearning(db,library){
     for(const chat of chats){
       const last=db.prepare("SELECT MAX(rowid) AS id FROM messages WHERE conversation_id=? AND role='assistant' AND length(content)>0").get(chat.id).id;
       if(!last||last<=chat.previous)continue;
+      // Do not retroactively extract Hindsight-era turns when switching to legacy.
+      // Shared original chats remain available; mixed-engine chats are not auto-summarized.
+      if(db.prepare("SELECT 1 FROM messages WHERE conversation_id=? AND rowid>? AND role='assistant' AND json_valid(metadata_json) AND json_extract(metadata_json,'$.nasInference.memoryEngine')='hindsight' LIMIT 1").get(chat.id,chat.previous))continue;
       // Keep reference discussions out of automatic personal session notes.
       if(db.prepare("SELECT 1 FROM messages WHERE conversation_id=? AND role='assistant' AND (metadata_json LIKE '%\"kind\":\"notion\"%' OR metadata_json LIKE '%\"kind\":\"cached-web\"%') LIMIT 1").get(chat.id))continue;
       const rows=db.prepare("SELECT rowid,content FROM messages WHERE conversation_id=? AND role='user' AND rowid>? AND rowid<? ORDER BY rowid LIMIT 16").all(chat.id,chat.previous,last);
@@ -310,7 +318,7 @@ export function createLearning(db,library){
     if(!job)return summarizeNext(generate,config,signal);
     running=true;
     db.prepare("UPDATE nas_learning_jobs SET status='processing',attempts=attempts+1 WHERE assistant_id=?").run(job.assistant_id);
-    let stage="source";
+    let stage="source",startedAt=Date.now(),inputChars=null;
     try{
       const user=db.prepare("SELECT content,rowid,created_at FROM messages WHERE id=? AND role='user'").get(job.user_id);
       const assistant=db.prepare("SELECT content,created_at FROM messages WHERE id=? AND role='assistant'").get(job.assistant_id);
@@ -323,13 +331,15 @@ export function createLearning(db,library){
       const existing=references(snap(),[...recent.map(m=>m.content),user.content,currentAssistant].join("\n"),capture);
       const input={capture,timeZone:memoryZone,currentUserDate:sourceDate(user.created_at),currentAssistantDate:sourceDate(assistant.created_at),currentUser:sensitive.test(user.content)?"[private message omitted]":user.content.slice(0,4000),currentAssistant:capture.character?currentAssistant:"[not needed for owner memory extraction]",recent,existing};
       stage="provider";
-      const raw=await generate({config,system:LEARNING_PROMPT,history:[{role:"user",content:JSON.stringify(input)}],onDelta:()=>{},temperature:0.1,maxTokens:2400,signal});
+      const serialized=JSON.stringify(input);inputChars=LEARNING_PROMPT.length+serialized.length;
+      const raw=await generate({config,system:LEARNING_PROMPT,history:[{role:"user",content:serialized}],onDelta:()=>{},temperature:0.1,maxTokens:2400,signal});
       signal?.throwIfAborted();
       stage="validation";
       const {candidates,proposed,validated}=parseCandidates(raw,input.currentUser,currentAssistant,capture,new Set(existing.facts.map(x=>x.id)),input.currentUserDate,recent);
       stage="persist";
       apply(job,candidates,{proposed,validated});
     }catch(error){
+      const diagnostic={...(error?.memoryDiagnostic??failureDiagnostic(error,{elapsedMs:Date.now()-startedAt,signal})),inputChars,attempt:job.attempts+1};
       tx(db,()=>{
         if(signal?.aborted&&error?.upstreamStatus!==429&&error?.status!==429){
           // Foreground chat interrupted this attempt. Retain the source and
@@ -337,8 +347,14 @@ export function createLearning(db,library){
           db.prepare("UPDATE nas_learning_jobs SET status=CASE WHEN capture_user=0 AND capture_character=0 THEN 'done' ELSE 'queued' END WHERE assistant_id=? AND status='processing'").run(job.assistant_id);
           return;
         }
+        if(config.provider==="groq"&&stage==="provider"&&(error?.upstreamStatus===429||error?.status===429)&&job.attempts<2){
+          // A quota-limited background request can wait for provider cooldown. Never fall back to chat inference.
+          db.prepare("UPDATE nas_learning_jobs SET status=CASE WHEN capture_user=0 AND capture_character=0 THEN 'done' ELSE 'queued' END WHERE assistant_id=? AND status='processing'").run(job.assistant_id);
+          emit("deferred",{stage,provider:config.provider,requestedModel:config.model,reason:"provider quota",diagnostic},job);
+          return;
+        }
         const changed=db.prepare("UPDATE nas_learning_jobs SET status='failed' WHERE assistant_id=?").run(job.assistant_id).changes;
-        if(changed)emit("failed",{stage,provider:config.provider,requestedModel:config.model},job);
+        if(changed)emit("failed",{stage,provider:config.provider,requestedModel:config.model,diagnostic},job);
       });
     }
     finally{running=false;}

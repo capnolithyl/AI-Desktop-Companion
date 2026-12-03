@@ -206,8 +206,7 @@ export function createMemoryLibrary(db){
 }
 
 // One shared lazy retrieval path for initial turns and explicit agent recall.
-// SQLite embeddings are computed only if requested or the active engine needs
-// its compatibility fallback; pins and editable character canon remain local.
+// Only the selected engine supplies memory. Original conversation history is shared.
 export async function retrieveNasMemory({store,conversationId,question,history=[],modelLed=true,explicitRecall=false,scope="owner",memoryEngine,signal,activity=()=>{},trace,stage="hindsight-context"}){
   let fallbackPromise;
   const readSqlite=async()=>{
@@ -217,11 +216,11 @@ export async function retrieveNasMemory({store,conversationId,question,history=[
     return store.library.context(question,conversationId,modelLed?{modelLed:true,includeSessions:false,explicitRecall,semanticIds:semantic?.ids??[]}:undefined);
   };
   const fallback=()=>fallbackPromise??=(trace?trace.measure("sqlite-context",readSqlite):readSqlite());
-  if(!memoryEngine||scope==="editable")return fallback();
-  const base=store.library.context(question,conversationId,{modelLed:true,foundationalOnly:true,includeSessions:false});
-  const run=()=>memoryEngine({question,history,base,fallback,signal,scope,explicitRecall});
+  if(!memoryEngine)return fallback();
+  const base={text:"",ids:[],auditLines:[]};
+  const run=()=>memoryEngine({question,history,base,signal,scope:scope==="editable"?"owner":scope,explicitRecall});
   const result=trace?await trace.measure(stage,run):await run();
   if(result.engine)activity({title:"Memory engine",detail:result.engine,lines:[]});
-  for(const item of result.recallDiagnostics??[])activity({title:"Hindsight "+item.bank+" recall",detail:item.status+" · "+item.elapsedMs+"ms · "+item.count+" memories",lines:[]});
+  for(const item of result.recallDiagnostics??[])activity({title:"Hindsight "+item.bank+" recall",detail:item.status+" · "+item.elapsedMs+"ms · "+item.count+" memories",lines:item.diagnostic?[JSON.stringify(item.diagnostic)]:[]});
   return result;
 }

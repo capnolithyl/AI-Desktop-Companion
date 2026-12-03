@@ -2,22 +2,23 @@ import {importCompanionProfile,exportCompanionProfile,type CompanionProfile} fro
 import type {UserFact,CharacterFact,InterestItem,MemoryConversation} from "../memory-client";
 import type {SessionSummary} from "../memory-budget";
 export type NasChat=MemoryConversation;
-export type LearningSettings={user:boolean;character:boolean;sessions?:boolean};
+export type LearningSettings={user:boolean;character:boolean;sessions?:boolean;extractionProvider?:"active"|"groq"};
 export type LearningStatus={
   settings:LearningSettings;queued:number;failed:number;
+  lastFailure?:{stage:string;provider:string;requestedModel:string;createdAt:number;diagnostic?:FailureDiagnostic}|null;
   lastOutcome:{saved:number;reviewQueued:number;processedAt:number;proposed?:number;validated?:number;entries:{kind:string;description:string;evidence:string;status:string}[]}|null;
   reviews:{id:number;kind:string;description:string;evidence:string;targetId:number|null;current:string|null}[];
   history:{id:number;kind:string;previous:string;replacement:string;changedAt:number}[];
 };
 export type LibrarySnapshot={facts:UserFact[];characterFacts:CharacterFact[];interests:InterestItem[];sessionSummaries:SessionSummary[]};
-export type CloudProvider="nvidia"|"openrouter"|"gemini"|"groq"|"cerebras"|"arli";
+export type CloudProvider="nvidia"|"openrouter"|"gemini"|"groq"|"cerebras"|"arli"|"custom";
 export type ResearchMode="off"|"simple"|"strict";
 export type ResearchEngine="legacy"|"native";
 export type NasSource={url:string;title:string;kind:"preview"|"page"|"notion"|"cached-web";publishedDate:string|null;id?:string;syncedAt?:number;fetchedAt?:number;fromCache?:boolean;coverage?:string};
 export type NasTiming={mode:ResearchMode;totalMs:number;firstTextMs:number|null;modelCalls:number;stages:{stage:string;startMs:number;elapsedMs:number;success:boolean;errorCode?:string}[];inference?:{stage:string;finishReason:string|null;inputTokens?:number|null;outputTokens:number|null;reasoningTokens:number|null;maxTokens:number;reasoningEffort?:string;sawDone?:boolean}[]};
 export type NasInference={researchTask?:unknown;provider:CloudProvider;requestedModel:string;actualModel:string|null;outcome:"completed"|"failed";upstreamStatus?:number|null;errorCode?:string;sources?:NasSource[];timing?:NasTiming};
 export type NasMessage={id:string;role:"user"|"assistant";content:string;createdAt:number;inference?:NasInference};
-export type ProviderEntry={provider:CloudProvider;model:string;models:string[];configured:boolean;credentialSource:"nas"|"environment"|"missing";imageInput:"unsupported";nativeTools:"unverified"};
+export type ProviderEntry={provider:CloudProvider;model:string;models:string[];configured:boolean;credentialSource:"nas"|"environment"|"missing";imageInput:"unsupported";nativeTools:"unverified";baseUrl?:string;customNativeTools?:boolean};
 export type ReasoningEffort="auto"|"none"|"low"|"medium"|"high";
 export type TokenTotals={calls:number;input:number;output:number;reasoning:number;failed:number;missingInput:number;missingOutput:number};
 export type TokenWindows=Record<"minute"|"hour"|"day"|"utcToday",TokenTotals>;
@@ -25,8 +26,8 @@ export type TokenUsage={observedAt:number;since:number;groups:Record<CloudProvid
 export type TimingDistribution={count:number;mean:number|null;p50:number|null;p95:number|null;min:number|null;max:number|null};
 export type PerformanceGroup={provider:string;model:string;actualModels:string[];calls:number;failedCalls:number;turns:number;failedTurns:number;metrics:Record<string,TimingDistribution>;daily:{date:string;metrics:Record<string,TimingDistribution>}[]};
 export type PerformanceReport={schema:string;version:number;observedAt:number;since:number;days:number;unit:string;truncated:boolean;coverage:{calls:number;chatTraces:number;brainLabTraces:number};groups:PerformanceGroup[];notes:string[]};
-export type NasModels={nativeStreaming?:boolean;provider:CloudProvider;model:string;historyChars:number;cerebrasTier?:"trial"|"paid";reasoningEffort?:ReasoningEffort|null;reasoningOptions?:ReasoningEffort[];providers:ProviderEntry[]};
-export type NasModelPatch={nativeStreaming?:boolean;provider:CloudProvider;model?:string;apiKey?:string;clearKey?:boolean;select?:boolean;historyChars?:number;cerebrasTier?:"trial"|"paid";reasoningEffort?:ReasoningEffort};
+export type NasModels={inferenceProviderLock?:"arli"|null;nativeStreaming?:boolean;provider:CloudProvider;model:string;historyChars:number;cerebrasTier?:"trial"|"paid";reasoningEffort?:ReasoningEffort|null;reasoningOptions?:ReasoningEffort[];providers:ProviderEntry[]};
+export type NasModelPatch={baseUrl?:string;customNativeTools?:boolean;nativeStreaming?:boolean;provider:CloudProvider;model?:string;apiKey?:string;clearKey?:boolean;select?:boolean;historyChars?:number;cerebrasTier?:"trial"|"paid";reasoningEffort?:ReasoningEffort};
 export type NasFact={id:number;fact:string;category:string;updatedAt:number};
 export type NasBuild={version:string;commit:string;backendHash:string|null;actualBackendHash:string};
 export type UpdatePhase="checking"|"current"|"available"|"installing"|"deferred"|"updated"|"failed"|"rolled-back";
@@ -34,15 +35,25 @@ export type UpdateChannel="stable"|"preview";
 export type UpdateAction="check"|"install"|"switch-stable"|"switch-preview";
 export type UpdateRecord={channel?:UpdateChannel;phase:UpdatePhase;installed:string|null;available:string|null;at:number};
 export type NasUpdateStatus={build:NasBuild;pending:UpdateAction|null;host:(UpdateRecord&{checkedAt:number|null;lastBackup:number|null;history:UpdateRecord[]})|null};
-export type NasOperations={busy:boolean;memoryBusy?:boolean;activeChat?:{id:string;stopping:boolean}|null};
+export type NasOperations={busy:boolean;memoryEngine?:"sqlite"|"hindsight";hindsightBackend?:"legacy"|"local";memoryBusy?:boolean;activeChat?:{id:string;stopping:boolean}|null};
 export type NasStatus=NasModels&NasOperations&{build?:NasBuild};
-export type LearningEvent={id:number;conversationId:string|null;assistantId:string|null;kind:"outcome"|"failed"|"queued"|"skipped"|"recall"|"search";createdAt:number;payload:{saved?:number;reviewQueued?:number;entries?:{description:string;status:string;kind:string}[];stage?:string;validated?:number;proposed?:number;reason?:string;lines?:string[];title?:string;detail?:string}};
+export type FailureDiagnostic={kind:string;httpStatus?:number|null;code?:string|null;elapsedMs?:number;timeoutMs?:number;headersMs?:number;firstOutputMs?:number;inputChars?:number|null;attempt?:number;quotaHeaders?:Record<string,string>};
+export type LearningEvent={id:number;conversationId:string|null;assistantId:string|null;kind:"outcome"|"failed"|"queued"|"skipped"|"recall"|"search"|"deferred";createdAt:number;payload:{saved?:number;reviewQueued?:number;entries?:{description:string;status:string;kind:string}[];stage?:string;diagnostic?:FailureDiagnostic;provider?:string;requestedModel?:string;validated?:number;proposed?:number;reason?:string;lines?:string[];title?:string;detail?:string}};
 export type ImportCategory="facts"|"interests"|"character"|"summaries"|"messages";
 export type ImportCounts={queued:number;sending:number;done:number;uncertain:number;skipped:number};
 export type HindsightImportStatus=ImportCounts&{enabled:boolean;archivePending?:boolean;byCategory:Record<ImportCategory,ImportCounts>;issues:{key:string;status:string;reason:string;documentId:string;bank:string}[]};
 export type HindsightImportPreview={digest:string;ready:number;total:number;page:number;pages:number;counts:Partial<Record<ImportCategory,{total:number;ready:number;blocked:number}>>;rows:{key:string;category:ImportCategory;status:string;reason:string|null;text:string|null}[]};
-export type HindsightSettings={backend?:"legacy"|"local";mode:"sqlite"|"hindsight";retrievalStrategy?:"automatic"|"on-demand";capture:boolean;dreams:boolean;dailyBatches:number;dailyDreams:number};
-export type HindsightStatus=HindsightSettings&{selectedBackend?:"legacy"|"local";busy:boolean;lastError:string|null;lastRecallMs:number|null;lastRecallBanks?:{bank:string;status:string;elapsedMs:number;count:number}[];lastProbe:boolean|null;queued:number;uncertain:number;batchesToday:number;dreamsToday:number;models:{id:string;name:string;content:string;lastRefreshedAt:string|null}[];runs:{kind:string;at:number;status:string;detail:unknown;modelId:string|null}[]};
+export type HindsightSettings={backend?:"legacy"|"local";mode:"sqlite"|"hindsight";retrievalStrategy?:"automatic"|"on-demand";capture:boolean;captureCharacter?:boolean;dreams:boolean;dailyBatches:number;dailyDreams:number};
+export type HindsightStatus=HindsightSettings&{selectedBackend?:"legacy"|"local";busy:boolean;lastError:string|null;lastRecallMs:number|null;lastRecallBanks?:{bank:string;status:string;elapsedMs:number;count:number;diagnostic?:FailureDiagnostic}[];lastProbe:boolean|null;queued:number;uncertain:number;batchesToday:number;dreamsToday:number;models:{id:string;name:string;content:string;lastRefreshedAt:string|null}[];runs:{kind:string;at:number;status:string;detail:unknown;modelId:string|null}[]};
+export type HindsightMemory={id:string;text:string;fact_type?:string;type?:string;state?:string;context?:string;document_id?:string|null;mentioned_at?:string|null;occurred_start?:string|null;occurred_end?:string|null;created_at?:string|null;edited_at?:string|null;tags?:string[];metadata?:Record<string,unknown>;source_fact_ids?:string[];source_memory_ids?:string[];entities?:unknown[]};
+export type HindsightLibraryPage={backend:"legacy"|"local";scope:"owner"|"character";offset:number;limit:number;total:number|null;items:HindsightMemory[]};
+export type HindsightLibraryFilters={backend:"legacy"|"local";scope:"owner"|"character";offset?:number;limit?:number;q?:string;type?:string};
+export type AuditSettings={enabled:boolean;provider:"nvidia"|"groq"|"active"|"arli";dailyBatches:number};
+export type AuditEvidence={kind:string;role:string;date:string|null;text:string;truncated?:boolean};
+export type AuditRecord={id:string;bank:string;memory:HindsightMemory;fingerprint:string;reviewHash:string;evidence:AuditEvidence[];sources:{id:string;text:string;evidence:AuditEvidence[]}[];sourceCount:number};
+export type AuditBatch={schema:"mikan-memory-audit-batch";version:1;batchId:string;backend:"legacy"|"local";createdAt:string;instructions:string;records:AuditRecord[]};
+export type AuditFinding={id:string;bank:string;fingerprint:string;action:"correct"|"retire"|"review";status:"pending"|"uncertain"|"stale";reason:string;evidence:string;correction:string;record:AuditRecord;reviewer:string};
+export type AuditStatus={backend:"legacy"|"local";settings:AuditSettings;running:boolean;lastError:string;coverage:{total:number;reviewed:number;remaining:number;blocked:number;scannedAt:number}|null;reviewed:number;pending:number;findings:AuditFinding[];externalPending:boolean;batchesToday:number;nextAttemptAt:number|null};
 export type BrainScenario={id:string;number:number;label:string;group:string;turns:number;supported:boolean};
 export type BrainStep={hindsightEvidence?:string[];memoryEngine?:string;user:string;researchTask?:unknown;answer?:string;error?:string;timing:NasTiming;actualModel:string|null;selectedMemoryIds?:number[];sources?:(NasSource&{content:string})[];events:{title:string;detail:string;lines:string[]}[]};
 export type ProviderQuota={provider:CloudProvider;observedAt:number;requestsLastMinute:number;minuteLimit:number|null;remainingMinute:number|null;requestsToday:number|null;dayLimit:number|null;remainingDay:number|null;cooldownUntil:number|null;waitMs:number;reason:string|null;lastResponse:ProviderResponse|null;lastRejection:ProviderResponse|null};
@@ -64,7 +75,16 @@ export class NasClient {
     return response;
   }
   private async json<T>(path:string,options?:RequestInit):Promise<T>{return (await this.request(path,options)).json();}
+  memoryDiagnostics(){return this.json<unknown>("diagnostics/memory-export",{signal:AbortSignal.timeout(90000)});}
   hindsight(){return this.json<HindsightStatus>("hindsight");}
+  private hindsightLibraryPath(filters:HindsightLibraryFilters,suffix="",id?:string){const q=new URLSearchParams({backend:filters.backend,scope:filters.scope,...(filters.offset!==undefined?{offset:String(filters.offset)}:{}),...(filters.limit!==undefined?{limit:String(filters.limit)}:{}),...(filters.q?{q:filters.q}:{}),...(filters.type?{type:filters.type}:{}),...(id?{id}:{})});return "hindsight/library"+suffix+"?"+q;}
+  hindsightLibrary(filters:HindsightLibraryFilters,signal?:AbortSignal){return this.json<HindsightLibraryPage>(this.hindsightLibraryPath(filters),{signal});}
+  hindsightMemory(filters:HindsightLibraryFilters,id:string){return this.json<{item:HindsightMemory}>(this.hindsightLibraryPath(filters,"",id));}
+  hindsightCuration(filters:HindsightLibraryFilters){return this.json<{curate:boolean}>(this.hindsightLibraryPath(filters,"/capabilities"));}
+  hindsightCurate(filters:HindsightLibraryFilters,id:string,action:"edit"|"invalidate"|"restore",text?:string){return this.json<{ok:boolean}>(this.hindsightLibraryPath(filters,"",id),{method:"PATCH",body:JSON.stringify({action,text,confirm:true})});}
+  hindsightRecall(filters:HindsightLibraryFilters,query:string){return this.json<{items:HindsightMemory[];diagnostics:{bank:string;status:string;count:number;elapsedMs:number}[]}>(this.hindsightLibraryPath(filters,"/recall"),{method:"POST",body:JSON.stringify({query})});}
+  memoryAudit(){return this.json<AuditStatus>("hindsight/audit");}
+  auditAction<T=AuditStatus>(backend:"legacy"|"local",action:string,args:object={}){return this.json<T>("hindsight/audit",{method:"POST",body:JSON.stringify({backend,action,...args}),signal:AbortSignal.timeout(180000)});}
   hindsightImport(){return this.json<HindsightImportStatus>("hindsight/import");}
   previewHindsightImport(categories:ImportCategory[],page=0){return this.json<HindsightImportPreview>("hindsight/import",{method:"POST",body:JSON.stringify({action:"preview",categories,page})});}
   changeHindsightImport(action:string,args:object={}){return this.json<HindsightImportStatus>("hindsight/import",{method:"POST",body:JSON.stringify({action,...args})});}
@@ -86,6 +106,7 @@ export class NasClient {
   tokenUsage(){return this.json<TokenUsage>("token-usage",{signal:AbortSignal.timeout(10000)});}
   models(){return this.json<NasModels>("models");}
   performance(days:1|7|30){return this.json<PerformanceReport>("performance?days="+days);}
+  refreshCustomModels(){return this.json<NasModels>("models/custom",{method:"POST",signal:AbortSignal.timeout(20000)});}
   refreshArliModels(){return this.json<NasModels>("models/arli",{signal:AbortSignal.timeout(20000)});}
   saveModels(patch:NasModelPatch){return this.json<NasModels>("models",{method:"PUT",body:JSON.stringify(patch)});}
   status(){return this.json<NasStatus>("status",{signal:AbortSignal.timeout(8000)});}

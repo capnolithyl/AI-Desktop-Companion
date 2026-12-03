@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import {DatabaseSync} from "node:sqlite";
-import {createHindsightClient,createHindsight,createHindsightRouter,formatHindsight,recallContext,ownerRetainItem} from "../hindsight.mjs";
+import {createHindsightClient,createHindsight,createHindsightRouter,formatHindsight,recallContext,ownerRetainItem,OWNER_RETAIN_MISSION,CHARACTER_RETAIN_MISSION} from "../hindsight.mjs";
 test("bounded metadata preserves event and mention dates",()=>{
   const lines=formatHindsight({results:[{id:"a",type:"observation",text:"Moved to Hamburg",occurred_start:"2026-11-27",mentioned_at:"2026-11-28"}]});
   assert.equal(JSON.parse(lines[0]).occurred_start,"2026-11-27");
@@ -75,4 +75,112 @@ test("compact model evidence retains full bounded audit record",async()=>{
  const r=await recallContext({recall:async()=>({results:[fact]})},"bank","q",{text:"",ids:[],auditLines:[]});
  assert.match(r.text,/Rowan covers both children/);assert.doesNotMatch(r.text,/"occurred_start"|source-id|doc-id/);
  assert.equal(JSON.parse(r.auditLines[0]).document_id,"doc-id");assert.equal(JSON.parse(r.auditLines[0]).text,fact.text);
+});
+
+test("Hindsight recall errors report safe HTTP and timeout metadata, not raw response content",async()=>{
+  const base={text:"",ids:[],auditLines:[]};let observed;
+  const client=createHindsightClient({fetcher:async()=>new Response("private upstream message",{status:429,headers:{"retry-after":"20","x-secret":"private"}})});
+  assert.equal(await recallContext(client,"test","private query",base,{onOutcome:v=>{observed=v;}}),null);
+  assert.equal(observed.status,"http-429");assert.equal(observed.diagnostic.kind,"rate-limit");assert.equal(observed.diagnostic.httpStatus,429);assert.equal(observed.diagnostic.timeoutMs,10000);
+  assert.deepEqual(observed.diagnostic.quotaHeaders,{"retry-after":"20"});
+  assert.ok(!JSON.stringify(observed).includes("private"));
+  const timed=createHindsightClient({fetcher:async()=>{throw new DOMException("private","TimeoutError");}});
+  await recallContext(timed,"test","private query",base,{onOutcome:v=>{observed=v;}});
+  assert.equal(observed.status,"timeout");assert.equal(observed.diagnostic.timeoutMs,10000);assert.equal(observed.diagnostic.httpStatus,null);
+});
+
+test("diagnostic bank inspection paginates and explicitly reports limits or unavailable banks",async()=>{
+  const {inspectHindsightBank}=await import("../hindsight.mjs");
+  const rows=Array.from({length:101},(_,i)=>({id:"fact-"+i,text:"Memory "+i,fact_type:"world",document_id:"doc-"+i,metadata:{source_message_id:"message-"+i,api_key:"not-exported"},embedding:[0.1,0.2]}));
+  const calls=[];
+  const client={listMemories:async(bank,{offset,limit})=>{calls.push({bank,offset,limit});return {items:rows.slice(offset,offset+limit),total:rows.length};}};
+  const result=await inspectHindsightBank(client,"test");
+  assert.equal(result.status,"complete");assert.equal(result.exported,101);assert.equal(result.total,101);
+  assert.deepEqual(calls.map(x=>x.offset),[0,100]);assert.equal(result.items[100].document_id,"doc-100");
+  assert.equal(result.items[0].metadata.source_message_id,"message-0");assert.ok(!JSON.stringify(result).includes("not-exported"));assert.equal(result.items[0].embedding,undefined);
+  const capped=await inspectHindsightBank(client,"test",{maxRows:5});assert.equal(capped.status,"size-limit");assert.equal(capped.exported,5);
+  const failed=await inspectHindsightBank({listMemories:async()=>{throw Object.assign(Error("private error"),{status:404});}},"missing");
+  assert.equal(failed.status,"not-found");assert.equal(failed.exported,0);assert.ok(!JSON.stringify(failed).includes("private error"));
+  const repeated=await inspectHindsightBank({listMemories:async()=>({items:rows.slice(0,100),total:101})},"test");
+  assert.equal(repeated.status,"invalid-or-changing-pagination");
+});
+
+test("Hindsight character capture is opt-in and isolated from owner capture",async()=>{
+  const db=new DatabaseSync(":memory:");
+  db.exec("CREATE TABLE conversations(id TEXT PRIMARY KEY); CREATE TABLE messages(id TEXT PRIMARY KEY,content TEXT); INSERT INTO conversations VALUES('c'); INSERT INTO messages VALUES('u','I love metal'),('a','I like orange');");
+  const calls=[],client={health:async()=>({status:"healthy",database:"connected"}),retain:async(bank,items)=>{calls.push({bank,items});return {success:true,items_count:items.length};}};
+  const h=createHindsight({db,client});
+  const prefs={mode:"hindsight",capture:true,dreams:false,dailyBatches:5,dailyDreams:0};
+  try{
+    await h.save(prefs);
+    assert.equal(h.enqueue({id:"a",content:"I like orange"},"c",true,"mikan-experimental-character"),false);
+    await h.save({...prefs,captureCharacter:true});
+    assert.equal(h.enqueue({id:"u",content:"I love metal"},"c",true),true);
+    assert.equal(h.enqueue({id:"a",content:"I like orange"},"c",true,"mikan-experimental-character"),true);
+    await h.save({...prefs,captureCharacter:true,mode:"sqlite"});
+    await h.tick({idleMs:70000,consent:true,characterConsent:true});assert.equal(calls.length,0);assert.equal(h.status().queued,2);
+    await h.save({...prefs,captureCharacter:true});
+    await h.tick({idleMs:70000,consent:true,characterConsent:true});
+    await h.tick({idleMs:70000,consent:true,characterConsent:true});
+    assert.deepEqual(calls.map(c=>c.bank),["mikan-experimental-user","mikan-experimental-character"]);
+    assert.equal(calls[1].items[0].metadata.source,"mikan-character-message");
+    assert.match(calls[1].items[0].context,/fictional canon/);
+  }finally{db.close();}
+});
+
+test("selective extraction retains original source and labels context as reference only",()=>{
+  const time=Date.parse("2026-12-01T20:00:00Z");
+  const item=ownerRetainItem({id:"current",content:"We opted for rEFInd.",createdAt:time,prior:[
+    {content:"Mikan OS is based on Fedora KDE.",created_at:time-1000},
+    {content:"Earlier project details.",created_at:time-2000}
+  ]});
+  assert.equal(item.content,"We opted for rEFInd.");
+  assert.equal(item.metadata.source_message_id,"current");
+  assert.match(item.context,/Extract zero facts/);
+  assert.match(item.context,/the repositories are saved/);
+  assert.match(item.context,/never extract them again/);
+  assert.match(item.context,/Mikan OS is based on Fedora KDE/);
+  assert.match(item.context,/2026-12-01T19:59:59.000Z/);
+});
+test("native config applies only retention fields, separately for each bank",async()=>{
+  const calls=[];
+  const client=createHindsightClient({fetcher:async(url,opts)=>{
+    calls.push({url:String(url),method:opts.method,body:opts.body?JSON.parse(opts.body):null});
+    return {ok:true,json:async()=>({config:opts.method==="PATCH"?JSON.parse(opts.body).updates:{retain_extraction_mode:"verbose",unrelated:true}})};
+  }});
+  for(const bank of ["mikan-experimental-user","mikan-experimental-character"])assert.equal(await client.ensureRetentionPolicy(bank),true);
+  assert.deepEqual(calls.map(c=>c.method),["GET","PATCH","GET","PATCH"]);
+  assert.deepEqual(calls[1].body,{updates:{retain_mission:OWNER_RETAIN_MISSION,retain_extraction_mode:"concise"}});
+  assert.deepEqual(calls[3].body,{updates:{retain_mission:CHARACTER_RETAIN_MISSION,retain_extraction_mode:"concise"}});
+});
+test("matching native config avoids unnecessary patch",async()=>{
+  let calls=0;
+  const client=createHindsightClient({fetcher:async(url,opts)=>{
+    calls++;assert.equal(opts.method,"GET");return {ok:true,json:async()=>({config:{retain_mission:OWNER_RETAIN_MISSION,retain_extraction_mode:"concise"}})};
+  }});
+  assert.equal(await client.ensureRetentionPolicy("mikan-experimental-user"),true);
+  assert.equal(calls,1);
+});
+test("retention worker uses only prior queued same-bank conversation context; native failure falls back",async()=>{
+  const db=new DatabaseSync(":memory:");
+  db.exec("CREATE TABLE conversations(id TEXT PRIMARY KEY); CREATE TABLE messages(id TEXT PRIMARY KEY,content TEXT); INSERT INTO conversations VALUES('c'),('other'); INSERT INTO messages VALUES('a','Mikan OS is based on Fedora KDE.'),('b','We opted for rEFInd.'),('future','Later unrelated decision.'),('x','Other conversation content.'),('y','Never consented to retention.');");
+  const time=Date.parse("2026-12-01T20:00:00Z"),calls=[];let attempts=0;
+  const client={health:async()=>({status:"healthy",database:"connected"}),ensureRetentionPolicy:async()=>{attempts++;throw Error("unsupported");},retain:async(bank,items)=>{calls.push(items);return {success:true,items_count:items.length};}};
+  const h=createHindsight({db,client,now:()=>time});
+  try{
+    await h.save({mode:"hindsight",capture:true,dreams:false,dailyBatches:4,dailyDreams:0});
+    h.enqueue({id:"a",content:"Mikan OS is based on Fedora KDE.",createdAt:time-3000},"c",true);
+    h.enqueue({id:"x",content:"Other conversation content.",createdAt:time-2000},"other",true);
+    h.enqueue({id:"y",content:"Never consented to retention.",createdAt:time-1500},"c",false);
+    h.enqueue({id:"b",content:"We opted for rEFInd.",createdAt:time-1000},"c",true);
+    h.enqueue({id:"future",content:"Later unrelated decision.",createdAt:time},"c",true);
+    await h.tick({idleMs:70000,consent:true});
+    const b=calls[0].find(i=>i.metadata.source_message_id==="b");
+    assert.ok(b);
+    assert.match(b.context,/Mikan OS is based on Fedora KDE/);
+    assert.doesNotMatch(b.context,/Other conversation content|Never consented|Later unrelated decision/);
+    assert.equal(h.status().runs[0].detail.retentionPolicy,"item-context-only");
+    await h.tick({idleMs:70000,consent:true});
+    assert.equal(attempts,1);
+  }finally{db.close();}
 });
