@@ -81,6 +81,7 @@ export function makeServer({store,config,key,promptFile="",maintenanceFile="/dat
   };
   const operations=()=>({memoryEngine:hindsight.config().mode,hindsightBackend:hindsight.backend?.()??"legacy",busy:foregroundUnavailable(),memoryBusy:store.learning.isRunning()||!!memoryTask,activeChat:activeChat?{id:activeChat.id,stopping:activeChat.controller.signal.aborted}:null});
   const requestModel=async(args,source="chat")=>{
+    if(models.inferenceProviderLock&&args.config.provider!==models.inferenceProviderLock)throw Object.assign(Error("NAS inference is locked to Arli"),{status:409});
     const startedAt=Date.now();let usage=null,failed=true,headersMs=null,firstOutputMs=null,actualModel=null,streamed=null,responseMetadata=null;
     try{
       const result=await generate({...args,system:redactCredentials(args.system),history:args.history.map(m=>({...m,content:typeof m.content==="string"?redactCredentials(m.content):m.content,...(m.tool_calls?{tool_calls:m.tool_calls.map(c=>({...c,function:{...c.function,arguments:redactCredentials(c.function.arguments)}}))}:{})})),onUsage:value=>{usage=value;args.onUsage?.(value);},onModel:value=>{actualModel=value;args.onModel?.(value);},onFirstOutput:()=>{firstOutputMs??=Date.now()-startedAt;},onTransport:value=>{streamed=value;},onResponse:response=>{headersMs??=Date.now()-startedAt;responseMetadata=response;models.observe(args.config.provider,response);}});
@@ -101,7 +102,7 @@ export function makeServer({store,config,key,promptFile="",maintenanceFile="/dat
     for(const provider of models.view().providers??[]){if(!provider.configured)continue;try{const secret=models.configFor(provider.provider,provider.model).key;if(typeof secret==="string"&&secret.length>=12&&value.includes(secret))return true;}catch{}}
     return false;
   };
-  const auditor=createMemoryAuditor({db:store.db,hindsight,secretCheck:auditSecretCheck});
+  const auditor=createMemoryAuditor({db:store.db,hindsight,secretCheck:auditSecretCheck,providerLock:models.inferenceProviderLock});
   const brain=createBrainLab({db:store.db,models,requestModel:args=>requestModel(args,"brain-lab"),search,read,build:BUILD,hindsight:hindsight.client,hindsightBackend:()=>hindsight.backend?.()??"legacy"});
   const server=createServer(async(req,res)=>{
     let writing=false;
@@ -459,7 +460,7 @@ export function makeServer({store,config,key,promptFile="",maintenanceFile="/dat
   const timer=setInterval(()=>{
     if(hindsight.config().mode!=="sqlite"||maintenance()||unavailable()||activeWrites>0||Date.now()-lastInteractionAt<memoryIdleMs)return;
     let selected;try{
-      selected=store.learning.settings().extractionProvider==="groq"
+      selected=!models.inferenceProviderLock&&store.learning.settings().extractionProvider==="groq"
         ?{...models.configFor("groq","openai/gpt-oss-20b"),reasoningEffort:"low"}
         :models.active();
     }catch{return;} // Missing key: leave queued jobs intact; never fall back to chat.
@@ -467,7 +468,7 @@ export function makeServer({store,config,key,promptFile="",maintenanceFile="/dat
     // This is admission headroom, not a guarantee of remaining token quota.
     if(!models.available(selected.provider,3))return;
     // The independent Groq worker is deliberately paced for small free-tier TPM budgets.
-    if(store.learning.settings().extractionProvider==="groq"&&models.quota("groq").requestsLastMinute>0)return;
+    if(selected.provider==="groq"&&models.quota("groq").requestsLastMinute>0)return;
     const controller=new AbortController();memoryAbort=controller;memoryProvider=selected.provider;
     memoryTask=store.learning.processNext(args=>{
       controller.signal.throwIfAborted();
@@ -483,7 +484,7 @@ export function makeServer({store,config,key,promptFile="",maintenanceFile="/dat
   const dreamTimer=setInterval(()=>{if(maintenance()||unavailable()||activeWrites)return;const allowLlm=models.available(hindsight.backend?.()==="local"?models.view().provider:"nvidia",3);if(!allowLlm&&hindsight.backend?.()!=="local")return;void hindsight.tick({idleMs:Date.now()-lastInteractionAt,consent:hindsight.config().capture,characterConsent:hindsight.config().captureCharacter,allowLlm}).catch(()=>console.error("Hindsight background worker failed"));},30000);
   const auditTimer=setInterval(()=>{
     if(maintenance()||unavailable()||activeWrites||Date.now()-lastInteractionAt<memoryIdleMs||!auditor.eligible())return;
-    let selected;try{const reviewer=auditor.settings().provider;selected=reviewer==="nvidia"?{...models.configFor("nvidia","nvidia/nemotron-3-ultra-550b-a55b"),reasoningEffort:"high"}:reviewer==="groq"?{...models.configFor("groq","openai/gpt-oss-20b"),reasoningEffort:"low"}:models.active();}catch{return;}
+    let selected;try{const reviewer=auditor.settings().provider;selected=reviewer==="nvidia"?{...models.configFor("nvidia","nvidia/nemotron-3-ultra-550b-a55b"),reasoningEffort:"high"}:reviewer==="groq"?{...models.configFor("groq","openai/gpt-oss-20b"),reasoningEffort:"low"}:reviewer==="arli"?models.configFor("arli",models.view().providers.find(p=>p.provider==="arli").model):models.active();}catch{return;}
     if(!models.available(selected.provider,3)||models.quota(selected.provider).requestsLastMinute>0)return;
     const controller=new AbortController();memoryAbort=controller;memoryProvider=selected.provider;
     memoryTask=auditor.tick(args=>{controller.signal.throwIfAborted();models.reserve(selected.provider);return requestModel({...args,config:selected,agentEffort:selected.reasoningEffort,rejectTruncated:true,metricStage:"memory-audit",signal:selected.provider==="arli"?undefined:controller.signal},"memory");},controller.signal).catch(()=>console.error("Hindsight audit batch failed")).finally(()=>{memoryTask=null;memoryAbort=null;memoryProvider=null;});
