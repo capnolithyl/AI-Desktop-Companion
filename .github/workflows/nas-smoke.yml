@@ -70,6 +70,8 @@ jobs:
         run: node --test --test-timeout=20000 nas/tests/nas.test.mjs nas/tests/hindsight.test.mjs nas/tests/hindsight-import.test.mjs nas/tests/memory-auditor.test.mjs nas/tests/arli-only.test.mjs nas/tests/beholder-stats.test.mjs
       - name: Build shared React workspace and deployment bundle
         run: npm ci && npm run build:nas
+      - name: Test shared Brain Lab scenarios and scoring
+        run: npm run test:brain
       - name: Validate Docker image
         run: docker build --platform linux/amd64 --label org.opencontainers.image.source=https://github.com/capnolithyl/AI-Desktop-Companion --label org.opencontainers.image.revision="$GITHUB_SHA" -f .nas-deploy/nas/Dockerfile -t mikan-nas:ci .nas-deploy
       - name: Smoke test local retrieval without internet
