@@ -1,7 +1,9 @@
 import {useEffect,useState} from "react";
-import {Check,Copy,RefreshCw,Activity} from "lucide-react";
+import {Check,Copy,RefreshCw,Activity,Download} from "lucide-react";
 import {MemoryToggle,MemoryMetric,MemoryDisclosure} from "./NasMemoryUI";
 import type {NasClient,NasModels,PerformanceReport,PerformanceGroup,TimingDistribution} from "./nas-client";
+import {saveNasJson} from "./nas-json-export";
+import {formatPerformanceSummary,copyPerformanceText} from "./nas-performance-export";
 const seconds=(ms:number|null|undefined)=>ms==null?"—":(ms/1000).toFixed(2)+"s";
 const key=(g:PerformanceGroup)=>JSON.stringify([g.provider,g.model]);
 const providerNames:Record<string,string>={arli:"Arli AI",nvidia:"NVIDIA",groq:"Groq",cerebras:"Cerebras",gemini:"Gemini",openrouter:"OpenRouter",custom:"Custom API"};
@@ -11,12 +13,13 @@ function DistributionRow({name,d}:{name:string;d:TimingDistribution}){
 }
 export function NasPerformance({models,client,onChanged,busy}:{models:NasModels;client:NasClient;onChanged:(models:NasModels)=>void;busy:boolean}){
  const [days,setDays]=useState<1|7|30>(7),[data,setData]=useState<PerformanceReport|null>(null),[loading,setLoading]=useState(true),[error,setError]=useState(""),[revision,setRevision]=useState(0);
- const [choice,setChoice]=useState(""),[metric,setMetric]=useState("Turn / chat"),[copied,setCopied]=useState(false),[copyError,setCopyError]=useState(""),[saving,setSaving]=useState(false),[saveError,setSaveError]=useState("");
+ const [choice,setChoice]=useState(""),[metric,setMetric]=useState("Turn / chat"),[copied,setCopied]=useState<"all"|"model"|null>(null),[copyError,setCopyError]=useState(""),[exportNotice,setExportNotice]=useState(""),[manualCopy,setManualCopy]=useState(""),[saving,setSaving]=useState(false),[saveError,setSaveError]=useState("");
  useEffect(()=>{let live=true;setLoading(true);setError("");client.performance(days).then(next=>{if(live)setData(next);}).catch(e=>{if(live)setError(e instanceof Error?e.message:String(e));}).finally(()=>{if(live)setLoading(false);});return()=>{live=false;};},[client,days,revision]);
  const groups=data?.groups??[],selected=groups.find(g=>key(g)===choice)??groups.find(g=>g.provider===models.provider&&g.model===models.model)??groups[0];
  const metricKeys=Object.keys(selected?.metrics??{}),currentMetric=metricKeys.includes(metric)?metric:metricKeys.find(k=>k==="Turn / chat")??metricKeys[0];
- async function copy(){if(!data)return;setCopyError("");try{await navigator.clipboard.writeText(JSON.stringify(data,null,2));setCopied(true);}catch{setCopyError("Clipboard unavailable. Open Mikan in a secure browser context.");}}
- useEffect(()=>{if(!copied)return;const t=window.setTimeout(()=>setCopied(false),2500);return()=>window.clearTimeout(t);},[copied]);
+ async function copy(group?:PerformanceGroup){if(!data)return;const summary=formatPerformanceSummary(data,group);setCopyError("");setManualCopy("");setExportNotice("");try{await copyPerformanceText(summary);setCopied(group?"model":"all");}catch{setCopyError("Automatic copy failed. Select the text below, or download the full JSON.");setManualCopy(summary);}}
+ function download(){if(!data)return;setCopyError("");setExportNotice("");try{const result=saveNasJson("mikan-nas-brain-performance-"+new Date(data.observedAt).toISOString().slice(0,10)+"-"+data.days+"d.json",data);setExportNotice(result==="native"?"Choose where to save the full report.":"Full JSON download requested.");}catch(e){setCopyError(e instanceof Error?e.message:String(e));}}
+ useEffect(()=>{if(!copied)return;const t=window.setTimeout(()=>setCopied(null),2500);return()=>window.clearTimeout(t);},[copied]);
  async function toggle(value:boolean){setSaving(true);setSaveError("");try{onChanged(await client.saveModels({provider:models.provider,nativeStreaming:value}));}catch(e){setSaveError(e instanceof Error?e.message:String(e));}finally{setSaving(false);}}
  const trend=selected?.daily.filter(d=>currentMetric&&d.metrics[currentMetric])??[];
  const max=Math.max(1,...trend.map(d=>d.metrics[currentMetric!].mean??0));
@@ -29,9 +32,10 @@ export function NasPerformance({models,client,onChanged,busy}:{models:NasModels;
     {saveError&&<p role="alert">{saveError}</p>}
   </section>
   <section className="control-form-section">
-    <div className="nas-performance-heading"><strong>Performance history</strong><button type="button" className="secondary-action" disabled={loading} onClick={()=>setRevision(n=>n+1)}><RefreshCw size={15}/> Refresh</button><button type="button" className="secondary-action" disabled={!data||loading} onClick={()=>void copy()}>{copied?<Check size={15}/>:<Copy size={15}/>} {copied?"Copied!":"Copy report"}</button></div>
+    <div className="nas-performance-heading"><strong>Performance history</strong><button type="button" className="secondary-action" disabled={loading} onClick={()=>setRevision(n=>n+1)}><RefreshCw size={15}/> Refresh</button><button type="button" className="secondary-action" disabled={!data||loading} onClick={()=>void copy()}>{copied==="all"?<Check size={15}/>:<Copy size={15}/>} {copied==="all"?"Copied!":"Copy summary"}</button><button type="button" className="secondary-action" disabled={!data||loading} onClick={download}><Download size={15}/> Download JSON</button></div>
+    <small>Copy summary contains key metrics for every model. Download JSON preserves every measurement and is recommended for sharing long reports from your phone.</small>
     <div className="nas-performance-windows" role="group" aria-label="Performance time range">{([1,7,30] as const).map(d=><button key={d} type="button" aria-pressed={days===d} onClick={()=>setDays(d)}>{d===1?"24 hours":d+" days"}</button>)}</div>
-    {loading&&<small>Loading performance measurements…</small>}{error&&<p role="alert">{error}{data?" Showing last available report.":""}</p>}{copyError&&<p role="alert">{copyError}</p>}
+    {loading&&<small>Loading performance measurements…</small>}{error&&<p role="alert">{error}{data?" Showing last available report.":""}</p>}{copyError&&<p role="alert">{copyError}</p>}{exportNotice&&<p role="status">{exportNotice}</p>}{manualCopy&&<label className="setting-field">Manual copy<textarea aria-label="Performance summary to copy" readOnly rows={8} value={manualCopy} onFocus={e=>e.currentTarget.select()}/></label>}
     {data&&<><small>Last {data.days===1?"24 hours":data.days+" days"} · {data.coverage.calls} API attempts · {data.coverage.chatTraces} chat traces · {data.coverage.brainLabTraces} Brain Lab traces · {new Date(data.observedAt).toLocaleString()}</small>
     {data.truncated&&<small>Report sample limit reached. Showing newest measurements in each source.</small>}
     {!groups.length?<p>No performance data for this period yet.</p>:<>
@@ -43,6 +47,7 @@ export function NasPerformance({models,client,onChanged,busy}:{models:NasModels;
   {selected&&<section className="control-form-section">
    <strong>{modelName(selected.model)} · {providerNames[selected.provider]??selected.provider}</strong><small>{selected.model}{selected.actualModels.length?" · Reported: "+selected.actualModels.join(", "):""}</small>
    <small>{selected.turns} turns · {selected.failedTurns} failed turns · {selected.calls} API attempts</small>
+   <button type="button" className="secondary-action" disabled={loading} onClick={()=>void copy(selected)}>{copied==="model"?<Check size={15}/>:<Copy size={15}/>} {copied==="model"?"Copied!":"Copy model details"}</button>
    <label className="setting-field">Daily trend<select value={currentMetric??""} onChange={e=>setMetric(e.target.value)}>{metricKeys.map(k=><option key={k}>{k}</option>)}</select></label>
    <div className="nas-performance-trend">{trend.map(day=>{const d=day.metrics[currentMetric!];return <div key={day.date}><span>{day.date}</span><div className="nas-performance-bar"><i style={{width:(d.mean??0)/max*100+"%"}}/></div><strong>{seconds(d.mean)}</strong><small>{d.count} samples</small></div>;})}</div>
    <small>Daily mean duration · UTC dates · days without samples omitted</small>
