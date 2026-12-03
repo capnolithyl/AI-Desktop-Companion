@@ -32,6 +32,7 @@ export function createBrainLab({db,models,requestModel,search,read,build,pace=pa
     if(!["automatic","on-demand"].includes(retrievalStrategy)||retrievalStrategy==="on-demand"&&(memoryEngine!=="hindsight"||!publicAgent))throw invalid("On-demand requires Hindsight and the native agent");
     if(typeof publicAgent!=="boolean"||publicAgent&&!["nvidia","groq","cerebras","arli","custom"].includes(provider))throw invalid("Native agent requires a supported provider");
     if(!["simple","strict","off"].includes(mode)||![1,2,3,5].includes(repetitions)||!Array.isArray(scenarioIds)||!scenarioIds.length||new Set(scenarioIds).size!==scenarioIds.length)throw invalid("Select scenarios, mode and repetitions");
+    if(models.inferenceProviderLock&&provider!==models.inferenceProviderLock)throw invalid("NAS inference is locked to Arli",409);
     const selected=models.configFor(provider,model);
     if(publicAgent&&provider==="custom"&&selected.customNativeTools===false)throw invalid("Enable native tools for the custom connection first");
     const scenarios=scenarioIds.map(id=>EVAL_SCENARIOS.find(s=>s.id===id));
