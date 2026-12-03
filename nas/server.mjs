@@ -1,20 +1,24 @@
+import {createMemoryAuditor} from "./memory-auditor.mjs";
+import {eligibleTurn} from "./learning.mjs";
+import {performanceReport} from "./performance.mjs";
 import { createServer } from "node:http";
 import { readFileSync, existsSync } from "node:fs";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { join, dirname, resolve, extname, sep } from "node:path";
-import { timingSafeEqual } from "node:crypto";
+import { timingSafeEqual,randomUUID } from "node:crypto";
 import {createBeholderStats,statsToken} from "./beholder-stats.mjs";
 import { runningBuildInfo } from "./build-info.mjs";
 import { updateControl } from "./update-control.mjs";
 import { openStore } from "./storage.mjs";
 import { exportCompanionProfile, importCompanionProfile } from "../src/companion-profile.ts";
-import { generateReply } from "./providers.mjs";
+import { generateReply,failureDiagnostic } from "./providers.mjs";
 import {providerSettings} from "./provider-settings.mjs";
 import {executeNasTurn,turnTrace,currentProfile} from "./turn.mjs";
 import {createBrainLab} from "./brain-lab.mjs";
 import {researchSettings,searchWeb,readWeb} from "./research.mjs";
 import {createKnowledge} from "./knowledge.mjs";
-import {createHindsight,createHindsightClient} from "./hindsight.mjs";
+import {createHindsight,createHindsightClient,createHindsightRouter} from "./hindsight.mjs";
+import {containsCredential,redactCredentials} from "./companion-agent.mjs";
 
 const ROOT=dirname(fileURLToPath(import.meta.url));
 const BUILD=runningBuildInfo();
@@ -59,16 +63,48 @@ function workspaceFile(path) {
 function sse(res,kind,value) {
   if (!res.destroyed) res.write("event: "+kind+"\ndata: "+JSON.stringify(value)+"\n\n");
 }
-export function makeServer({store,config,key,promptFile="",maintenanceFile="/data/.mikan-update-maintenance",updates=updateControl(),models=providerSettings({initial:config,db:store.db}),generate=generateReply,research=researchSettings(store.db),search=searchWeb,read=readWeb,knowledge=createKnowledge({db:store.db,read}),hindsight=createHindsight({db:store.db})}) {
+export function makeServer({store,config,key,promptFile="",maintenanceFile="/data/.mikan-update-maintenance",updates=updateControl(),models=providerSettings({initial:config,db:store.db}),generate=generateReply,research=researchSettings(store.db,{defaultEngine:"legacy"}),search=searchWeb,read=readWeb,knowledge=createKnowledge({db:store.db,read}),memoryIdleMs=90000,memoryPollMs=15000,hindsight=createHindsight({db:store.db})}) {
   if (typeof key!=="string" || key.length<32) throw new Error("MIKAN_REMOTE_KEY must be at least 32 characters");
-  let busy=false,lastReplyAt=0,activeWrites=0,lastInteractionAt=Date.now();
+  let busy=false,lastInteractionAt=Date.now(),activeWrites=0,memoryTask=null,memoryAbort=null,memoryProvider=null,activeChat=null;
   const maintenance=()=>existsSync(maintenanceFile);
-  const unavailable=()=>busy||store.learning.isRunning()||brain.isRunning()||knowledge.isRunning();
-  const requestModel=async args=>{
-    try{return await generate(args);}
-    catch(error){if(error?.upstreamStatus===429)models.cooldown(args.config.provider);throw error;}
+  const foregroundUnavailable=()=>busy||brain.isRunning()||knowledge.isRunning()||!!hindsight.isSwitching?.();
+  const unavailable=()=>foregroundUnavailable()||store.learning.isRunning()||!!memoryTask||hindsight.isWorking()||auditor.isRunning();
+  const interruptMemory=async(signal,foregroundProvider)=>{
+    const task=memoryTask;if(!task)return;
+    // Different provider accounts do not compete for Arli’s generation slot.
+    if(memoryProvider&&foregroundProvider&&memoryProvider!==foregroundProvider)return;
+    memoryAbort?.abort();
+    if(!signal){await task;return;}
+    signal.throwIfAborted();
+    let listener;
+    try{await Promise.race([task,new Promise((_,reject)=>{listener=()=>reject(signal.reason);signal.addEventListener("abort",listener,{once:true});})]);}
+    finally{signal.removeEventListener("abort",listener);}
   };
-  const brain=createBrainLab({db:store.db,models,requestModel,search,read,build:BUILD,hindsight:hindsight.client});
+  const operations=()=>({memoryEngine:hindsight.config().mode,hindsightBackend:hindsight.backend?.()??"legacy",busy:foregroundUnavailable(),memoryBusy:store.learning.isRunning()||!!memoryTask,activeChat:activeChat?{id:activeChat.id,stopping:activeChat.controller.signal.aborted}:null});
+  const requestModel=async(args,source="chat")=>{
+    if(models.inferenceProviderLock&&args.config.provider!==models.inferenceProviderLock)throw Object.assign(Error("NAS inference is locked to Arli"),{status:409});
+    const startedAt=Date.now();let usage=null,failed=true,headersMs=null,firstOutputMs=null,actualModel=null,streamed=null,responseMetadata=null;
+    try{
+      const result=await generate({...args,system:redactCredentials(args.system),history:args.history.map(m=>({...m,content:typeof m.content==="string"?redactCredentials(m.content):m.content,...(m.tool_calls?{tool_calls:m.tool_calls.map(c=>({...c,function:{...c.function,arguments:redactCredentials(c.function.arguments)}}))}:{})})),onUsage:value=>{usage=value;args.onUsage?.(value);},onModel:value=>{actualModel=value;args.onModel?.(value);},onFirstOutput:()=>{firstOutputMs??=Date.now()-startedAt;},onTransport:value=>{streamed=value;},onResponse:response=>{headersMs??=Date.now()-startedAt;responseMetadata=response;models.observe(args.config.provider,response);}});
+      failed=false;return result;
+    }catch(error){if(error?.upstreamStatus===429){models.cooldown(args.config.provider);error.quota=models.quota(args.config.provider);}if(source==="memory"){
+      const d=failureDiagnostic(error,{elapsedMs:Date.now()-startedAt,timeoutMs:120000,headersMs,firstOutputMs,signal:args.signal});
+      if(responseMetadata?.headers)d.quotaHeaders=responseMetadata.headers;
+      error.memoryDiagnostic=d;
+    }throw error;}
+    finally{
+      try{models.recordUsage({provider:args.config.provider,model:args.config.model,source,startedAt,usage,failed,headersMs,firstOutputMs,actualModel,kind:args.metricStage??(args.agentTools?"agent":args.structuredTool?"structured":"generation"),streamed});}
+      catch{console.error("Could not record provider token usage");}
+    }
+  };
+  const auditSecretCheck=value=>{
+    if(containsCredential(value)||value.includes(key))return true;
+    if(config?.key&&value.includes(config.key))return true;
+    for(const provider of models.view().providers??[]){if(!provider.configured)continue;try{const secret=models.configFor(provider.provider,provider.model).key;if(typeof secret==="string"&&secret.length>=12&&value.includes(secret))return true;}catch{}}
+    return false;
+  };
+  const auditor=createMemoryAuditor({db:store.db,hindsight,secretCheck:auditSecretCheck,providerLock:models.inferenceProviderLock});
+  const brain=createBrainLab({db:store.db,models,requestModel:args=>requestModel(args,"brain-lab"),search,read,build:BUILD,hindsight:hindsight.client,hindsightBackend:()=>hindsight.backend?.()??"legacy"});
   const beholderStats=createBeholderStats(),beholderToken=statsToken(key);
   const server=createServer(async(req,res)=>{
     let writing=false;
@@ -85,7 +121,7 @@ export function makeServer({store,config,key,promptFile="",maintenanceFile="/dat
       if (req.method==="GET" && path==="/app.js") return serveFile(res,join(ROOT,"public/app.js"),"text/javascript; charset=utf-8");
       if (req.method==="GET" && path==="/style.css") return serveFile(res,join(ROOT,"public/style.css"),"text/css; charset=utf-8");
       if (req.method==="GET" && path==="/avatar.webp") return serveFile(res,join(ROOT,"assets/mikan-chat-avatar.webp"),"image/webp");
-      if (req.method==="GET" && path==="/api/health") return json(res,200,{ok:true,service:"mikan-nas",maintenance:maintenance(),idle:!unavailable()&&activeWrites===0&&!hindsight.isWorking()});
+      if (req.method==="GET" && path==="/api/health") return json(res,200,{ok:true,service:"mikan-nas",maintenance:maintenance(),idle:!unavailable()&&activeWrites===0});
       if(req.method==="GET"&&path==="/api/beholder/stats"){
         if(!safeEqual(req.headers.authorization?.replace(/^Bearer /i,""),beholderToken))return json(res,401,{error:"Beholder stats authorization required"});
         const metrics=await beholderStats(), hs=hindsight.status();
@@ -97,16 +133,135 @@ export function makeServer({store,config,key,promptFile="",maintenanceFile="/dat
         if(maintenance())return json(res,503,{error:"Mikan is installing an update. Please retry shortly."});
         writing=true;activeWrites++;
       }
+      if(req.method==="GET"&&path==="/api/diagnostics/memory-export"){
+        // Read-only owner export. No provider keys, raw config, DB dump or full chat transcripts.
+        if(maintenance())return json(res,503,{error:"Mikan is installing an update"});
+        const startedAt=new Date().toISOString(),live=models.view();
+        const library=store.library.execute("snapshot",{});
+        const events=store.db.prepare("SELECT id,conversation_id AS conversationId,assistant_id AS assistantId,kind,payload_json AS payload,created_at AS createdAt FROM nas_learning_events ORDER BY id DESC LIMIT 300").all().map(r=>({...r,payload:JSON.parse(r.payload)}));
+        const jobs=store.db.prepare("SELECT assistant_id AS assistantId,user_id AS userId,conversation_id AS conversationId,status,attempts,capture_user AS captureUser,capture_character AS captureCharacter,created_at AS createdAt FROM nas_learning_jobs WHERE status IN ('queued','processing','failed') ORDER BY created_at DESC LIMIT 300").all();
+        const sqlite={library,learning:store.learning.getStatus(),jobs,events,coverage:{events:events.length,eventTotal:store.db.prepare("SELECT count(*) AS n FROM nas_learning_events").get().n,jobs:jobs.length,jobTotal:store.db.prepare("SELECT count(*) AS n FROM nas_learning_jobs WHERE status IN ('queued','processing','failed')").get().n}};
+        const hindsightData=hindsight.inspect?await hindsight.inspect():{status:hindsight.status(),coverage:"bank inspection unavailable"};
+        const payload={schema:"mikan-memory-diagnostics",version:1,startedAt,finishedAt:new Date().toISOString(),build:BUILD,selectedProvider:live.provider,selectedModel:live.model,sqlite,hindsight:hindsightData,importStatus:hindsight.importer?.status()??null,performance:performanceReport(store.db,{days:7}),coverageNote:"Read-only sequential snapshot, not an atomic backup. Full chat transcripts, credentials/configuration, embeddings and unrelated knowledge are excluded. Saved facts, evidence and diagnostics can contain private text. Each Hindsight bank reports its coverage; recent SQLite events and outstanding jobs are capped at 300 each."};
+        // Redact known credential patterns in memory text as well as evidence.
+        // Production injects models, not the optional legacy config argument.
+        // Scrub every configured provider's exact credential, including custom keys
+        // that don't match a known prefix. Do not serialize provider configuration.
+        const secrets=new Set([key,config?.key].filter(v=>typeof v==="string"&&v.length>=12));
+        for(const provider of live.providers??[]){
+          if(!provider.configured)continue;
+          try{const secret=models.configFor(provider.provider,provider.model).key;if(typeof secret==="string"&&secret.length>=12)secrets.add(secret);}catch{/* unavailable model; still apply credential-pattern redaction */}
+        }
+        const scrub=value=>{let result=redactCredentials(value);for(const secret of secrets)result=result.split(secret).join("[credential removed]");return result;};
+        const clean=JSON.parse(JSON.stringify(payload,(_key,value)=>typeof value==="string"?scrub(value):value));
+        if(Buffer.byteLength(JSON.stringify(clean,null,2),"utf8")>8*1024*1024)return json(res,413,{error:"Memory diagnostic export exceeds 8 MB. No file was downloaded; use smaller individual chat exports for now."});
+        return json(res,200,clean);
+      }
+      if(path==="/api/hindsight/audit"){
+        if(hindsight.config().mode!=="hindsight")return json(res,409,{error:"Select Hindsight first"});
+        const selected=hindsight.backend?.()??"legacy";
+        if(req.method==="GET")return json(res,200,auditor.status());
+        if(req.method==="POST"){
+          const body=await readJson(req,256*1024);
+          if(body?.backend!==selected||selected!==(hindsight.backend?.()??"legacy")||hindsight.config().mode!=="hindsight")return json(res,409,{error:"Memory backend changed; refresh"});
+          if(unavailable()||activeWrites>1)return json(res,409,{error:"Wait for the current operation to finish"});
+          if(body.action==="settings")return json(res,200,auditor.save(body.settings));
+          if(body.action==="export")return json(res,200,await auditor.exportBatch());
+          if(body.action==="import")return json(res,200,await auditor.importBatch(body.file));
+          if(body.action==="cancel-export")return json(res,200,auditor.cancelBatch());
+          if(body.action==="resolve")return json(res,200,await auditor.resolve({...body,action:body.resolution}));
+          return json(res,400,{error:"Unknown audit action"});
+        }
+      }
+      // Owner-authenticated native Hindsight library. Never accept arbitrary bank names.
+      if(path.startsWith("/api/hindsight/library")){
+        if(hindsight.config().mode!=="hindsight")return json(res,409,{error:"Select Hindsight as the active memory engine"});
+        const q=new URL(req.url,"http://localhost").searchParams,scope=q.get("scope")??"owner",backend=hindsight.backend?.()??"legacy";
+        if(!["owner","character"].includes(scope))return json(res,400,{error:"Invalid memory bank"});
+        if(q.get("backend")!==backend)return json(res,409,{error:"Memory backend changed. Refresh the library."});
+        const bank=scope==="character"?"mikan-experimental-character":"mikan-experimental-user";
+        const checkBackend=()=>hindsight.config().mode==="hindsight"&&(hindsight.backend?.()??"legacy")===backend;
+        const id=q.get("id");
+        if(id!==null&&!/^[A-Za-z0-9_-]{1,128}$/.test(id))return json(res,400,{error:"Invalid memory ID"});
+        if(req.method==="GET"&&path==="/api/hindsight/library"){
+          if(id){
+            const item=await hindsight.client.getMemory(bank,id);
+            if(!checkBackend())return json(res,409,{error:"Memory backend changed"});
+            return json(res,200,{backend,item});
+          }
+          const offset=Number(q.get("offset")??0),limit=Number(q.get("limit")??25),query=(q.get("q")??"").trim(),type=q.get("type")??"";
+          if(!Number.isSafeInteger(offset)||offset<0||offset>1000000||!Number.isSafeInteger(limit)||limit<1||limit>100||query.length>400||!["","world","experience","observation"].includes(type))return json(res,400,{error:"Invalid memory filters"});
+          const result=await hindsight.client.listMemories(bank,{offset,limit,q:query,type});
+          const items=result?.items??result?.memories;
+          if(!Array.isArray(items)||items.length>limit)return json(res,502,{error:"Hindsight returned an invalid library page"});
+          if(!checkBackend())return json(res,409,{error:"Memory backend changed"});
+          return json(res,200,{backend,scope,offset,limit,total:Number.isSafeInteger(result.total)?result.total:null,items});
+        }
+        if(req.method==="GET"&&path==="/api/hindsight/library/capabilities"){
+          let curate=false;try{curate=await hindsight.client.curationSupported();}catch{/* unsupported or unavailable */}
+          if(!checkBackend())return json(res,409,{error:"Memory backend changed"});
+          return json(res,200,{curate});
+        }
+        if(req.method==="POST"&&path==="/api/hindsight/library/recall"){
+          const body=await readJson(req,4096);
+          if(typeof body?.query!=="string"||!body.query.trim()||body.query.length>400||containsCredential(body.query)||!eligibleTurn(body.query,"",{user:true,character:false}).user)return json(res,400,{error:"Recall query is empty, too long or blocked by the privacy filter"});
+          if(!checkBackend())return json(res,409,{error:"Memory backend changed"});
+          const result=await hindsight.context({question:body.query,history:[],scope,explicitRecall:true});
+          if(!checkBackend())return json(res,409,{error:"Memory backend changed"});
+          return json(res,200,{items:result.auditLines.map(line=>JSON.parse(line)),diagnostics:result.recallDiagnostics});
+        }
+        if(req.method==="PATCH"&&path==="/api/hindsight/library"&&id){
+          if(unavailable())return json(res,409,{error:"Wait for the current memory or chat operation"});
+          const body=await readJson(req,12000);
+          if(body?.confirm!==true||!["edit","invalidate","restore"].includes(body.action))return json(res,400,{error:"Explicit memory curation confirmation required"});
+          if(body.action==="edit"&&(typeof body.text!=="string"||!body.text.trim()||body.text.length>4000||containsCredential(body.text)))return json(res,400,{error:"Memory text must be 1–4000 characters without credentials"});
+          if(!await hindsight.client.curationSupported())return json(res,409,{error:"Installed Hindsight API does not advertise memory curation"});
+          if(!checkBackend())return json(res,409,{error:"Memory backend changed"});
+          const item=await hindsight.client.getMemory(bank,id);
+          if(!["world","experience"].includes(item?.fact_type??item?.type))return json(res,400,{error:"Derived observations cannot be edited directly. Curate their source facts."});
+          if(!checkBackend()||unavailable())return json(res,409,{error:"Memory backend changed or became busy"});
+          await hindsight.client.curate(bank,id,body.action==="edit"?{text:body.text.trim()}:{state:body.action==="invalidate"?"invalidated":"valid"});
+          return json(res,200,{ok:true});
+        }
+        return json(res,404,{error:"Unknown library operation"});
+      }
       if(req.method==="GET"&&path==="/api/hindsight")return json(res,200,hindsight.status());
-      if(req.method==="POST"&&path==="/api/hindsight/probe")return json(res,200,await hindsight.probe());
-      if(req.method==="PUT"&&path==="/api/hindsight"){if(unavailable())return json(res,409,{error:"Wait for current foreground operation"});return json(res,200,await hindsight.save(await readJson(req,2048)));}
+      if(path==="/api/hindsight/import"){
+        if(!hindsight.importer)return json(res,404,{error:"Local importer unavailable"});
+        if(req.method==="GET")return json(res,200,hindsight.importer.status());
+        if(req.method==="POST"){
+          const body=await readJson(req,4096),imp=hindsight.importer;
+          if(body.action==="preview")return json(res,200,imp.preview(body.categories,body.page??0));
+          if(body.action==="pause")return json(res,200,imp.pause());
+          if(unavailable())return json(res,409,{error:"Wait for the current operation"});
+          if(body.action==="discard")return json(res,200,imp.discard());
+          if(body.action==="acknowledge")return json(res,200,imp.acknowledge(body));
+          if(hindsight.backend?.()!=="local"||hindsight.config().mode!=="hindsight")return json(res,409,{error:"Save Local retrieval + Hindsight first"});
+          if(body.action==="start"){
+            if(Array.isArray(body.categories)&&body.categories.some(c=>c!=="messages")){const supported=await hindsight.client.archiveSupport().catch(()=>null);if(!supported)return json(res,409,{error:"Installed Hindsight does not advertise native archive import. No records were sent. Check its version before importing."});}
+            if(unavailable()||hindsight.backend?.()!=="local"||hindsight.config().mode!=="hindsight")return json(res,409,{error:"Memory engine changed or became busy; retry"});
+            return json(res,200,imp.start(body));
+          }
+          if(body.action==="resume"&&body.consent===true)return json(res,200,imp.resume());
+          return json(res,400,{error:"Invalid import action or missing consent"});
+        }
+      }
+      if(req.method==="POST"&&path==="/api/hindsight/probe"){const body=await readJson(req,1024);return json(res,200,await hindsight.probe(body?.backend));}
+      if(req.method==="PUT"&&path==="/api/hindsight"){const body=await readJson(req,2048);if(unavailable()||activeWrites>1)return json(res,409,{error:"Wait for current operation"});return json(res,200,await hindsight.save(body));}
       if(req.method==="GET"&&path==="/api/updates")return json(res,200,{build:BUILD,...updates.get()});
       if(req.method==="POST"&&path==="/api/updates"){
         const body=await readJson(req,1024);
         return json(res,202,updates.queue(body?.action));
       }
       if (req.method==="GET" && path==="/api/status")
-        return json(res,200,{...models.view(),busy:unavailable(),build:BUILD});
+        return json(res,200,{...models.view(),...operations(),build:BUILD});
+      if(req.method==="GET"&&path==="/api/operations")return json(res,200,operations());
+      if(req.method==="POST"&&path==="/api/chat/stop"){
+        const body=await readJson(req,1024);
+        if(!activeChat||activeChat.id!==body.id)return json(res,409,{error:"That reply is no longer running."});
+        activeChat.controller.abort(Object.assign(Error("Reply stopped"),{code:"cancelled"}));
+        return json(res,200,operations());
+      }
       if(req.method==="GET"&&path==="/api/knowledge")return json(res,200,knowledge.status());
       if(req.method==="GET"&&path==="/api/knowledge/document"){
         const q=new URL(req.url,"http://localhost").searchParams;return json(res,200,knowledge.inspect(q.get("kind"),q.get("id")));
@@ -125,20 +280,29 @@ export function makeServer({store,config,key,promptFile="",maintenanceFile="/dat
         return json(res,202,brain.start(body));
       }
       if(req.method==="POST"&&path==="/api/brain-lab/stop")return json(res,200,brain.stop());
-      if(req.method==="GET"&&path==="/api/research")return json(res,200,{mode:research.get()});
+      if(req.method==="GET"&&path==="/api/research")return json(res,200,{mode:research.get(),engine:research.engine()});
       if(req.method==="PUT"&&path==="/api/research"){
         const body=await readJson(req,1024);if(unavailable())return json(res,409,{error:"Wait for current reply"});
-        return json(res,200,{mode:research.save(body?.mode)});
+        if(body?.engine!==undefined&&!["legacy","native"].includes(body.engine))return json(res,400,{error:"Invalid research engine"});
+        if(body?.mode!==undefined)research.save(body.mode);
+        if(body?.engine!==undefined)research.saveEngine(body.engine);
+        return json(res,200,{mode:research.get(),engine:research.engine()});
       }
       if(req.method==="POST"&&path==="/api/research/test"){
         if(unavailable())return json(res,409,{error:"Wait for current reply"});
         try{const results=await search("SearXNG search engine",false);return json(res,200,{ok:true,count:results.length});}catch{return json(res,503,{error:"Cannot reach SearXNG or its upstream engines"});}
       }
+      if(req.method==="GET"&&path==="/api/token-usage")return json(res,200,models.tokenUsage());
+      if(req.method==="GET"&&path==="/api/performance"){const q=new URL(req.url,"http://localhost").searchParams;return json(res,200,performanceReport(store.db,{days:Number(q.get("days")??7)}));}
       if(req.method==="GET"&&path==="/api/models")return json(res,200,models.view());
+      if(req.method==="GET"&&path==="/api/models/arli")return json(res,200,await models.refreshArliModels());
+      if(req.method==="POST"&&path==="/api/models/custom")return json(res,200,await models.refreshCustomModels());
       if(req.method==="PUT"&&path==="/api/models"){
         const patch=await readJson(req,4096);
-        if(unavailable())return json(res,409,{error:"Wait for the current reply or memory extraction before switching models."});
-        return json(res,200,models.save(patch));
+        if(foregroundUnavailable())return json(res,409,{error:"Stop or finish the current foreground operation before switching models."});
+        const saved=models.save(patch);
+        memoryAbort?.abort();lastInteractionAt=Date.now();
+        return json(res,200,saved);
       }
       if (req.method==="GET" && path==="/api/profile")
         return json(res,200,exportCompanionProfile(currentProfile(promptFile,store)));
@@ -151,8 +315,19 @@ export function makeServer({store,config,key,promptFile="",maintenanceFile="/dat
       if (req.method==="GET" && path==="/api/conversations")
         return json(res,200,{conversations:store.conversations()});
       if (req.method==="POST" && path==="/api/conversations") {
-        if (unavailable()) return json(res,409,{error:"Mikan is responding"});
+        if (foregroundUnavailable()) return json(res,409,{error:"Mikan is responding"});
+        lastInteractionAt=Date.now();
         return json(res,201,store.newConversation());
+      }
+      // Owner-authorized, complete export. Do not widen the normal chat/history window.
+      const exportMatch=path.match(/^\/api\/conversations\/([\w-]+)\/export$/);
+      if(req.method==="GET"&&exportMatch){
+        const id=exportMatch[1];
+        if(!store.exists(id))return json(res,404,{error:"Conversation not found"});
+        const live=models.view();
+        const payload={service:"nas",configuredProvider:live.provider,configuredModel:live.model,serverBuild:BUILD,conversation:id,messages:store.messages(id,-1),memoryEvents:store.learning.diagnostics(id,-1)};
+        if(Buffer.byteLength(JSON.stringify(payload),"utf8")>8*1024*1024)return json(res,413,{error:"Conversation export exceeds 8 MB. No messages were truncated."});
+        return json(res,200,payload);
       }
       const match=path.match(/^\/api\/conversations\/([\w-]+)\/messages$/);
       if (req.method==="GET" && match) {
@@ -169,11 +344,13 @@ export function makeServer({store,config,key,promptFile="",maintenanceFile="/dat
       if(req.method==="GET"&&diagnostics)return json(res,200,{events:store.learning.diagnostics(diagnostics[1])});
       if(req.method==="GET"&&path==="/api/learning")return json(res,200,store.learning.getStatus());
       if(req.method==="PUT"&&path==="/api/learning"){
+        if(hindsight.config().mode!=="sqlite")return json(res,409,{error:"SQLite Legacy is inactive; change Hindsight capture in memory engine settings."});
         const value=await readJson(req,2048);
         return json(res,200,store.learning.setSettings(value));
       }
-      if(req.method==="POST"&&path==="/api/learning/retry")return json(res,200,store.learning.retry());
+      if(req.method==="POST"&&path==="/api/learning/retry"){if(hindsight.config().mode!=="sqlite")return json(res,409,{error:"SQLite Legacy is inactive"});return json(res,200,store.learning.retry());}
       if(req.method==="POST"&&path==="/api/learning/review"){
+        if(hindsight.config().mode!=="sqlite")return json(res,409,{error:"SQLite Legacy is inactive"});
         const body=await readJson(req,2048);
         if(unavailable())return json(res,409,{error:"Wait for the current model request"});
         return json(res,200,store.learning.resolve(body.id,body.action));
@@ -184,11 +361,13 @@ export function makeServer({store,config,key,promptFile="",maintenanceFile="/dat
         const body=await readJson(req,3500000);
         if(unavailable()) return json(res,409,{error:"Wait for the current model request before changing memories"});
         if(!body||typeof body.action!=="string")return json(res,400,{error:"Invalid memory request"});
+        if(hindsight.config().mode==="hindsight"&&body.action!=="deleteChat")return json(res,409,{error:"SQLite Legacy is inactive; switch engines to edit its library."});
         return json(res,200,store.library.execute(body.action,body.args??{}));
       }
       if (req.method==="GET" && path==="/api/memories")
         return json(res,200,{memories:store.listMemories()});
       if (req.method==="POST" && path==="/api/memories") {
+        if(hindsight.config().mode==="hindsight")return json(res,409,{error:"SQLite Legacy is inactive"});
         const body=await readJson(req,2048);
         if (typeof body.fact!=="string" || !body.fact.trim() || body.fact.length>800)
           return json(res,400,{error:"Memory must be 1-800 characters"});
@@ -198,42 +377,81 @@ export function makeServer({store,config,key,promptFile="",maintenanceFile="/dat
       const del=path.match(/^\/api\/memories\/(\d+)$/);
       if (req.method==="DELETE" && del) return json(res,200,{removed:store.removeMemory(Number(del[1]))});
       if (req.method==="POST" && path==="/api/chat") {
-        if (unavailable()) return json(res,409,{error:store.learning.isRunning()?"Mikan is processing memories. Retry in a moment.":"Mikan is already responding"});
+        if (foregroundUnavailable()) return json(res,409,{error:"Mikan is already responding"});
         const body=await readJson(req);
         const question=typeof body.text==="string"?body.text.trim():"";
         const conversationId=body.conversationId;
         if (!question || question.length>4000 || !/^[\w-]{1,100}$/.test(conversationId||""))
           return json(res,400,{error:"Invalid conversation or message (limit: 4000 characters)"});
+        if(containsCredential(question))return json(res,400,{error:"That looks like an API credential. Enter it in Models & providers, not chat. It was not saved or sent to a model."});
         if (!store.exists(conversationId)) return json(res,404,{error:"Conversation not found"});
-        if (unavailable()) return json(res,409,{error:"Mikan is already responding"});
+        if (foregroundUnavailable()) return json(res,409,{error:"Mikan is already responding"});
+        const messageId=body.messageId;
+        const expectedLast=body.expectedLastMessageId;
+        if(messageId!==undefined&&(typeof messageId!=="string"||!/^[-\w]{1,100}$/.test(messageId)))
+          return json(res,400,{error:"Invalid message ID"});
+        if(expectedLast!==undefined&&expectedLast!==null&&(typeof expectedLast!=="string"||!/^[-\w]{1,100}$/.test(expectedLast)))
+          return json(res,400,{error:"Invalid conversation position"});
+        const tail=store.messages(conversationId,2),last=tail.at(-1),beforeLast=tail.at(-2);
+        let retryUser=null;
+        if(messageId!==undefined){
+          const existing=last?.id===messageId?last:beforeLast?.id===messageId?beforeLast:null;
+          if(existing){
+            if(existing.role!=="user"||existing.content!==question)return json(res,409,{error:"Message no longer matches the original request. Reopen the chat."});
+            if(last.role==="assistant"&&beforeLast?.id===messageId){
+              // The reply survived a transport failure. Return it without another inference or learning job.
+              res.writeHead(200,{"Content-Type":"text/event-stream; charset=utf-8","Cache-Control":"no-cache, no-transform","X-Accel-Buffering":"no","X-Content-Type-Options":"nosniff"});
+              sse(res,"done",{message:last});return res.end();
+            }
+            if(last.id!==messageId)return json(res,409,{error:"Only the latest unanswered message can be retried. Reopen the chat."});
+            retryUser=existing;
+          }else{
+            if(store.db.prepare("SELECT 1 FROM messages WHERE id=?").get(messageId)||expectedLast===undefined||expectedLast!==(last?.id??null))
+              return json(res,409,{error:"Conversation changed. Reopen the chat before sending again."});
+          }
+        }
         const selected=models.active();
         if(!models.available(selected.provider))return json(res,429,{error:"NAS cloud request budget reached. Try again later or select another provider."});
         busy=true;lastInteractionAt=Date.now();
-        let user;const mode=research.get(),trace=turnTrace(mode);
+        const controller=new AbortController(),signal=controller.signal;
+        activeChat={id:randomUUID(),controller};
+        let user,heartbeat;const mode=research.get(),trace=turnTrace(mode);
         try {
-        const prior=store.messages(conversationId,1)?.at(-1);
-        user=store.append(conversationId,"user",question);
+        // Only drain learning when it shares the foreground provider.
+        await trace.measure("memory-yield",()=>interruptMemory(signal,selected.provider));
+        signal.throwIfAborted();
+        if(!models.available(selected.provider))return json(res,429,{error:"NAS cloud request budget reached. Try again later or select another provider."});
+        if(res.destroyed)return;
+        const prior=retryUser?beforeLast:last;
+        user=retryUser??store.append(conversationId,"user",question,null,messageId);
         res.writeHead(200,{"Content-Type":"text/event-stream; charset=utf-8",
           "Cache-Control":"no-cache, no-transform","X-Accel-Buffering":"no",
           "X-Content-Type-Options":"nosniff"});
-          const {answer,memory,researched}=await executeNasTurn({store,conversationId,question,selected,mode,promptFile,requestModel,trace,search,read:(url,opts)=>knowledge.cachedRead(url,opts),knowledge,memoryEngine:hindsight.config().mode==="hindsight"?args=>hindsight.context(args):undefined,
+          // Flush immediately and send SSE comments while the provider is thinking.
+          // Comments do not enter the message text or invoke any model.
+          res.flushHeaders();res.write(": connected\n\n");
+          heartbeat=setInterval(()=>{if(!res.destroyed&&!res.writableEnded)res.write(": keepalive\n\n");},10000);
+          res.once("close",()=>clearInterval(heartbeat));
+          const {answer,memory,researched}=await executeNasTurn({store,conversationId,question,selected,mode,promptFile,requestModel,trace,signal,publicAgent:research.engine()==="native",search,read:(url,opts)=>knowledge.cachedRead(url,opts),knowledge,memoryEngine:hindsight.config().mode==="hindsight"?args=>hindsight.context(args):undefined,retrievalStrategy:hindsight.config().retrievalStrategy,
             canRequest:(slots=1)=>models.available(selected.provider,slots),reserve:()=>models.reserve(selected.provider),
-            onDelta:part=>sse(res,"delta",{text:part}),activity:event=>{try{store.learning.recordSearch(conversationId,user.id,event);}catch{console.error("Could not record NAS research activity");}}});
-          const saved=store.append(conversationId,"assistant",answer,{provider:selected.provider,requestedModel:selected.model,actualModel:trace.actualModel(),outcome:"completed",timing:trace.snapshot(),...(researched.task?{researchTask:researched.task}:{}),...(researched.sources.length?{sources:researched.sources.map(({content,...source})=>source)}:{})});
+            streamNative:body.streamNative===true&&selected.nativeStreaming!==false&&["arli","nvidia","groq","cerebras","custom"].includes(selected.provider),onPreview:part=>sse(res,"preview",{text:part}),onDelta:part=>sse(res,"delta",{text:part}),activity:event=>{try{store.learning.recordSearch(conversationId,user.id,event);}catch{console.error("Could not record NAS research activity");}}});
+          signal.throwIfAborted();
+          const saved=store.append(conversationId,"assistant",answer,{provider:selected.provider,requestedModel:selected.model,actualModel:trace.actualModel(),outcome:"completed",memoryEngine:hindsight.config().mode,timing:trace.snapshot(),...(researched.task?{researchTask:researched.task}:{}),...(researched.agentEvidence?.length?{agentEvidence:researched.agentEvidence}:{}),...(researched.sources.length?{sources:researched.sources.map(({content,...source})=>source)}:{})});
+          if(retryUser?.inference?.outcome==="failed")store.recordInference(user.id,null);
           store.library.markRecalled(memory.ids);
           try{store.learning.recordRecall(conversationId,saved.id,memory.auditLines);}catch{console.error('Could not record NAS memory recall activity');}
-          try{if(researched.local||store.messages(conversationId,80).some(m=>m.inference?.sources?.some(s=>s.kind==="notion"||s.kind==="cached-web")))store.learning.recordKnowledgeSkip(conversationId,saved.id);else {const useHindsight=hindsight.config().mode==="hindsight";if(useHindsight)hindsight.enqueue(user,conversationId,store.learning.getStatus().settings.user);store.learning.enqueue(user,saved,conversationId,prior?.role==="assistant"?prior.content:"",{skipUser:useHindsight});}}catch{console.error("Could not queue NAS memory extraction");}
-          lastReplyAt=Date.now();lastInteractionAt=lastReplyAt;
+          try{if(researched.local||store.messages(conversationId,80).some(m=>m.inference?.sources?.some(s=>s.kind==="notion"||s.kind==="cached-web")))store.learning.recordKnowledgeSkip(conversationId,saved.id);else {const useHindsight=hindsight.config().mode==="hindsight";if(useHindsight){const prefs=hindsight.config();hindsight.enqueue(user,conversationId,prefs.capture);if(prefs.captureCharacter&&eligibleTurn(user.content,saved.content,{user:false,character:true}).character)hindsight.enqueue(saved,conversationId,true,"mikan-experimental-character");}else store.learning.enqueue(user,saved,conversationId,prior?.role==="assistant"?prior.content:"");}}catch{console.error("Could not queue NAS memory extraction");}
           sse(res,"done",{message:saved});
         } catch(error) {
           // Do not leak upstream response bodies or credentials to the browser.
           const upstreamStatus=Number.isInteger(error?.upstreamStatus)?error.upstreamStatus:null;
-          if(user)store.recordInference(user.id,{provider:selected.provider,requestedModel:selected.model,actualModel:trace.actualModel(),outcome:"failed",upstreamStatus,...(typeof error?.code==="string"&&/^[a-zA-Z0-9_-]{1,64}$/.test(error.code)?{errorCode:error.code}:{}),timing:trace.snapshot()});
+          const errorCode=signal.aborted?"cancelled":typeof error?.code==="string"&&/^[a-zA-Z0-9_-]{1,64}$/.test(error.code)?error.code:null;
+          if(user)store.recordInference(user.id,{provider:selected.provider,requestedModel:selected.model,actualModel:trace.actualModel(),outcome:"failed",upstreamStatus,...(errorCode?{errorCode}:{}),timing:trace.snapshot()});
           console.error("NAS cloud chat failed:",selected.provider,selected.model,upstreamStatus??(typeof error?.code==="string"&&/^[a-zA-Z0-9_-]{1,64}$/.test(error.code)?error.code:"request/stream error"));
-          if (!res.headersSent) json(res,500,{error:"Could not prepare the conversation"});
-          else sse(res,"error",{error:(upstreamStatus===429||error?.status===429)?"Provider quota reached (HTTP 429). No automatic retry.":"Cloud reply failed ("+selected.provider+(upstreamStatus?" HTTP "+upstreamStatus:"")+"). Check the selected model and provider quota."});
+          if (!res.headersSent) json(res,signal.aborted?409:500,{error:signal.aborted?"Reply stopped.":"Could not prepare the conversation"});
+          else sse(res,"error",{error:signal.aborted?"Reply stopped.":(upstreamStatus===429||error?.status===429)?"Provider quota reached (HTTP 429). No automatic retry.":"Cloud reply failed ("+selected.provider+(upstreamStatus?" HTTP "+upstreamStatus:"")+"). "+(errorCode?"Reason: "+errorCode+". ":"")+"Check the selected model and provider quota."});
         } finally {
-          busy=false;
+          clearInterval(heartbeat);lastInteractionAt=Date.now();activeChat=null;busy=false;
           res.end();
         }
         return;
@@ -247,14 +465,39 @@ export function makeServer({store,config,key,promptFile="",maintenanceFile="/dat
   });
   server.requestTimeout=30000;
   const timer=setInterval(()=>{
-    if(maintenance()||unavailable()||hindsight.status().busy||Date.now()-lastReplyAt<15000)return;
-    let selected;try{selected=models.active();}catch{return;}
-    if(!models.available(selected.provider))return;
-    void store.learning.processNext(args=>{models.reserve(selected.provider);return requestModel(args);},selected).catch(()=>console.error("NAS memory worker failed"));
-  },15000);
+    if(hindsight.config().mode!=="sqlite"||maintenance()||unavailable()||activeWrites>0||Date.now()-lastInteractionAt<memoryIdleMs)return;
+    let selected;try{
+      selected=!models.inferenceProviderLock&&store.learning.settings().extractionProvider==="groq"
+        ?{...models.configFor("groq","openai/gpt-oss-20b"),reasoningEffort:"low"}
+        :models.active();
+    }catch{return;} // Missing key: leave queued jobs intact; never fall back to chat.
+    // One background request plus two spare request slots for chat.
+    // This is admission headroom, not a guarantee of remaining token quota.
+    if(!models.available(selected.provider,3))return;
+    // The independent Groq worker is deliberately paced for small free-tier TPM budgets.
+    if(selected.provider==="groq"&&models.quota("groq").requestsLastMinute>0)return;
+    const controller=new AbortController();memoryAbort=controller;memoryProvider=selected.provider;
+    memoryTask=store.learning.processNext(args=>{
+      controller.signal.throwIfAborted();
+      models.reserve(selected.provider);
+      // Arli permits one in-flight request. Let an already dispatched call drain;
+      // the worker still sees its abort and will not commit or start another call.
+      return requestModel({...args,signal:selected.provider==="arli"?undefined:controller.signal},"memory");
+    },selected,{signal:controller.signal}).catch(()=>console.error("NAS memory worker failed")).finally(()=>{
+      memoryTask=null;memoryAbort=null;memoryProvider=null;
+    });
+  },memoryPollMs);
   timer.unref();
-  const dreamTimer=setInterval(()=>{if(maintenance()||busy||brain.isRunning()||knowledge.isRunning()||store.learning.isRunning()||activeWrites)return;void hindsight.tick({idleMs:Date.now()-lastInteractionAt,consent:store.learning.getStatus().settings.user}).catch(()=>console.error("Hindsight background worker failed"));},30000);
-  dreamTimer.unref();server.once("close",()=>{clearInterval(timer);clearInterval(dreamTimer);});
+  const dreamTimer=setInterval(()=>{if(maintenance()||unavailable()||activeWrites)return;const allowLlm=models.available(hindsight.backend?.()==="local"?models.view().provider:"nvidia",3);if(!allowLlm&&hindsight.backend?.()!=="local")return;void hindsight.tick({idleMs:Date.now()-lastInteractionAt,consent:hindsight.config().capture,characterConsent:hindsight.config().captureCharacter,allowLlm}).catch(()=>console.error("Hindsight background worker failed"));},30000);
+  const auditTimer=setInterval(()=>{
+    if(maintenance()||unavailable()||activeWrites||Date.now()-lastInteractionAt<memoryIdleMs||!auditor.eligible())return;
+    let selected;try{const reviewer=auditor.settings().provider;selected=reviewer==="nvidia"?{...models.configFor("nvidia","nvidia/nemotron-3-ultra-550b-a55b"),reasoningEffort:"high"}:reviewer==="groq"?{...models.configFor("groq","openai/gpt-oss-20b"),reasoningEffort:"low"}:reviewer==="arli"?models.configFor("arli",models.view().providers.find(p=>p.provider==="arli").model):models.active();}catch{return;}
+    if(!models.available(selected.provider,3)||models.quota(selected.provider).requestsLastMinute>0)return;
+    const controller=new AbortController();memoryAbort=controller;memoryProvider=selected.provider;
+    memoryTask=auditor.tick(args=>{controller.signal.throwIfAborted();models.reserve(selected.provider);return requestModel({...args,config:selected,agentEffort:selected.reasoningEffort,rejectTruncated:true,metricStage:"memory-audit",signal:selected.provider==="arli"?undefined:controller.signal},"memory");},controller.signal).catch(()=>console.error("Hindsight audit batch failed")).finally(()=>{memoryTask=null;memoryAbort=null;memoryProvider=null;});
+  },60000);
+  auditTimer.unref();
+  dreamTimer.unref();server.once("close",()=>{clearInterval(timer);clearInterval(dreamTimer);clearInterval(auditTimer);memoryAbort?.abort();});
   return server;
 }
 
@@ -262,8 +505,8 @@ export function startServer(env=process.env) {
   const store=openStore(env.MIKAN_DB_PATH||"/data/mikan-memory.sqlite3");
   const models=providerSettings({env,db:store.db,file:join(dirname(env.MIKAN_DB_PATH||"/data/mikan-memory.sqlite3"),".mikan-provider-settings.json")});
   const knowledge=createKnowledge({db:store.db,read:readWeb,file:join(dirname(env.MIKAN_DB_PATH||"/data/mikan-memory.sqlite3"),".mikan-notion-secret")});
-  const hindsight=createHindsight({db:store.db,client:createHindsightClient({url:env.MIKAN_HINDSIGHT_URL||"http://hindsight-test:8888",key:env.MIKAN_HINDSIGHT_KEY||""})});
-  const server=makeServer({store,models,knowledge,hindsight,key:env.MIKAN_REMOTE_KEY,
+  const hindsight=createHindsightRouter({db:store.db,legacyClient:createHindsightClient({url:env.MIKAN_HINDSIGHT_URL||"http://hindsight-test:8888",key:env.MIKAN_HINDSIGHT_KEY||""}),localClient:createHindsightClient({url:env.MIKAN_HINDSIGHT_LOCAL_URL||"http://hindsight-local:8888",key:env.MIKAN_HINDSIGHT_LOCAL_KEY||""})});
+  const server=makeServer({store,models,knowledge,hindsight,research:researchSettings(store.db),key:env.MIKAN_REMOTE_KEY,
     promptFile:env.MIKAN_SYSTEM_PROMPT_FILE||"/data/persona.txt"});
   const port=Number(env.PORT||3847);
   server.listen(port,"0.0.0.0",()=>console.log("Mikan NAS ready on port "+port+" ("+models.view().provider+")"));

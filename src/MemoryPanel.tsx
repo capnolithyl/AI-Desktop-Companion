@@ -12,6 +12,7 @@ import type { SessionSummary } from "./memory-budget";
 type Props = {
   embedded?: boolean;
   nasMode?: boolean;
+  historyOnly?: boolean;
   nasLearning?: ReactNode;
   initialTab?: "chats" | "facts" | "character" | "collections";
   conversations: MemoryConversation[];
@@ -59,7 +60,7 @@ function shortDate(seconds: number): string {
 
 /** Separate fact and conversation controls; no automatic memory extraction in phase one. */
 export function MemoryPanel({
-  embedded = false, nasMode = false, nasLearning, initialTab = "facts", conversations, sessionSummaries, facts, characterFacts,
+  embedded = false, nasMode = false, historyOnly=false, nasLearning, initialTab = "facts", conversations, sessionSummaries, facts, characterFacts,
   interests,onImportInterests,onEditInterest,onDeleteInterest,onMoveFactToInterest,onMoveInterestToFact,onImportCharacter,
   autoRememberUser, autoRememberMikan, automaticError, onAutoRememberUserChange, onAutoRememberMikanChange,
   currentId, busy, error, onClose, onNew,
@@ -106,11 +107,11 @@ export function MemoryPanel({
     role={embedded ? "region" : "dialog"} aria-label="Mikan memory">
     <header className="drawer-header">
       {!embedded && <button type="button" className="back-button" title="Back to companion" onClick={onClose}><ArrowLeft size={19}/></button>}
-      <div className="drawer-title"><strong>{embedded?"Your memory library":"Memory"}</strong><span>{nasMode?"Private SQLite storage on Beholder":"Private SQLite storage on this PC"}</span></div>
+      <div className="drawer-title"><strong>{historyOnly?"Chat history":embedded?"Your memory library":"Memory"}</strong><span>{historyOnly?"Shared original conversations":nasMode?"Private SQLite storage on Beholder":"Private SQLite storage on this PC"}</span></div>
       <button type="button" className="secondary-action" disabled={working}
         onClick={() => void run(onRefresh)}><RotateCw size={14}/> Refresh</button>
     </header>
-    <nav className="memory-tabs" aria-label="Memory categories">
+    {!historyOnly&&<nav className="memory-tabs" aria-label="Memory categories">
       <button type="button" className={tab === "facts" ? "active" : ""} onClick={() => setTab("facts")}>
         About you ({facts.length})
       </button>
@@ -123,12 +124,12 @@ export function MemoryPanel({
       <button type="button" className={tab === "chats" ? "active" : ""} onClick={() => setTab("chats")}>
         Chats ({conversations.length})
       </button>
-    </nav>
+    </nav>}
     <div className="memory-body">
       {(error || actionError) && <div className="memory-error" role="alert">{actionError || error}</div>}
       {automaticError && (autoRememberUser || autoRememberMikan) &&
         <p className="memory-auto-warning" role="status">{automaticError}</p>}
-      {tab === "facts" ? <>
+      {!historyOnly&&tab === "facts" ? <>
         <p className="memory-explainer">Facts about you that Mikan can refer to across conversations. You can save, correct, or delete any entry.</p>
 
         <div className="memory-facts-overview">
@@ -280,11 +281,11 @@ export function MemoryPanel({
             Show 12 more ({filteredFacts.length-visibleLimit} remaining)
           </button>
         </div>}
-      </> : tab === "collections" ? <>
+      </> : !historyOnly&&tab === "collections" ? <>
         <InterestCollectionTab items={interests} onImport={onImportInterests}
           onEdit={onEditInterest} onDelete={onDeleteInterest}
           onMoveToFact={onMoveInterestToFact}/>
-      </> : tab === "character" ? <>
+      </> : !historyOnly&&tab === "character" ? <>
         {(!nasMode||nasLearning)&&<label className="memory-auto-toggle">
           <input type="checkbox" checked={autoRememberMikan}
             onChange={event => onAutoRememberMikanChange(event.target.checked)}/>
@@ -307,7 +308,7 @@ export function MemoryPanel({
             <span><strong>{chat.title}</strong><small>{shortDate(chat.updatedAt)}</small></span>
             {currentId === chat.id && <span className="memory-current">Current</span>}
           </button>
-          {sessionSummaries.find(s=>s.conversationId===chat.id &&
+          {!historyOnly&&sessionSummaries.find(s=>s.conversationId===chat.id &&
               !s.summary.startsWith("- No durable")) && <details className="memory-session-notes">
             <summary>Session notes</summary>
             <p style={{whiteSpace:"pre-line"}}>
@@ -321,7 +322,7 @@ export function MemoryPanel({
           </details>}
           <div className="memory-actions">
             {confirmId === `chat:${chat.id}` ? <>
-              <span>Delete conversation and all its messages?</span>
+              <span>Delete conversation and all its messages?{historyOnly?" Stored Hindsight memories are not deleted.":""}</span>
               <button type="button" className="memory-danger" disabled={busy || working}
                 onClick={() => void run(async () => { await onDeleteChat(chat.id); setConfirmId(null); })}>Confirm delete</button>
               <button type="button" onClick={() => setConfirmId(null)}>Cancel</button>

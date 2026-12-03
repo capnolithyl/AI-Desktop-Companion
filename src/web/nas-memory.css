@@ -1,0 +1,135 @@
+/* NAS memory screens only: reuse the Mikan control-center palette. */
+.nas-app .nas-mem-workspace{
+  --mem-ink:var(--cc-text,#fff0e5);--mem-muted:var(--cc-muted,#d2aea1);
+  --mem-accent:var(--cc-accent,#ffb37b);--mem-line:#684840;--mem-field:var(--cc-field,#241a1c);
+  min-width:0;color:var(--mem-ink);font-size:14px;line-height:1.55;
+}
+.nas-app .nas-mem-settings{display:grid;gap:14px;width:100%;max-width:900px;margin-inline:auto}
+.nas-app .nas-mem-workspace :is(h2,h3,p,pre){margin:0}
+.nas-app .nas-mem-workspace :is(h2,h3){line-height:1.3}
+.nas-app .nas-mem-workspace h2{font-size:25px;font-weight:750;letter-spacing:-.025em}
+.nas-app .nas-mem-workspace h3{font-size:16px;font-weight:700}
+.nas-app .nas-mem-workspace small{display:block;color:var(--mem-muted);font-size:12px;line-height:1.45}
+.nas-app .nas-mem-overview{display:flex;align-items:center;gap:12px;flex-wrap:wrap;padding:16px;border:1px solid #98603e;border-radius:16px;background:radial-gradient(ellipse at 10% 0%,#9f57372d,transparent 76%),linear-gradient(145deg,#3e2926,#2d2225)}
+.nas-app .nas-mem-overview>div{flex:1;min-width:120px}
+.nas-app .nas-mem-overview p{font-size:13px;color:var(--mem-muted);margin-top:3px}
+.nas-app .nas-mem-icon{display:grid;place-items:center;flex-shrink:0;width:34px;height:34px;border-radius:10px;background:#a36c3922;color:var(--mem-accent);border:1px solid #9f694344}
+.nas-app .nas-mem-icon-large{width:48px;height:48px;border-radius:14px}
+.nas-app .nas-mem-state{display:flex;align-items:center;gap:6px;font-size:12px;color:var(--mem-muted)}
+.nas-app .nas-mem-state::before{content:"";width:7px;height:7px;border-radius:50%;background:var(--mem-accent)}
+.nas-app .nas-mem-card{display:grid;gap:14px;min-width:0;padding:17px;border:1px solid var(--mem-line);border-radius:15px;background:linear-gradient(150deg,#362527,#2c2224)}
+.nas-app .nas-mem-section-head{display:flex;align-items:center;gap:10px;min-width:0;padding-bottom:12px;border-bottom:1px solid #6b484344}
+.nas-app .nas-mem-section-head>div{min-width:0}
+.nas-app .nas-mem-section-head p,.nas-app .nas-mem-help{font-size:12.5px;color:var(--mem-muted);line-height:1.55}
+.nas-app .nas-mem-field{display:grid;gap:6px;min-width:0;font-weight:600;font-size:13px}
+.nas-app .nas-mem-workspace .nas-mem-field :is(input,select,textarea),.nas-app .nas-mem-workspace .nas-mem-recall-form input,.nas-app .nas-mem-workspace .nas-mem-record-detail textarea{display:block;width:100%;min-width:0;max-width:100%;min-height:44px;padding:10px 12px;background:var(--mem-field);border:1px solid #79534a;border-radius:10px;color:var(--mem-ink);font:inherit;font-size:16px;font-weight:400;box-sizing:border-box}
+.nas-app .nas-mem-workspace :is(select,input,textarea):focus-visible{outline:2px solid var(--mem-accent);outline-offset:2px}
+.nas-app .nas-mem-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}
+.nas-app .nas-mem-toggle{display:flex;align-items:center;justify-content:space-between;gap:12px;min-height:48px;cursor:pointer}
+.nas-app .nas-mem-toggle+.nas-mem-toggle{border-top:1px solid #6b484344;padding-top:12px}
+.nas-app .nas-mem-toggle-copy{display:grid;gap:4px;min-width:0;flex:1}
+.nas-app .nas-mem-toggle-copy strong{font-size:14px;font-weight:650}
+.nas-app .nas-mem-switch{position:relative;display:block;flex:0 0 44px;width:44px;height:26px}
+.nas-app .nas-mem-workspace .nas-mem-switch input{position:absolute;inset:0;z-index:1;opacity:0;width:100%;height:100%;margin:0;cursor:pointer}
+.nas-app .nas-mem-switch>span{display:block;width:100%;height:100%;border-radius:30px;background:#251c1d;border:1px solid #946958;transition:background .16s ease}
+.nas-app .nas-mem-switch>span::after{content:"";position:absolute;width:18px;height:18px;left:4px;top:4px;background:#c9aaa1;border-radius:50%;transition:transform .16s ease}
+.nas-app .nas-mem-switch input:checked+span{background:#eaa065;border-color:#ffc18c}
+.nas-app .nas-mem-switch input:checked+span::after{transform:translateX(18px);background:#39221a}
+.nas-app .nas-mem-switch input:focus-visible+span{outline:2px solid var(--mem-accent);outline-offset:3px}
+.nas-app .nas-mem-switch input:disabled+span{opacity:.45}
+.nas-app .nas-mem-switch input:disabled{cursor:not-allowed}
+.nas-app .nas-mem-disclosure{min-width:0;border:1px solid var(--mem-line);border-radius:12px;background:#241c1e77}
+.nas-app .nas-mem-disclosure>summary{display:flex;align-items:center;gap:9px;list-style:none;padding:11px 12px;min-height:44px;cursor:pointer;color:var(--mem-ink)}
+.nas-app .nas-mem-disclosure>summary::-webkit-details-marker{display:none}
+.nas-app .nas-mem-disclosure>summary:focus-visible{outline:2px solid var(--mem-accent);outline-offset:-2px;border-radius:11px}
+.nas-app .nas-mem-disclosure-label{display:grid;gap:2px;flex:1;min-width:0}
+.nas-app .nas-mem-disclosure-label strong{font-size:13px;font-weight:650}
+.nas-app .nas-mem-chevron{flex-shrink:0;color:var(--mem-muted);transition:transform .16s ease}
+.nas-app .nas-mem-disclosure[open]>summary>.nas-mem-chevron{transform:rotate(180deg)}
+.nas-app .nas-mem-disclosure-body{display:grid;gap:11px;padding:12px;border-top:1px solid #68484080;min-width:0;overflow-wrap:anywhere;font-size:13px;color:var(--mem-muted)}
+.nas-app .nas-mem-disclosure-body .nas-mem-disclosure>summary{padding:10px}
+.nas-app .nas-mem-disclosure-body .nas-mem-disclosure-body{padding:10px}
+.nas-app .nas-mem-metric{min-width:0;padding:11px 12px;border:1px solid #67464288;border-radius:11px;background:#251c1e}
+.nas-app .nas-mem-metric strong{display:block;font-size:17px;font-weight:700;line-height:1.4;overflow-wrap:anywhere;font-variant-numeric:tabular-nums;margin-top:3px}
+.nas-app .nas-mem-tone-good{color:#a6d3ab}
+.nas-app .nas-mem-tone-warn{color:#f6c17e}
+.nas-app .nas-mem-tone-bad{color:#f3a1a1}
+.nas-app .nas-mem-log-row{display:grid;gap:5px}
+.nas-app .nas-mem-workspace pre{white-space:pre-wrap;overflow-wrap:anywhere;max-height:320px;overflow:auto;padding:10px;border-radius:9px;background:#21191b;font-size:12px}
+.nas-app .nas-mem-pre{white-space:pre-wrap;overflow-wrap:anywhere}
+.nas-app .nas-mem-save{border-color:#906046}
+.nas-app .nas-mem-actions{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
+.nas-app .nas-mem-actions>button{flex:1 1 130px;min-width:0}
+.nas-app .nas-mem-workspace button.save-button{display:inline-flex;align-items:center;justify-content:center;gap:7px;min-height:44px}
+.nas-app .nas-mem-workspace button.secondary-action{min-height:40px}
+.nas-app .nas-mem-library .drawer-title{min-width:0}
+.nas-app .nas-mem-library .drawer-title strong{white-space:normal;line-height:1.25}
+.nas-app .nas-mem-library .drawer-header .secondary-action{flex-shrink:0}
+.nas-app .nas-mem-library-body{display:flex;flex-direction:column;gap:12px}
+.nas-app .nas-mem-library-body>*{flex-shrink:0;min-width:0}
+.nas-app .nas-mem-library-intro{display:flex;align-items:center;justify-content:space-between;gap:10px}
+.nas-app .nas-mem-library-intro>div{min-width:0}
+.nas-app .nas-mem-search{display:grid;gap:10px;padding:12px;border:1px solid var(--mem-line);border-radius:13px;background:#302326}
+.nas-app .nas-mem-search-controls{display:flex;align-items:end;flex-wrap:wrap;gap:8px}
+.nas-app .nas-mem-search-controls>.nas-mem-field{flex:1 1 130px}
+.nas-app .nas-mem-search-controls>button{flex:0 0 auto}
+.nas-app .nas-mem-recall-form{display:grid;gap:8px}
+.nas-app .nas-mem-results{display:flex;align-items:baseline;justify-content:space-between;gap:8px;flex-wrap:wrap;padding:4px 1px 0}
+.nas-app .nas-mem-results strong{font-size:15px}
+.nas-app.settings-standalone .memory-body .nas-mem-record{display:grid;gap:10px;margin:0;padding:13px 15px;border-radius:13px;background:linear-gradient(145deg,#372629,#2d2326)}
+.nas-app .nas-mem-record-meta{display:flex;align-items:center;justify-content:space-between;gap:6px;flex-wrap:wrap}
+.nas-app .nas-mem-record-meta small{font-size:11px}
+.nas-app .nas-mem-kind{font-size:11px;font-weight:650;color:var(--mem-accent);background:#a56c3720;padding:3px 7px;border-radius:6px;border:1px solid #a56c373b}
+.nas-app.settings-standalone .memory-body .nas-mem-record p.nas-mem-record-text{margin:0;white-space:pre-wrap;overflow-wrap:anywhere;font-size:14px;line-height:1.6}
+.nas-app .nas-mem-detail-button{display:flex;align-items:center;justify-content:space-between;gap:8px;min-height:44px;width:100%;padding:4px 0 0;border:0;border-top:1px solid #68484088;background:transparent;color:var(--mem-accent);font-size:13px;text-align:left}
+.nas-app .nas-mem-detail-button[aria-expanded=true] svg{transform:rotate(180deg)}
+.nas-app .nas-mem-record-detail{display:grid;gap:10px;min-width:0;overflow-wrap:anywhere}
+.nas-app .nas-mem-record-detail button{min-height:40px}
+.nas-app .nas-mem-record-detail :is(p,pre){overflow-wrap:anywhere}
+.nas-app .nas-mem-pagination{display:flex;justify-content:space-between;gap:8px;margin:3px 0 8px}
+.nas-app .nas-mem-pagination>button{flex:1;min-height:44px}
+.nas-app .nas-mem-empty{display:grid;justify-items:center;gap:7px;text-align:center;padding:20px;color:var(--mem-muted)}
+.nas-app .nas-mem-library-footnote{display:flex;align-items:flex-start;gap:7px;color:var(--mem-muted);font-size:12px;padding:4px 2px;line-height:1.5}
+.nas-app .nas-mem-library-footnote svg{flex-shrink:0;margin-top:2px}
+.nas-app .nas-mem-workspace .memory-reviews{display:grid;gap:10px;min-width:0;margin:0;padding:0;border:0}
+.nas-app .nas-mem-workspace .memory-reviews .memory-explainer{font-size:12.5px;line-height:1.5;margin:0}
+.nas-app .nas-mem-workspace .memory-reviews>button{justify-self:start}
+.nas-app .nas-mem-workspace .memory-reviews .memory-item{margin:0;display:grid;gap:8px}
+.nas-app .nas-mem-workspace .memory-reviews .memory-item button{width:100%}
+.nas-app .nas-mem-workspace .memory-reviews .memory-session-notes{display:grid;gap:8px}
+.nas-app .nas-mem-workspace .memory-reviews .memory-session-notes:not([open]){display:block}
+.nas-app .nas-mem-import{display:grid;gap:11px;min-width:0}
+.nas-app .nas-mem-import .nas-mem-card{padding:12px}
+.nas-app .nas-mem-import .nas-mem-toggle-copy strong{font-size:13px}
+.nas-app .nas-mem-import progress{width:100%;accent-color:var(--mem-accent)}
+.nas-app .nas-mem-import :is(details,p,small){overflow-wrap:anywhere}
+@media(max-width:420px){
+  .nas-app .nas-mem-settings{gap:11px}
+  .nas-app .nas-mem-card{padding:13px;gap:12px}
+  .nas-app .nas-mem-overview{padding:12px;gap:9px}
+  .nas-app .nas-mem-overview h2{font-size:22px}
+  .nas-app .nas-mem-grid{gap:8px}
+  .nas-app .nas-mem-metric{padding:9px}
+  .nas-app .nas-mem-metric strong{font-size:15px}
+  .nas-app .nas-mem-library .drawer-title strong{font-size:17px}
+  .nas-app .nas-mem-library-intro h3{font-size:15px}
+  .nas-app .nas-mem-actions>button{flex-basis:100%}
+}
+@media(prefers-reduced-motion:reduce){
+  .nas-app .nas-mem-workspace :is(.nas-mem-chevron,.nas-mem-switch>span,.nas-mem-switch>span::after){transition:none}
+}
+
+.nas-app .nas-mem-utility-link{display:inline-flex;align-self:flex-end;align-items:center;gap:6px;min-height:40px;padding:4px 0;border:0;background:transparent;color:var(--mem-muted);font-size:12px;text-align:right}
+.nas-app .nas-mem-utility-link:hover{color:var(--mem-accent)}
+.nas-app .nas-mem-record-detail > button:not(.secondary-action):not(.save-button){display:inline-flex;justify-content:center;align-items:center;padding:8px 12px;border:1px solid var(--mem-line);border-radius:9px;background:#382729;color:var(--mem-ink)}
+
+/* Memory health: compact review inbox, no horizontal scrolling. */
+.nas-app .nas-audit-card{gap:12px;min-width:0}
+.nas-app .nas-audit-section{display:grid;gap:10px;min-width:0}
+.nas-app .nas-audit-section+.nas-audit-section{border-top:1px solid var(--mem-line);padding-top:12px}
+.nas-app .nas-audit-finding{display:grid;gap:10px;padding:12px;min-width:0;border:1px solid var(--mem-line);border-radius:12px;background:#271d20;overflow-wrap:anywhere}
+.nas-app .nas-audit-check{display:flex;align-items:center;gap:8px;min-height:32px}
+.nas-app .nas-audit-check input{accent-color:var(--mem-accent);flex-shrink:0;width:18px;height:18px}
+.nas-app .nas-audit-original{color:var(--mem-ink);white-space:pre-wrap;overflow-wrap:anywhere}
+.nas-app .nas-audit-correction{display:grid;gap:5px;border-left:3px solid #a6d3ab;background:#a6d3ab0b;padding:9px 11px;border-radius:6px;color:#c4e6c7;white-space:pre-wrap}
+.nas-app .nas-audit-card textarea{width:100%;min-width:0;max-width:100%;padding:10px;background:var(--mem-field);color:var(--mem-ink);border:1px solid var(--mem-line);border-radius:8px;font-size:16px}

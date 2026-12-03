@@ -1,6 +1,9 @@
+import {modelChoiceKey} from "./nas-model-catalog";
+import {NasModelPicker} from "./NasModelPicker";
 import {useState,useRef,useEffect,useMemo,type FormEvent,type ChangeEvent,type CSSProperties} from "react";
-import {ArrowLeft,Cat,Brain,Shirt,WandSparkles,Settings2,PawPrint,Sparkles,History,UserRound,Download,Upload,Plug2,Lock,LoaderCircle,Check,Copy,X,AlertTriangle,RefreshCw,Cpu,Globe,BookOpen} from "lucide-react";
+import {ArrowLeft,Cat,Brain,Shirt,WandSparkles,Settings2,PawPrint,Sparkles,History,UserRound,Download,Upload,Plug2,Lock,LoaderCircle,Check,Copy,X,AlertTriangle,RefreshCw,Cpu,Globe,BookOpen,Square} from "lucide-react";
 import {DefaultCompanionShell} from "../DefaultCompanionShell";
+import {NasMobileShell,NasMobileNav,useNasMobile,type MobileView} from "./NasMobileShell";
 import {WorkspaceAvatarRays,WorkspacePawSeal,WorkspaceSendPaw} from "../WorkspaceDecor";
 import {ChatMarkdown} from "../components/ChatMarkdown";
 import {PersonalityPresets,PersonalitySliders} from "../PersonalityControls";
@@ -11,7 +14,7 @@ import {AVATAR_BACKGROUNDS} from "../avatar-background";
 import {PortraitContextMenu,type PortraitMenuItem} from "../PortraitContextMenu";
 import {reactionFromReply,type AvatarReaction,type AvatarReactionKind} from "../avatar-reactions";
 import {DEFAULT_COMPANION_PROFILE,importCompanionProfile,exportCompanionProfile,type CompanionProfile} from "../companion-profile";
-import {NasClient,NasRequestError,type NasMessage,type NasChat,type LibrarySnapshot,type NasStatus,type LearningStatus,type LearningSettings,type LearningEvent} from "./nas-client";
+import {NasClient,type NasMessage,type NasChat,type LibrarySnapshot,type NasStatus,type LearningStatus,type LearningSettings,type LearningEvent} from "./nas-client";
 import {MemoryPanel} from "../MemoryPanel";
 import {NasLearningReviews} from "./NasLearningReviews";
 import {NasUpdates} from "./NasUpdates";
@@ -19,16 +22,20 @@ import {NasResearch} from "./NasResearch";
 import {NasKnowledge} from "./NasKnowledge";
 import {NasBrainLab} from "./NasBrainLab";
 import {NasHindsight} from "./NasHindsight";
+import {MemorySection,MemoryDisclosure,MemoryToggle} from "./NasMemoryUI";
+import {NasHindsightLibrary} from "./NasHindsightLibrary";
 import {NasTiming} from "./NasTiming";
-import {NasModels} from "./NasModels";
-import type {NasModels as ModelSettings,CloudProvider} from "./nas-client";
+import {NasModels,NasTokenUsage} from "./NasModels";
+import {NasPerformance} from "./NasPerformance";
+import type {NasModels as ModelSettings,CloudProvider,ReasoningEffort} from "./nas-client";
 import {memoryNotice} from "./memory-notifications";
 import {nasActivity} from "./nas-activity";
+import {saveNasJson} from "./nas-json-export";
 const portrait=new URL("../../assets/iki/mikan-chat-avatar.webp",import.meta.url).href;
 const referencePortrait=new URL("../../assets/iki/mikan-reference.png",import.meta.url).href;
 const KEY="mikan-nas-key";
 const CLIENT_BUILD=__MIKAN_NAS_BUILD__;
-type Page="chat"|"personality"|"appearance"|"memory"|"history"|"capabilities"|"models"|"research"|"knowledge"|"brain-lab"|"hindsight"|"updates"|"log";
+type Page="control"|"chat"|"personality"|"appearance"|"memory"|"history"|"capabilities"|"models"|"performance"|"research"|"knowledge"|"brain-lab"|"hindsight"|"updates"|"log";
 const tabs=[
   {id:"personality",label:"Personality",icon:WandSparkles},
   {id:"appearance",label:"Character",icon:Shirt},
@@ -36,19 +43,38 @@ const tabs=[
   {id:"history",label:"Chat history",icon:History},
   {id:"capabilities",label:"Capabilities",icon:Plug2},
   {id:"models",label:"Models & providers",icon:Cpu},
+  {id:"performance",label:"Inference performance",icon:History},
   {id:"research",label:"Web research",icon:Globe},
   {id:"knowledge",label:"Knowledge & Notion",icon:BookOpen},
   {id:"brain-lab",label:"Brain Lab",icon:Brain},
   {id:"hindsight",label:"Memory engine & dreaming",icon:Brain},
   {id:"updates",label:"Software Updates",icon:RefreshCw}
 ] as const;
+const controlDescriptions:Record<typeof tabs[number]["id"],string>={personality:"Presets, traits & communication",appearance:"Outfits, avatar & background",memory:"Browse and manage memories",history:"Continue earlier conversations",capabilities:"Available features & connections",models:"Models, API keys & token usage",performance:"Latency & reliability",research:"Search and reading tools",knowledge:"Reference documents & cache","brain-lab":"Evaluate models & memory",hindsight:"Memory capture & reflection",updates:"Builds, channels & backups"};
 function downloadProfile(profile:CompanionProfile){
   const url=URL.createObjectURL(new Blob([JSON.stringify(exportCompanionProfile(profile),null,2)],{type:"application/json"}));
   const a=document.createElement("a");a.href=url;a.download="mikan-companion-profile.json";document.body.appendChild(a);a.click();a.remove();window.setTimeout(()=>URL.revokeObjectURL(url),1000);
 }
 function openLink(href:string){try{const url=new URL(href);if(["https:","http:"].includes(url.protocol))window.open(url.href,"_blank","noopener,noreferrer");}catch{/* Reject invalid URLs. */}}
-function Bubble({message,latest,busy}:{message:NasMessage;latest:boolean;busy:boolean}){
+type ChatAttempt={conversationId:string;messageId:string;text:string;expectedLastMessageId?:string|null};
+function newMessageId(){return Array.from(crypto.getRandomValues(new Uint8Array(16)),byte=>byte.toString(16).padStart(2,"0")).join("");}
+async function copyMessageText(text:string){
+  if(navigator.clipboard?.writeText){
+    try{await navigator.clipboard.writeText(text);return;}catch{/* Some embedded browsers restrict the Clipboard API. */}
+  }
+  const field=document.createElement("textarea");field.value=text;field.readOnly=true;
+  Object.assign(field.style,{position:"fixed",left:"0",top:"0",opacity:"0",pointerEvents:"none"});
+  document.body.appendChild(field);
+  const focused=document.activeElement;
+  try{field.select();field.setSelectionRange(0,field.value.length);if(!document.execCommand("copy"))throw new Error("Could not copy this message.");}
+  finally{field.remove();if(focused instanceof HTMLElement)focused.focus({preventScroll:true});}
+}
+function Bubble({message,latest,busy,onCopyError}:{message:NasMessage;latest:boolean;busy:boolean;onCopyError:(error:unknown)=>void}){
   const assistant=message.role==="assistant";
+  const pending=assistant&&message.id.startsWith("nas-pending-");
+  const [copied,setCopied]=useState(false);
+  useEffect(()=>{if(!copied)return;const timer=window.setTimeout(()=>setCopied(false),1600);return()=>window.clearTimeout(timer);},[copied]);
+  const copy=async()=>{try{await copyMessageText(message.content);setCopied(true);}catch(error){onCopyError(error);}};
   const timestamp=message.createdAt<1e12?message.createdAt*1000:message.createdAt;
   const date=new Date(timestamp);
   return <article className={"workspace-message "+message.role}>
@@ -56,14 +82,15 @@ function Bubble({message,latest,busy}:{message:NasMessage;latest:boolean;busy:bo
     <span className="workspace-message-avatar" aria-hidden="true">{assistant?<img className="workspace-chat-portrait" src={portrait} alt="" width={58} height={58} draggable={false}/>:<UserRound size={19}/>}</span>
     <div className="workspace-message-body"><div className="workspace-message-author"><strong>{assistant?"Mikan ♡":"You"}</strong></div>
       <div className="workspace-message-bubble"><svg className="workspace-bubble-tail" viewBox="0 0 18 22" aria-hidden="true"><path d="M18 2 H13 Q11 8 2 8 Q8 12 13 20 H18Z" fill="var(--bubble-tail)"/><path d="M13 2 Q11 8 2 8 Q8 12 13 20" fill="none" stroke="var(--bubble-edge)" strokeWidth="1.2" strokeLinecap="round" strokeLinejoin="round"/></svg>
-      <div className="workspace-bubble-content"><ChatMarkdown text={message.content||(busy?"Thinking…":"")} onOpenLink={openLink}/>{assistant&&message.content.length>=120&&<WorkspacePawSeal/>}</div>
-      {message.inference?.sources?.length?<div className="nas-source-list"><strong>Sources</strong>{message.inference.sources.map((source,index)=><div key={index}><a href={source.url} onClick={e=>{e.preventDefault();openLink(source.url);}}>[{index+1}] {source.title}</a> <small>{source.kind==="notion"?(source.coverage??"Notion reference"):source.kind==="cached-web"||source.fromCache?"Cached webpage":source.kind==="page"?"Page excerpt":"Search preview"}{source.publishedDate?" · "+source.publishedDate:source.syncedAt?" · synced "+new Date(source.syncedAt*1000).toLocaleDateString():source.fetchedAt?" · fetched "+new Date(source.fetchedAt).toLocaleDateString():""}</small></div>)}</div>:null}
-      <div className="workspace-bubble-footer"><time dateTime={date.toISOString()}>{date.toLocaleTimeString([],{hour:"2-digit",minute:"2-digit"})}</time></div></div>
+      <div className="workspace-bubble-content"><ChatMarkdown text={message.content||(pending&&busy?"Thinking…":"")} onOpenLink={openLink}/>{assistant&&message.content.length>=120&&<WorkspacePawSeal/>}</div>
+      <div className="workspace-bubble-footer">{!!message.content&&!pending&&<button type="button" className="nas-message-copy" onClick={()=>void copy()} title={copied?"Copied":"Copy message text"} aria-label={copied?"Message copied":"Copy message text"}>{copied?<Check size={16}/>:<Copy size={16}/>}</button>}<time dateTime={date.toISOString()}>{date.toLocaleTimeString([],{hour:"2-digit",minute:"2-digit"})}</time></div></div>
     </div>
   </article>;
 }
 
 export function NasApp(){
+  const mobile=useNasMobile();
+  const Shell=mobile?NasMobileShell:DefaultCompanionShell;
   const [key,setKey]=useState(()=>sessionStorage.getItem(KEY)||"");
   const [token,setToken]=useState("");
   const [authenticated,setAuthenticated]=useState(false);
@@ -73,14 +100,18 @@ export function NasApp(){
   const [draft,setDraft]=useState<CompanionProfile>(DEFAULT_COMPANION_PROFILE);
   const [chats,setChats]=useState<NasChat[]>([]);
   const [messages,setMessages]=useState<NasMessage[]>([]);
+  const [failedAttempt,setFailedAttempt]=useState<ChatAttempt|null>(null);
   const [active,setActive]=useState<string|null>(null);
   const [input,setInput]=useState("");
   const [busy,setBusy]=useState(false);
   const [saving,setSaving]=useState(false);
   const [page,setPage]=useState<Page>("chat");
+  const [mobileView,setMobileView]=useState<MobileView>("chat");
+  const [settingsReturn,setSettingsReturn]=useState<"chat"|"control">("chat");
   const [notice,setNotice]=useState("");
   const [memoryToast,setMemoryToast]=useState<{key:number;message:string;warning:boolean}|null>(null);
   const [versionCopied,setVersionCopied]=useState(false);
+  const [exporting,setExporting]=useState(false);
   const toastSerial=useRef(0);
   const eventCursor=useRef<number|undefined>(undefined);
   const [activity,setActivity]=useState<{conversationId:string;events:LearningEvent[]}|null>(null);
@@ -93,6 +124,8 @@ export function NasApp(){
   const [menu,setMenu]=useState<{x:number;y:number}|null>(null);
   const serial=useRef(0);
   const inFlight=useRef(false);
+  const chatAbort=useRef<AbortController|null>(null);
+  const [stopping,setStopping]=useState(false);
   const client=useMemo(()=>new NasClient(key),[key]);
   const file=useRef<HTMLInputElement>(null);
   const mounted=useRef(true);
@@ -171,7 +204,7 @@ export function NasApp(){
     document.addEventListener("visibilitychange",resume);
     return ()=>{cancelled=true;window.clearInterval(timer);document.removeEventListener("visibilitychange",resume);};
   },[authenticated,client,active]);
-  const lock=()=>{if(busy||saving)return;setAuthenticated(false);setKey("");setToken("");sessionStorage.removeItem(KEY);setMessages([]);setChats([]);setLibrary({facts:[],characterFacts:[],interests:[],sessionSummaries:[]});setLearning(null);setMemoryToast(null);setActivity(null);setActivityError("");setEventError("");eventCursor.current=undefined;setActive(null);setPage("chat");setNotice("");};
+  const lock=()=>{if(busy||saving)return;setAuthenticated(false);setKey("");setToken("");sessionStorage.removeItem(KEY);setMessages([]);setFailedAttempt(null);setChats([]);setLibrary({facts:[],characterFacts:[],interests:[],sessionSummaries:[]});setLearning(null);setMemoryToast(null);setActivity(null);setActivityError("");setEventError("");eventCursor.current=undefined;setActive(null);setPage("chat");setMobileView("chat");setSettingsReturn("chat");setMenu(null);setNotice("");};
   useEffect(()=>{
     if(!authenticated)return;
     let cancelled=false;
@@ -181,33 +214,62 @@ export function NasApp(){
     document.addEventListener("visibilitychange",resume);
     return ()=>{cancelled=true;window.clearInterval(timer);document.removeEventListener("visibilitychange",resume);};
   },[authenticated,client]);
+  useEffect(()=>{
+    if(!authenticated)return;
+    let closed=false,running=false;
+    const poll=async()=>{if(closed||running)return;running=true;try{const ops=await client.operations();if(!closed)setStatus(old=>old?{...old,...ops}:old);}catch{/* Older backend or transient network failure. */}finally{running=false;}};
+    void poll();const timer=window.setInterval(()=>void poll(),3000);
+    const resume=()=>{if(document.visibilityState==="visible")void poll();};
+    document.addEventListener("visibilitychange",resume);
+    return()=>{closed=true;window.clearInterval(timer);document.removeEventListener("visibilitychange",resume);};
+  },[authenticated,client]);
   const versionMismatch=!!status&&(!status.build||CLIENT_BUILD.commit!==status.build.commit||CLIENT_BUILD.backendHash!==status.build.actualBackendHash);
   const copyVersion=async()=>{try{const live=await client.status();setStatus(live);await navigator.clipboard.writeText(JSON.stringify({service:"nas",browser:CLIENT_BUILD,server:live.build??null},null,2));setVersionCopied(true);}catch(error){setNotice(error instanceof Error?error.message:String(error));}};
   const report=(error:unknown)=>setNotice(error instanceof Error?error.message:String(error));
+  const chatDebug=async(id:string)=>({...await client.chatExport(id),browserBuild:CLIENT_BUILD});
+  const downloadChat=async(id:string)=>{
+    if(exporting)return;
+    setExporting(true);
+    try{const result=saveNasJson("mikan-nas-chat-"+id+".json",await chatDebug(id));setNotice(result==="native"?"Choose where to save the private JSON export.":"JSON download requested. Review before sharing.");}
+    catch(error){report(error);}
+    finally{setExporting(false);}
+  };
   const [switching,setSwitching]=useState(false);
   const applyModels=(models:ModelSettings)=>setStatus(old=>old?{...old,...models}:old);
   const switchModel=async(value:string)=>{
     const [provider,model]=JSON.parse(value) as [CloudProvider,string];
     setSwitching(true);try{applyModels(await client.saveModels({provider,model,select:true}));}catch(error){report(error);}finally{setSwitching(false);}
   };
+  const switchEffort=async(effort:ReasoningEffort)=>{
+    if(!status||busy||switching)return;
+    setSwitching(true);try{applyModels(await client.saveModels({provider:status.provider,reasoningEffort:effort}));}catch(error){report(error);}finally{setSwitching(false);}
+  };
   const refreshLibrary=async()=>{const [snapshot,list,learn]=await Promise.all([client.library(),client.chats(),client.learning()]);setLibrary(snapshot);setChats(list);setLearning(learn);};
   const setLearningFlags=async(next:LearningSettings)=>{try{await client.saveLearning(next);await refreshLibrary();}catch(error){report(error);}};
   const mutate=async<T,>(action:string,args:object):Promise<T>=>{const result=await client.memoryAction<T>(action,args);await refreshLibrary();return result;};
   const changeMemory=async(action:string,args:object)=>{await mutate(action,args);};
   const openPage=(next:Page)=>{
-    if(saving)return;
-    if((page==="personality"||page==="appearance")&&JSON.stringify(draft)!==JSON.stringify(profile)&&!window.confirm("Discard unsaved profile changes?"))return;
-    setNotice("");setDraft(profile);setPage(next);
+    if(saving)return false;
+    if(page===next)return true;
+    if((page==="personality"||page==="appearance")&&JSON.stringify(draft)!==JSON.stringify(profile)&&!window.confirm("Discard unsaved profile changes?"))return false;
+    if(next!=="chat"&&(page==="chat"||page==="control"))setSettingsReturn(page);
+    setNotice("");setMenu(null);setDraft(profile);setPage(next);
     if(next==="memory"||next==="history")void refreshLibrary().catch(report);
+    return true;
   };
+  const openMobileView=(view:MobileView)=>{
+    if(openPage("chat")){setMenu(null);setMobileView(view);}
+  };
+  const settingsBack=mobile&&page!=="control"?settingsReturn:"chat";
+  const settingsBackLabel=settingsBack==="control"?"Back to control center":mobile&&mobileView==="character"?"Back to Mikan":mobile&&mobileView==="chats"?"Back to chats":"Back to chat";
   const openChat=async(id:string)=>{
     if(inFlight.current||busy)return;
-    try{const history=await client.messages(id);setActive(id);setMessages(history);setPage("chat");setNotice("");localStorage.setItem("mikan-nas-chat",id);}
+    try{const history=await client.messages(id);setActive(id);setMessages(history);setFailedAttempt(null);setPage("chat");setMobileView("chat");setNotice("");localStorage.setItem("mikan-nas-chat",id);}
     catch(error){report(error);}
   };
   const newChat=async()=>{
     if(inFlight.current||busy)return;
-    try{const chat=await client.createChat();setChats(previous=>[chat,...previous]);setMessages([]);setActive(chat.id);localStorage.setItem("mikan-nas-chat",chat.id);setPage("chat");setNotice("");}
+    try{const chat=await client.createChat();setChats(previous=>[chat,...previous]);setMessages([]);setFailedAttempt(null);setActive(chat.id);localStorage.setItem("mikan-nas-chat",chat.id);setPage("chat");setMobileView("chat");setNotice("");}
     catch(error){report(error);}
   };
   const express=(kind:AvatarReactionKind)=>setReaction({kind,serial:++serial.current,source:"test"});
@@ -223,22 +285,97 @@ export function NasApp(){
     try{if(selected.size>64000)throw new Error("Profile is too large");const imported=importCompanionProfile(JSON.parse(await selected.text()));setDraft(imported);setNotice("Profile loaded. Review it, then Save settings to apply.");}
     catch(error){report(error);}
   };
+  // Recover a committed reply after a dropped stream or an app resume.
+  // Only read the current conversation; never automatically submit inference.
+  const recoveryMessage=messages.at(-1);
+  const recoveryId=failedAttempt?.conversationId===active?failedAttempt.messageId:recoveryMessage?.role==="user"&&recoveryMessage.inference?.outcome!=="failed"?recoveryMessage.id:null;
+  useEffect(()=>{
+    if(!authenticated||!active||busy||!recoveryId)return;
+    let stopped=false,running=false,checks=0,timer:number|undefined;
+    const controller=new AbortController();
+    const cancelTimer=()=>{if(timer!==undefined)window.clearTimeout(timer);timer=undefined;};
+    const check=async()=>{
+      if(stopped||running||inFlight.current||document.visibilityState!=="visible")return;
+      running=true;checks++;
+      try{
+        const history=await client.messages(active,AbortSignal.any([controller.signal,AbortSignal.timeout(8000)]));
+        if(stopped||inFlight.current)return;
+        const index=history.findIndex(m=>m.id===recoveryId);
+        if(index>=0&&history[index+1]?.role==="assistant"){
+          setMessages(history);setFailedAttempt(null);setNotice("");stopped=true;
+        }else if(index>=0&&history[index].inference?.outcome==="failed"){
+          setMessages(history);stopped=true;
+        }else if(index>=0&&index!==history.length-1){
+          setMessages(history);setFailedAttempt(null);setNotice("Conversation changed on another device.");stopped=true;
+        }
+      }catch{/* A later foreground/online event can recover the saved answer. */}
+      finally{
+        running=false;
+        if(!stopped&&checks<24&&document.visibilityState==="visible")timer=window.setTimeout(()=>void check(),2500);
+      }
+    };
+    const resume=()=>{cancelTimer();checks=0;void check();};
+    const visibility=()=>{if(document.visibilityState==="visible")resume();else cancelTimer();};
+    document.addEventListener("visibilitychange",visibility);
+    window.addEventListener("online",resume);
+    void check();
+    return()=>{stopped=true;controller.abort();cancelTimer();document.removeEventListener("visibilitychange",visibility);window.removeEventListener("online",resume);};
+  },[authenticated,active,busy,recoveryId,client]);
+  const stopCurrent=async()=>{
+    if(stopping)return;
+    setStopping(true);
+    try{
+      const ops=await client.operations();
+      if(ops.activeChat){const next=await client.stopChat(ops.activeChat.id);setStatus(old=>old?{...old,...next}:old);setNotice("Stopping reply…");}
+      else {chatAbort.current?.abort();setStatus(old=>old?{...old,...ops}:old);}
+    }catch(error){report(error);}
+    finally{setStopping(false);}
+  };
+  const runAttempt=async(attempt:ChatAttempt)=>{
+    const {conversationId:id,messageId,text,expectedLastMessageId}=attempt;
+    if(id!==active||busy||switching||inFlight.current)return;
+    inFlight.current=true;setBusy(true);setNotice("");setFailedAttempt(null);
+    const controller=new AbortController();chatAbort.current=controller;
+    const stamp=Date.now(),pending="nas-pending-"+messageId;
+    setMessages(previous=>{
+      const history=previous.filter(m=>m.id!==pending);
+      if(!history.some(m=>m.id===messageId))history.push({id:messageId,role:"user",content:text,createdAt:stamp});
+      return [...history,{id:pending,role:"assistant",content:"",createdAt:stamp+1}];
+    });
+    let full="",saved:NasMessage|undefined;
+    try{
+      saved=await client.chat(id,text,delta=>{full+=delta;setMessages(previous=>previous.map(m=>m.id===pending?{...m,content:full}:m));},{messageId,expectedLastMessageId},preview=>{full=preview;setMessages(previous=>previous.map(m=>m.id===pending?{...m,content:full}:m));},controller.signal);
+      const reply=saved;
+      setMessages(previous=>previous.map(m=>m.id===pending?reply:m));
+      const kind=reactionFromReply(reply.content);if(kind)setReaction({kind,serial:++serial.current,source:"reply"});
+    }catch(error){
+      // Never leave a blank or uncommitted assistant bubble after a failed stream.
+      setMessages(previous=>previous.filter(m=>m.id!==pending));
+      setFailedAttempt(attempt);report(error);
+    }finally{
+      try{
+        const history=await client.messages(id,AbortSignal.timeout(8000));
+        if(mounted.current){
+          setMessages(history);
+          const index=history.findIndex(m=>m.id===messageId);
+          if(index>=0&&history[index+1]?.role==="assistant"){setFailedAttempt(null);setNotice("");}
+          else if(!saved&&((index>=0&&index!==history.length-1)||(index<0&&expectedLastMessageId!==(history.at(-1)?.id??null)))){
+            setFailedAttempt(null);setNotice("Conversation changed. Check the latest messages before sending again.");
+            setInput(previous=>previous||text);
+          }
+        }
+      }catch{/* Retain the known reply or retry identity when the network is still unavailable. */}
+      try{const list=await client.chats(AbortSignal.timeout(8000));if(mounted.current)setChats(list);}catch{/* Conversation refresh is independent of message recovery. */}
+      chatAbort.current=null;inFlight.current=false;setBusy(false);
+      try{const live=await client.status();if(mounted.current)setStatus(live);}catch{/* Lightweight operation poll will recover. */}
+    }
+  };
   const send=async(event?:FormEvent)=>{
     event?.preventDefault();
     const text=input.trim(),id=active;
     if(!text||!id||busy||switching||inFlight.current)return;
-    inFlight.current=true;setBusy(true);setNotice("");setInput("");
-    const stamp=Date.now(),pending="nas-pending-"+stamp;
-    setMessages(previous=>[...previous,{id:pending+"-user",role:"user",content:text,createdAt:stamp},{id:pending,role:"assistant",content:"",createdAt:stamp+1}]);
-    let full="";
-    try{await client.chat(id,text,delta=>{full+=delta;setMessages(previous=>previous.map(m=>m.id===pending?{...m,content:full}:m));});
-      const kind=reactionFromReply(full);if(kind)setReaction({kind,serial:++serial.current,source:"reply"});
-    }catch(error){if(error instanceof NasRequestError&&[409,429,503].includes(error.status))setInput(previous=>previous||text);report(error);}
-    finally{
-      try{const [history,list]=await Promise.all([client.messages(id),client.chats()]);if(mounted.current){setMessages(history);setChats(list);}}
-      catch(error){report(error);}
-      inFlight.current=false;setBusy(false);
-    }
+    setInput("");
+    await runAttempt({conversationId:id,messageId:newMessageId(),text,expectedLastMessageId:messages.at(-1)?.id??null});
   };
   const exportFacts=async()=>{
     const snapshot=await client.library();
@@ -254,7 +391,7 @@ export function NasApp(){
       await client.memoryAction("deleteChat",{id});
       setChats(previous=>previous.filter(chat=>chat.id!==id));
       if(active===id){
-        setActive(null);setMessages([]);setInput("");localStorage.removeItem("mikan-nas-chat");
+        setActive(null);setMessages([]);setFailedAttempt(null);setInput("");localStorage.removeItem("mikan-nas-chat");
         // Deletion is already committed; failure to create a replacement must
         // not resurrect the deleted chat or report that deletion failed.
         try{
@@ -285,40 +422,50 @@ export function NasApp(){
   ];
   const activityEntries=activity&&activity.conversationId===active?nasActivity(activity.events):[];
   const latest=[...messages].reverse().find(m=>m.role==="assistant")?.id;
-  return <main className={"companion nas-app "+(page==="chat"?"default-layout-active":"settings-mode settings-standalone")}
+  const lastMessage=messages.at(-1);
+  const canStop=!!status?.activeChat||!!chatAbort.current;
+  const stopButton=<button type="button" className="secondary-action" disabled={stopping||status?.activeChat?.stopping} onClick={()=>void stopCurrent()}><Square size={15}/> {stopping||status?.activeChat?.stopping?"Stopping…":"Stop reply"}</button>;
+  const retryAttempt=!busy&&active?(failedAttempt?.conversationId===active?failedAttempt:lastMessage?.role==="user"?{conversationId:active,messageId:lastMessage.id,text:lastMessage.content}:null):null;
+  return <main className={"companion nas-app "+(page==="chat"?"default-layout-active":"settings-mode settings-standalone")+(mobile?" nas-mobile":"")}
     style={{"--mikan-font":"Segoe UI, system-ui, sans-serif"} as CSSProperties}>
-    {page==="chat"?<DefaultCompanionShell sidebarVersion={<button type="button" className={"nas-build-label"+(versionMismatch?" mismatch":"")} onClick={()=>void copyVersion()} title="Copy browser and backend build identity" aria-label="Copy NAS version"><span>v{CLIENT_BUILD.version}<small>{CLIENT_BUILD.commit.slice(0,8)}{versionMismatch?" · build mismatch":""}</small></span>{versionCopied?<Check size={14}/>:<Copy size={14}/>}</button>} avatar={avatar} avatarBackground={profile.avatarBackground} onAvatarContextMenu={event=>{event.preventDefault();setMenu({x:event.clientX,y:event.clientY});}}
+    {page==="chat"?<Shell view={mobileView} onViewChange={openMobileView} sidebarVersion={<button type="button" className={"nas-build-label"+(versionMismatch?" mismatch":"")} onClick={()=>void copyVersion()} title="Copy browser and backend build identity" aria-label="Copy NAS version"><span>v{CLIENT_BUILD.version}<small>{CLIENT_BUILD.commit.slice(0,8)}{versionMismatch?" · build mismatch":""}</small></span>{versionCopied?<Check size={14}/>:<Copy size={14}/>}</button>} avatar={avatar} avatarBackground={profile.avatarBackground} onAvatarContextMenu={event=>{event.preventDefault();setMenu({x:event.clientX,y:event.clientY});}}
       chats={chats} activeConversationId={active} transcriptVersion={messages.length+":"+(messages.at(-1)?.content.length||0)+":"+busy}
       busy={busy} muted ready memoryIssue={!!(activityError||eventError||learning?.failed)} visionActive={false} visionBusy={false}
       displayName={chats.find(c=>c.id===active)?.title||"Beholder Companion"} lastActivity={busy?"Thinking…":"Ready"} activityEntries={activityEntries} activityError={activityError||eventError}
       webMode unavailable={{voice:true,vision:true,search:true}} onDrag={()=>{}} onHide={lock}
       onNewChat={()=>void newChat()} onOpenChat={id=>void openChat(id)} onOpenHistory={()=>openPage("history")}
-      onCopyChatDebug={async id=>{const [history,live,diagnostics]=await Promise.all([client.messages(id),client.status(),client.learningDiagnostics(id).catch(()=>({events:[]}))]);await navigator.clipboard.writeText(JSON.stringify({service:"nas",configuredProvider:live.provider,configuredModel:live.model,browserBuild:CLIENT_BUILD,serverBuild:live.build??null,conversation:id,messages:history,memoryEvents:diagnostics.events},null,2));}}
+      onCopyChatDebug={async id=>{await navigator.clipboard.writeText(JSON.stringify(await chatDebug(id),null,2));}} onDownloadChatDebug={downloadChat} exporting={exporting}
       onDeleteChat={deleteChat}
-      onOpenCurrentLog={()=>openPage("log")} onOpenMemory={()=>openPage("memory")} onOpenSettings={()=>openPage("personality")}
+      onOpenCurrentLog={()=>openPage("log")} onOpenMemory={()=>openPage("memory")} onOpenSettings={()=>openPage(mobile?"control":"personality")}
       onOpenSearch={()=>openPage("research")} onToggleVision={()=>{}} onVoice={()=>{}} onMute={()=>{}}
       onExpression={express} onOutfit={()=>openPage("appearance")}
-      modelPicker={<div className="model-switcher"><select aria-label="Select NAS model" value={status?JSON.stringify([status.provider,status.model]):""} disabled={busy||switching||!!status?.busy||!status?.providers?.length} onChange={e=>void switchModel(e.target.value)}>{status?.providers?.filter(p=>p.configured||p.provider===status.provider).map(p=><optgroup key={p.provider} label={p.provider}>{p.models.map(model=><option key={model} value={JSON.stringify([p.provider,model])} disabled={!p.configured}>{model}</option>)}</optgroup>)??<option value="">Cloud model</option>}</select></div>}
+      modelPicker={<div className="nas-model-controls">{status?.providers?<NasModelPicker entries={status.providers.filter(p=>p.configured)} current={{provider:status.provider,model:status.model}} disabled={busy||switching||!!status.busy} onSelect={choice=>void switchModel(modelChoiceKey(choice))} onRefresh={async()=>applyModels(await client.refreshArliModels())}/>:<span>Loading cloud models…</span>}{canStop&&stopButton}{status&&<NasTokenUsage client={client} models={status} compact/>}</div>}
       transcript={<>{!messages.length&&<div className="workspace-greeting"><PawPrint size={42}/><strong>Ready for a little conversation?</strong><span>Beholder is awake.</span></div>}
-        {messages.map(message=><Bubble key={message.id} message={message} latest={message.id===latest} busy={busy}/>)}
-        {notice&&<div className="workspace-system-feedback" role="status"><Sparkles size={18}/><span>{notice}</span></div>}</>}
-      composer={<form className="input-row" onSubmit={event=>void send(event)}>
+        {messages.map(message=><Bubble key={message.id} message={message} latest={message.id===latest} busy={busy} onCopyError={report}/>)}
+        {(notice||retryAttempt)&&<div className="workspace-system-feedback nas-reply-feedback" role="status"><Sparkles size={18}/><span>{notice||"Mikan hasn't answered this message yet."}</span>{retryAttempt&&<button type="button" className="nas-reply-retry" disabled={busy||switching} onClick={()=>void runAttempt(retryAttempt)}><RefreshCw size={16}/> Retry</button>}</div>}</>}
+      composer={<div className="nas-composer-stack">{!!status?.reasoningOptions?.length&&<div className="nas-thinking-row"><label className="nas-thinking-select"><Brain size={14}/><span>Thinking effort</span><select aria-label="Thinking effort" value={status.reasoningEffort??""} disabled={busy||switching||!!status.busy} onChange={e=>void switchEffort(e.target.value as ReasoningEffort)}>{status.reasoningOptions.map(effort=><option key={effort} value={effort}>{({auto:"Auto",none:"Off",low:"Low",medium:"Medium",high:"High"})[effort]}</option>)}</select></label></div>}<form className="input-row" onSubmit={event=>void send(event)}>
         <textarea aria-label="Message Mikan" rows={2} placeholder="Message Mikan…" maxLength={4000} value={input} onChange={event=>setInput(event.target.value)}
           onKeyDown={event=>{if(event.key==="Enter"&&!event.shiftKey&&!event.nativeEvent.isComposing){event.preventDefault();void send();}}}/>
-        <button className="send-button chat-paw-send" type="submit" aria-label="Send message" disabled={busy||switching||!input.trim()}>{busy?<LoaderCircle className="spin" size={20}/>:<WorkspaceSendPaw/>}</button>
-      </form>}/>:<section className="drawer control-center-window" role="dialog" aria-label="Mikan Control Center">
-      <header className="drawer-header control-center-header"><button type="button" className="back-button" onClick={()=>openPage("chat")} title="Back to chat"><ArrowLeft size={20}/></button>
-        <span className="control-header-glyph"><Settings2 size={22}/></span><div className="drawer-title"><strong>{tabs.find(t=>t.id===page)?.label||"Conversation log"}</strong><span>Mikan's control center · Beholder</span></div>
+        {canStop?<button className="send-button chat-paw-send" type="button" aria-label="Stop reply" title="Stop reply" disabled={stopping||status?.activeChat?.stopping} onClick={()=>void stopCurrent()}><Square size={20}/></button>:<button className="send-button chat-paw-send" type="submit" aria-label="Send message" disabled={busy||switching||!!status?.busy||!input.trim()}>{busy?<LoaderCircle className="spin" size={20}/>:<WorkspaceSendPaw/>}</button>}
+      </form></div>}/>:<section className="drawer control-center-window" role="dialog" aria-label="Mikan Control Center">
+      <header className="drawer-header control-center-header"><button type="button" className="back-button" onClick={()=>openPage(settingsBack)} title={settingsBackLabel} aria-label={settingsBackLabel}><ArrowLeft size={20}/></button>
+        <span className="control-header-glyph"><Settings2 size={22}/></span><div className="drawer-title"><strong>{page==="control"?"Control Center":mobile&&page==="appearance"?"Wardrobe & appearance":tabs.find(t=>t.id===page)?.label||"Conversation log"}</strong><span>Mikan's control center · Beholder</span></div>
         <span className="control-local-indicator"><span/> NAS</span></header>
       <div className="settings-layout"><nav className="settings-tabs" aria-label="Settings categories">
         <div className="control-brand"><div className="control-brand-icon"><Cat size={25}/></div><div><strong>Mikan</strong><small>CONTROL CENTER</small></div></div>
         <div className="settings-nav-group"><div className="settings-nav-heading">YOUR COMPANION</div>
           {tabs.map(({id,label,icon:Icon})=><button type="button" key={id} className={"settings-tab"+(page===id?" active":"")} onClick={()=>openPage(id)}><span className="control-nav-icon"><Icon size={19}/></span><span>{label}</span></button>)}
         </div><div className="control-sidebar-decoration"><Sparkles size={13}/><PawPrint size={34}/><Sparkles size={10}/></div>
-      </nav><div className={(page==="memory"||page==="history")?"settings-body settings-embedded settings-memory-view":"settings-body"}>
+      </nav><div data-control-page={page} className={(page==="memory"||page==="history")?"settings-body settings-embedded settings-memory-view":"settings-body"}>
+        {page==="control"&&<div className="nas-mobile-control-home">
+          <div className="nas-mobile-control-hero"><img src={portrait} alt=""/><div><small>YOUR COMPANION</small><h2>Make Mikan yours ♡</h2><p>Everything you need, right at your fingertips.</p></div><Sparkles size={24} aria-hidden="true"/></div>
+          <div className="nas-mobile-control-group"><h3>Companion</h3>{tabs.filter(t=>["personality","appearance","memory","history"].includes(t.id)).map(({id,label,icon:Icon})=><button key={id} type="button" onClick={()=>openPage(id)}><span className="nas-mobile-control-icon"><Icon size={22}/></span><span>{id==="appearance"?"Wardrobe & appearance":label}<small>{controlDescriptions[id]}</small></span><span aria-hidden="true">›</span></button>)}</div>
+          <div className="nas-mobile-control-group"><h3>Brain & tools</h3>{tabs.filter(t=>["models","performance","research","knowledge","brain-lab","hindsight"].includes(t.id)).map(({id,label,icon:Icon})=><button key={id} type="button" onClick={()=>openPage(id)}><span className="nas-mobile-control-icon"><Icon size={22}/></span><span>{label}<small>{controlDescriptions[id]}</small></span><span aria-hidden="true">›</span></button>)}<button type="button" onClick={()=>openPage("log")}><span className="nas-mobile-control-icon"><History size={22}/></span><span>Current conversation log<small>Messages, timing & export</small></span><span aria-hidden="true">›</span></button></div>
+          <div className="nas-mobile-control-group"><h3>System</h3>{tabs.filter(t=>["updates","capabilities"].includes(t.id)).map(({id,label,icon:Icon})=><button key={id} type="button" onClick={()=>openPage(id)}><span className="nas-mobile-control-icon"><Icon size={22}/></span><span>{label}<small>{controlDescriptions[id]}</small></span><span aria-hidden="true">›</span></button>)}<button type="button" onClick={()=>void copyVersion()}><span className="nas-mobile-control-icon">{versionCopied?<Check size={22}/>:<Copy size={22}/>}</span><span>Copy build identity<small>v{CLIENT_BUILD.version} · {CLIENT_BUILD.commit.slice(0,8)}</small></span><span aria-hidden="true">›</span></button><button type="button" onClick={lock}><span className="nas-mobile-control-icon"><Lock size={22}/></span><span>Lock Mikan</span><span aria-hidden="true">›</span></button></div>
+        </div>}
         {page==="personality"&&<>
           <div className="control-page-note"><WandSparkles size={20}/> Same personality and communication rules as desktop Mikan. Save to apply across browsers.</div>
-          <div className="nas-profile-actions"><button className="secondary-action" onClick={()=>file.current?.click()}><Upload size={15}/> Import desktop profile</button><button className="secondary-action" onClick={()=>downloadProfile(draft)}><Download size={15}/> Export profile</button><input ref={file} type="file" accept=".json,application/json" hidden onChange={event=>void importFile(event)}/></div>
+          <div className="nas-mem-workspace"><MemoryDisclosure title="Profile import & export" description="Transfer your desktop personality settings" icon={<Download size={17}/>}><div className="nas-profile-actions"><button className="secondary-action" onClick={()=>file.current?.click()}><Upload size={15}/> Import desktop profile</button><button className="secondary-action" onClick={()=>downloadProfile(draft)}><Download size={15}/> Export profile</button><input ref={file} type="file" accept=".json,application/json" hidden onChange={event=>void importFile(event)}/></div></MemoryDisclosure></div>
           <div className="settings-section-title">Mikan's personality</div><PersonalityPresets value={draft.personality} onChange={personality=>setDraft(current=>({...current,personality}))}/>
           <div className="settings-section-title">Fine-tune her personality</div><PersonalitySliders value={draft.personality} onChange={personality=>setDraft(current=>({...current,personality}))}/>
           <PersonaCommunicationFields value={draft} onChange={patch=>setDraft(current=>({...current,...patch}))}/>
@@ -328,11 +475,12 @@ export function NasApp(){
           <label className="setting-field">Background<select value={draft.avatarBackground} onChange={event=>setDraft(current=>({...current,avatarBackground:event.target.value as CompanionProfile["avatarBackground"]}))}>{AVATAR_BACKGROUNDS.map(item=><option key={item.id} value={item.id}>{item.label}</option>)}</select></label>
           <label className="setting-field">Avatar display<select value={draft.avatarDisplay} onChange={event=>setDraft(current=>({...current,avatarDisplay:event.target.value as CompanionProfile["avatarDisplay"]}))}><option value="animated">Animated Iki</option><option value="portrait">Portrait</option></select></label>
           <label className="setting-field">Vertical position · {draft.verticalOffset}<input type="range" min={-300} max={300} value={draft.verticalOffset} onChange={event=>setDraft(current=>({...current,verticalOffset:Number(event.target.value)}))}/></label>
-          <label className="setting-field"><span>Follow cursor <input type="checkbox" checked={draft.followCursor} onChange={event=>setDraft(current=>({...current,followCursor:event.target.checked}))}/></span></label>
+          <div className="nas-mem-workspace"><MemoryToggle label="Follow cursor" help="Let the animated avatar follow your pointer." checked={draft.followCursor} onChange={followCursor=>setDraft(current=>({...current,followCursor}))}/></div>
           {rigError&&<p role="alert">{rigError}</p>}
           <small>Bundled outfits are shared with desktop. Custom imported rigs are not yet supported in NAS mode.</small></section></>}
-        {(page==="memory"||page==="history")&&<MemoryPanel embedded nasMode key={page} initialTab={page==="history"?"chats":"facts"}
-          conversations={chats} sessionSummaries={library.sessionSummaries} facts={library.facts} characterFacts={library.characterFacts} interests={library.interests}
+        {page==="memory"&&status?.memoryEngine==="hindsight"&&<NasHindsightLibrary key={status.hindsightBackend??"legacy"} client={client} backend={status.hindsightBackend??"legacy"} learning={learning} onChanged={refreshLibrary} onSettings={()=>openPage("hindsight")}/>}
+        {(page==="history"||page==="memory"&&status?.memoryEngine!=="hindsight")&&<MemoryPanel embedded nasMode historyOnly={status?.memoryEngine==="hindsight"} key={page+":"+status?.memoryEngine} initialTab={page==="history"?"chats":"facts"}
+          conversations={chats} sessionSummaries={status?.memoryEngine==="hindsight"?[]:library.sessionSummaries} facts={status?.memoryEngine==="hindsight"?[]:library.facts} characterFacts={status?.memoryEngine==="hindsight"?[]:library.characterFacts} interests={status?.memoryEngine==="hindsight"?[]:library.interests}
           onImportInterests={items=>mutate<{inserted:number;duplicates:number}>("importInterests",{items})}
           onEditInterest={(id,item)=>changeMemory("editInterest",{id,item})} onDeleteInterest={id=>changeMemory("deleteInterest",{id})}
           onMoveFactToInterest={(id,item)=>changeMemory("moveFact",{id,item})}
@@ -347,17 +495,20 @@ export function NasApp(){
           onImportFacts={items=>mutate<{inserted:number;duplicates:number}>("importFacts",{items})} onExportFacts={exportFacts}
           onRefresh={refreshLibrary} onAddCharacter={(category,label,value)=>changeMemory("addCanon",{item:{category,label,value}})}
           onEditCharacter={(id,category,label,value)=>changeMemory("editCanon",{id,item:{category,label,value}})} onDeleteCharacter={id=>changeMemory("deleteCanon",{id})}/>}
-        {page==="log"&&<><div className="settings-section-title">Conversation log</div><p className="settings-note">Currently selected: {status?.provider} · {status?.model}</p>{messages.map(message=><div key={message.id} className="control-form-section"><strong>{message.role==="assistant"?"Mikan":"You"}</strong>{message.inference&&<p className="settings-note">{message.inference.provider} · {message.inference.actualModel||message.inference.requestedModel} · {message.inference.outcome}{!message.inference.actualModel?" (actual model not reported)":""}</p>}{message.inference?.timing&&<NasTiming timing={message.inference.timing}/>}<ChatMarkdown text={message.content} onOpenLink={openLink}/></div>)}</>}
+        {page==="log"&&<div className="nas-mem-workspace nas-control-stack"><MemorySection title="Conversation log" icon={<History size={18}/>} description="Review messages and private diagnostics."><button type="button" className="secondary-action" disabled={!active||exporting} onClick={()=>{if(active)void downloadChat(active);}}>{exporting?<LoaderCircle className="spin" size={16}/>:<Download size={16}/>} Download chat JSON</button><p className="nas-mem-help">Export includes all saved messages and private diagnostics. Review before sharing.</p><small>Selected model: {status?.provider} · {status?.model}</small></MemorySection>{messages.map(message=><article key={message.id} className="nas-mem-card nas-control-log"><header className="nas-control-log-author"><span className="nas-mem-icon">{message.role==="assistant"?<Cat size={17}/>:<UserRound size={17}/>}</span><strong>{message.role==="assistant"?"Mikan":"You"}</strong></header><ChatMarkdown text={message.content} onOpenLink={openLink}/>{message.inference&&<MemoryDisclosure title="Inference details" description={message.inference.outcome}><p>{message.inference.provider} · {message.inference.actualModel||message.inference.requestedModel}{!message.inference.actualModel?" (actual model not reported)":""}</p>{message.inference.timing&&<NasTiming timing={message.inference.timing}/>}</MemoryDisclosure>}</article>)}</div>}
+        {page==="models"&&canStop&&stopButton}
         {page==="models"&&status?.providers&&<NasModels models={status} client={client} onChanged={applyModels} busy={busy||switching||status.busy}/>}
-        {page==="brain-lab"&&status?.providers&&<NasBrainLab client={client} models={status} busy={busy||!!status.busy}/>}
-        {page==="hindsight"&&<NasHindsight client={client}/>}
-        {page==="knowledge"&&<NasKnowledge client={client} busy={busy||!!status?.busy}/>}
-        {page==="research"&&<NasResearch client={client} busy={busy||!!status?.busy}/>}
+        {page==="performance"&&status?.providers&&<NasPerformance models={status} client={client} onChanged={applyModels} busy={busy||switching||status.busy}/>}
+        {page==="brain-lab"&&status?.providers&&<NasBrainLab client={client} models={status} busy={busy||!!status.busy||!!status.memoryBusy}/>}
+        {page==="hindsight"&&<NasHindsight client={client} onSaved={async()=>{setStatus(await client.status());await refreshLibrary();}}/>}
+        {page==="knowledge"&&<NasKnowledge client={client} busy={busy||!!status?.busy||!!status?.memoryBusy}/>}
+        {page==="research"&&<NasResearch client={client} busy={busy||!!status?.busy||!!status?.memoryBusy}/>}
         {page==="updates"&&<NasUpdates client={client}/>}
-        {page==="capabilities"&&<><div className="settings-section-title">Beholder runtime</div><section className="control-form-section"><p>Cloud chat · {status?.provider} · {status?.model}</p><p>Persistent conversations, owner facts, pins, character canon, structured interests, historical archive retrieval, opt-in automatic learning and review, shared persona, animated Iki, bundled outfits and backgrounds.</p><p>Not connected yet: Qdrant, voice synthesis, screen capture and desktop synchronization. Windows window controls and global hotkeys stay native.</p><p>The old prototype is still available at <a href="/legacy">/legacy</a>.</p></section></>}
+        {page==="capabilities"&&<div className="nas-mem-workspace nas-control-stack"><MemorySection title="Beholder runtime" icon={<Plug2 size={18}/>}><strong>{status?.provider??"Loading provider"} · {status?.model??""}</strong><small>Memory engine: {status?.memoryEngine==="hindsight"?"Hindsight":"SQLite Legacy"}</small><p className="nas-mem-help">Cloud chat, persistent conversations and persona settings run independently of your PC.</p></MemorySection><MemorySection title="Available here" icon={<Check size={18}/>}><div className="nas-control-feature-list">{["Persistent chat history","Selectable memory engines","Web research & cached knowledge","Read-only Notion integration","Animated Iki, outfits & backgrounds","Brain Lab & inference diagnostics"].map(label=><span key={label}><Check size={16}/>{label}</span>)}</div></MemorySection><MemorySection title="Not connected yet" icon={<Plug2 size={18}/>}><div className="nas-control-feature-list">{["Voice synthesis","Screen capture","Desktop synchronization","Qdrant"].map(label=><span key={label}><span className="nas-control-unavailable-dot"/>{label}</span>)}</div><p className="nas-mem-help">Windows window controls and global hotkeys remain native.</p></MemorySection><MemoryDisclosure title="Legacy prototype"><p>The old prototype remains available at <a href="/legacy">/legacy</a>.</p></MemoryDisclosure></div>}
         {notice&&<p className="settings-note" role="status">{notice}</p>}
         {(page==="personality"||page==="appearance")&&<div className="nas-save-row"><button className="secondary-action" disabled={saving} onClick={()=>void save(draft)}>{saving?"Saving…":"Save settings"}</button></div>}
       </div></div>
+      {mobile&&<NasMobileNav active="settings" onNavigate={destination=>destination==="settings"?openPage("control"):openMobileView(destination)}/>}
     </section>}
     {versionMismatch&&<div className="nas-update-notice" role="status"><AlertTriangle size={16}/><span>Browser and server builds differ.</span><button type="button" onClick={()=>{if((input.trim()||busy||saving||((page==="personality"||page==="appearance")&&JSON.stringify(profile)!==JSON.stringify(draft)))&&!window.confirm("Reload Mikan? Unsaved changes or an active reply may be lost."))return;window.location.reload();}}>Reload</button></div>}
     {memoryToast&&<div className={"workspace-memory-toast detailed nas-memory-toast"+(memoryToast.warning?" warning":"")} key={memoryToast.key} role="status" aria-live="polite">{memoryToast.warning?<AlertTriangle size={17}/>:<Check size={17}/>}<span>{memoryToast.message}</span><button type="button" onClick={()=>{setMemoryToast(null);openPage("memory");}}>Review memories</button><button type="button" aria-label="Dismiss memory notice" onClick={()=>setMemoryToast(null)}><X size={15}/></button></div>}
