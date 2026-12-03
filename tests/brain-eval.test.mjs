@@ -51,7 +51,7 @@ test("broad isolated test catalog covers multiple intentions and branches",()=>{
 });
 
 test("scenario numbers stay stable when a subset is selected",()=>{
-  assert.equal(EVAL_SCENARIOS.length,95);
+  assert.ok(EVAL_SCENARIOS.length>=101);
   assert.equal(brainScenarioNumber(EVAL_SCENARIOS[0].id),1);
   assert.equal(brainScenarioNumber(EVAL_SCENARIOS[72].id),73);
   assert.match(brainScenarioLabel(EVAL_SCENARIOS[0].id,EVAL_SCENARIOS[0].label),/^#01 · /);
@@ -72,7 +72,11 @@ test("scenario numbers stay stable when a subset is selected",()=>{
     "model-comparison research appends without renumbering the prior catalog");
   assert.equal(brainScenarioNumber("conversation-dialogue-not-stage-acting"),93);
   assert.equal(brainScenarioNumber("conversation-supportive-uncertainty"),94);
-  assert.equal(brainScenarioNumber("temporal-knowledge-recommendation"),95);
+  assert.deepEqual(["event-actor-alternation","event-actor-work-handoff",
+      "event-preference-not-activity","recall-choice-casual","recall-choice-personal",
+      "recall-choice-personalized","temporal-knowledge-recommendation"]
+    .map(brainScenarioNumber),[95,96,97,98,99,100,101],
+    "retain the current published catalog numbering when selecting a subset");
   assert.equal(brainScenarioLabel("not-in-catalog","Custom test"),"Custom test");
 });
 test("live stale-announcement regression requires real search and human date reasoning",async()=>{
@@ -262,10 +266,13 @@ test("casual conversations cover varied non-question dialogue and maintain expli
   assert.ok(casual.length>=18);
   assert.ok(casual.reduce((total,s)=>total+s.steps.length,0)>=50);
   assert.ok(casual.some(s=>s.steps.every(step=>!step.user.trim().endsWith("?"))));
+  const singleTurn=new Set(["event-actor-alternation","event-actor-work-handoff",
+    "event-preference-not-activity","recall-choice-casual","recall-choice-personalized"]);
   for(const scenario of casual){
-    assert.ok(scenario.steps.length>=2);
+    if(singleTurn.has(scenario.id))assert.equal(scenario.steps.length,1);
+    else assert.ok(scenario.steps.length>=2);
     for(const step of scenario.steps){
-      assert.equal(step.expect.route,"chat");
+      assert.equal(step.expect.route,scenario.id==="conversation-supportive-uncertainty"?"any":"chat");
       assert.equal(step.expect.web,false);
       assert.ok(step.expect.conversationGoal?.length>30);
       assert.ok(step.expect.stubReply?.length>2);

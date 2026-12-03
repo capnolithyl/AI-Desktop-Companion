@@ -1,0 +1,23 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import {createHmac} from "node:crypto";
+import {cpuTicks,cpuPercent,memoryBytes,volumeBytes,createBeholderStats,statsToken} from "../beholder-stats.mjs";
+test("kernel metrics, unavailable values and filesystem scope",()=>{
+ assert.equal(cpuPercent(cpuTicks("cpu 10 0 10 80 0 0 0 0"),cpuTicks("cpu 30 0 10 160 0 0 0 0")),20);
+ assert.equal(cpuPercent(null,null),null);
+ assert.deepEqual(memoryBytes("MemTotal: 1000 kB\nMemAvailable: 250 kB\n"),{total:1024000,used:768000});
+ assert.equal(memoryBytes("MemTotal: 1000 kB\n"),null);
+ assert.deepEqual(volumeBytes({blocks:100,bsize:1024,bfree:30,bavail:25}),{total:102400,used:71680,available:25600});
+ assert.equal(volumeBytes({blocks:100,bsize:1024,bfree:200,bavail:25}),null);
+});
+test("scoped token matches standard HMAC and is not the original credential",()=>{
+ const key="01234567890123456789012345678901";
+ assert.equal(statsToken(key),createHmac("sha256",key).update("mikan-beholder-stats-v1").digest("hex"));
+ assert.notEqual(statsToken(key),key);
+});
+test("coalesces samples and caches briefly; missing metrics are null",async()=>{
+ let calls=0,clock=100;
+ const stats=createBeholderStats({read:async path=>{if(path==="/proc/stat"){calls++;return calls%2?"cpu 10 0 10 80":"cpu 30 0 10 160";}if(path==="/proc/uptime")return "42.1 12.0";throw Error("missing");},filesystem:async()=>{throw Error("missing");},wait:async()=>{},now:()=>clock});
+ const [a,b]=await Promise.all([stats(),stats()]);assert.equal(a,b);assert.equal(a.cpuPercent,20);assert.equal(a.uptimeSeconds,42);assert.equal(a.memory,null);assert.equal(a.storage,null);assert.equal(calls,2);
+ await stats();assert.equal(calls,2);clock+=10000;await stats();assert.equal(calls,4);
+});

@@ -6,6 +6,7 @@ import { readFileSync, existsSync } from "node:fs";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { join, dirname, resolve, extname, sep } from "node:path";
 import { timingSafeEqual,randomUUID } from "node:crypto";
+import {createBeholderStats,statsToken} from "./beholder-stats.mjs";
 import { runningBuildInfo } from "./build-info.mjs";
 import { updateControl } from "./update-control.mjs";
 import { openStore } from "./storage.mjs";
@@ -104,6 +105,7 @@ export function makeServer({store,config,key,promptFile="",maintenanceFile="/dat
   };
   const auditor=createMemoryAuditor({db:store.db,hindsight,secretCheck:auditSecretCheck,providerLock:models.inferenceProviderLock});
   const brain=createBrainLab({db:store.db,models,requestModel:args=>requestModel(args,"brain-lab"),search,read,build:BUILD,hindsight:hindsight.client,hindsightBackend:()=>hindsight.backend?.()??"legacy"});
+  const beholderStats=createBeholderStats(),beholderToken=statsToken(key);
   const server=createServer(async(req,res)=>{
     let writing=false;
     try {
@@ -120,6 +122,11 @@ export function makeServer({store,config,key,promptFile="",maintenanceFile="/dat
       if (req.method==="GET" && path==="/style.css") return serveFile(res,join(ROOT,"public/style.css"),"text/css; charset=utf-8");
       if (req.method==="GET" && path==="/avatar.webp") return serveFile(res,join(ROOT,"assets/mikan-chat-avatar.webp"),"image/webp");
       if (req.method==="GET" && path==="/api/health") return json(res,200,{ok:true,service:"mikan-nas",maintenance:maintenance(),idle:!unavailable()&&activeWrites===0});
+      if(req.method==="GET"&&path==="/api/beholder/stats"){
+        if(!safeEqual(req.headers.authorization?.replace(/^Bearer /i,""),beholderToken))return json(res,401,{error:"Beholder stats authorization required"});
+        const metrics=await beholderStats(), hs=hindsight.status();
+        return json(res,200,{...metrics,services:{mikan:maintenance()?"maintenance":unavailable()?"busy":"ready",hindsight:{mode:hs.mode,lastProbe:hs.lastProbe??null,busy:!!hs.busy,queued:hs.queued??null}},build:BUILD.version});
+      }
       if (!safeEqual(req.headers.authorization?.replace(/^Bearer /i,""),key))
         return json(res,401,{error:"Enter your Mikan NAS access key"});
       if(req.method!=="GET"&&req.method!=="HEAD"){
