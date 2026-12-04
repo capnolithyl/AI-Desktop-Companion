@@ -222,3 +222,26 @@ test("broader capture requires local backend and lock; standard behavior and con
     assert.equal((await personal.context({question:"custom-key-example"})).recallDiagnostics[0].status,"privacy-or-disabled");
   }finally{db.close();}
 });
+
+test("Dungeon recall stays in a dedicated fixed bank and excludes observations and credentials",async()=>{
+  const {createDungeonSearch}=await import("../dungeon.mjs");
+  const calls=[];
+  const client=createHindsightClient({fetcher:async(url,options)=>{
+    calls.push({url:String(url),body:JSON.parse(options.body)});
+    return {ok:true,json:async()=>({results:[
+      {type:"world",text:"Pumpkin guards the library.",context:"obsidian",document_id:"note-1"},
+      {type:"observation",text:"Derived observation"},
+      {type:"world",text:"credential custom-secret-1234"},
+      {type:"world",text:"Pumpkin guards the library."}
+    ]})};
+  }});
+  const search=createDungeonSearch({client,secretCheck:v=>v.includes("custom-secret-1234")});
+  const result=await search("Who guards the library?");
+  assert.equal(calls.length,1);
+  assert.match(calls[0].url,/\/banks\/mikan-dungeon\/memories\/recall$/);
+  assert.deepEqual(calls[0].body.types,["world","experience"]);
+  assert.equal(calls[0].body.prefer_observations,false);
+  assert.deepEqual(result.excerpts,[{text:"Pumpkin guards the library.",context:"obsidian",document_id:"note-1"}]);
+  await assert.rejects(search("custom-secret-1234"),/Invalid Dungeon query/);
+  assert.equal(calls.length,1);
+});
