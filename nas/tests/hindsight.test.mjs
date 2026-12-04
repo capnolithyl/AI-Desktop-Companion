@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import {DatabaseSync} from "node:sqlite";
-import {createHindsightClient,createHindsight,createHindsightRouter,formatHindsight,recallContext,ownerRetainItem,OWNER_RETAIN_MISSION,CHARACTER_RETAIN_MISSION} from "../hindsight.mjs";
+import {createHindsightClient,createHindsight,createHindsightRouter,formatHindsight,recallContext,ownerRetainItem,OWNER_RETAIN_MISSION,CHARACTER_RETAIN_MISSION,personalMemoryEligible} from "../hindsight.mjs";
 test("bounded metadata preserves event and mention dates",()=>{
   const lines=formatHindsight({results:[{id:"a",type:"observation",text:"Moved to Hamburg",occurred_start:"2026-11-27",mentioned_at:"2026-11-28"}]});
   assert.equal(JSON.parse(lines[0]).occurred_start,"2026-11-27");
@@ -182,5 +182,43 @@ test("retention worker uses only prior queued same-bank conversation context; na
     assert.equal(h.status().runs[0].detail.retentionPolicy,"item-context-only");
     await h.tick({idleMs:70000,consent:true});
     assert.equal(attempts,1);
+  }finally{db.close();}
+});
+
+test("opt-in owner privacy allows personal topics and plain HTTPS but blocks secrets and identifiers",()=>{
+  const sample="My faith is Christian, my salary changed, and my project is https://github.com/example/demo";
+  assert.equal(personalMemoryEligible(sample),true);
+  assert.equal(personalMemoryEligible("My medical appointment was on Monday"),true);
+  for(const text of ["my password is example","email me at owner@example.com","https://example.com/?token=abc","https://user:pass@example.com/","my SSN is 123-45-6789","a custom-key-example"]){
+    assert.equal(personalMemoryEligible(text,v=>v.includes("custom-key-example")),false,text);
+  }
+});
+test("broader capture requires local backend and lock; standard behavior and consent remain",async()=>{
+  const db=new DatabaseSync(":memory:");
+  db.exec("CREATE TABLE conversations(id TEXT PRIMARY KEY); CREATE TABLE messages(id TEXT PRIMARY KEY,content TEXT); INSERT INTO conversations VALUES('c'); INSERT INTO messages VALUES('u','My salary changed.'); INSERT INTO messages VALUES('p','My medical appointment was Monday.');");
+  const queries=[],items=[];
+  const client={health:async()=>({status:"healthy",database:"connected"}),recall:async(bank,query)=>{queries.push(query);return {results:[]};},retain:async(bank,rows)=>{items.push(...rows);return {success:true,items_count:rows.length};}};
+  try{
+    assert.throws(()=>createHindsightRouter({db,legacyClient:client,localClient:client,personalMemory:true}),/Arli lock/);
+    const standard=createHindsightRouter({db,legacyClient:client,localClient:client});
+    const prefs={backend:"local",mode:"hindsight",capture:true,captureCharacter:true,dreams:false,dailyBatches:4,dailyDreams:0};
+    await standard.save(prefs);
+    const u={id:"u",content:"My salary changed.",createdAt:2000},p={id:"p",content:"My medical appointment was Monday.",createdAt:1000};
+    assert.equal(standard.enqueue(u,"c",true),false);
+    assert.equal((await standard.context({question:"What is my salary?"})).recallDiagnostics[0].status,"privacy-or-disabled");
+    const personal=createHindsightRouter({db,legacyClient:client,localClient:client,localOnly:true,personalMemory:true,secretCheck:v=>v.includes("custom-key-example")});
+    assert.equal(personal.status().privacyMode,"personal");
+    await assert.rejects(personal.save({...prefs,backend:"legacy"}),/requires local/);
+    assert.equal(personal.enqueue(u,"c",false),false);
+    assert.equal(personal.enqueue(p,"c",true),true);
+    assert.equal(personal.enqueue(u,"c",true),true);
+    assert.equal(personal.enqueue({...u,content:"My salary changed."},"c",true,"mikan-experimental-character"),false);
+    assert.equal(personal.enqueue({...u,content:"custom-key-example"},"c",true),false);
+    await personal.tick({idleMs:70000,consent:true,characterConsent:true});
+    assert.equal(items.length,2);
+    assert.match(items.find(i=>i.metadata.source_message_id==="u").context,/My medical appointment was Monday/);
+    await personal.context({question:"What is my salary?"});
+    assert.equal(queries.at(-1),"What is my salary?");
+    assert.equal((await personal.context({question:"custom-key-example"})).recallDiagnostics[0].status,"privacy-or-disabled");
   }finally{db.close();}
 });
