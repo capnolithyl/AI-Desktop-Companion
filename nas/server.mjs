@@ -204,7 +204,7 @@ export function makeServer({store,config,key,promptFile="",maintenanceFile="/dat
         }
         if(req.method==="POST"&&path==="/api/hindsight/library/recall"){
           const body=await readJson(req,4096);
-          if(typeof body?.query!=="string"||!body.query.trim()||body.query.length>400||containsCredential(body.query)||!eligibleTurn(body.query,"",{user:true,character:false}).user)return json(res,400,{error:"Recall query is empty, too long or blocked by the privacy filter"});
+          if(typeof body?.query!=="string"||!body.query.trim()||body.query.length>400||containsCredential(body.query)||!(hindsight.eligible?.(body.query,q.get("scope")==="character"?"character":"owner")??eligibleTurn(body.query,"",{user:true,character:false}).user))return json(res,400,{error:"Recall query is empty, too long or blocked by the privacy filter"});
           if(!checkBackend())return json(res,409,{error:"Memory backend changed"});
           const result=await hindsight.context({question:body.query,history:[],scope,explicitRecall:true});
           if(!checkBackend())return json(res,409,{error:"Memory backend changed"});
@@ -505,7 +505,16 @@ export function startServer(env=process.env) {
   const store=openStore(env.MIKAN_DB_PATH||"/data/mikan-memory.sqlite3");
   const models=providerSettings({env,db:store.db,file:join(dirname(env.MIKAN_DB_PATH||"/data/mikan-memory.sqlite3"),".mikan-provider-settings.json")});
   const knowledge=createKnowledge({db:store.db,read:readWeb,file:join(dirname(env.MIKAN_DB_PATH||"/data/mikan-memory.sqlite3"),".mikan-notion-secret")});
-  const hindsight=createHindsightRouter({db:store.db,legacyClient:createHindsightClient({url:env.MIKAN_HINDSIGHT_URL||"http://hindsight-test:8888",key:env.MIKAN_HINDSIGHT_KEY||""}),localClient:createHindsightClient({url:env.MIKAN_HINDSIGHT_LOCAL_URL||"http://hindsight-local:8888",key:env.MIKAN_HINDSIGHT_LOCAL_KEY||""})});
+  const personalMemory=env.MIKAN_HINDSIGHT_PERSONAL_MEMORY==="1";
+  if(env.MIKAN_HINDSIGHT_PERSONAL_MEMORY&&env.MIKAN_HINDSIGHT_PERSONAL_MEMORY!=="0"&&!personalMemory)throw Error("Invalid MIKAN_HINDSIGHT_PERSONAL_MEMORY");
+  if(personalMemory&&models.inferenceProviderLock!=="arli")throw Error("Personal memory requires Arli-only inference");
+  const secretCheck=value=>{
+    if(typeof value!=="string")return false;
+    if([env.MIKAN_REMOTE_KEY,env.MIKAN_HINDSIGHT_KEY,env.MIKAN_HINDSIGHT_LOCAL_KEY].some(k=>typeof k==="string"&&k.length>=12&&value.includes(k)))return true;
+    for(const p of models.view().providers){if(!p.configured)continue;try{const k=models.configFor(p.provider,p.model).key;if(typeof k==="string"&&k.length>=12&&value.includes(k))return true;}catch{}}
+    return false;
+  };
+  const hindsight=createHindsightRouter({db:store.db,localOnly:models.inferenceProviderLock==="arli",personalMemory,secretCheck,legacyClient:createHindsightClient({url:env.MIKAN_HINDSIGHT_URL||"http://hindsight-test:8888",key:env.MIKAN_HINDSIGHT_KEY||""}),localClient:createHindsightClient({url:env.MIKAN_HINDSIGHT_LOCAL_URL||"http://hindsight-local:8888",key:env.MIKAN_HINDSIGHT_LOCAL_KEY||""})});
   const server=makeServer({store,models,knowledge,hindsight,research:researchSettings(store.db),key:env.MIKAN_REMOTE_KEY,
     promptFile:env.MIKAN_SYSTEM_PROMPT_FILE||"/data/persona.txt"});
   const port=Number(env.PORT||3847);
