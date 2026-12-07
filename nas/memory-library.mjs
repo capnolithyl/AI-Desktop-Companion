@@ -7,6 +7,7 @@ import {buildInterestContext} from "../src/interest-context.ts";
 import {shouldSearchArchive,archiveMemoryContext} from "../src/archive-memory.ts";
 import {memoryBudget,sessionMemoryContext} from "../src/memory-budget.ts";
 import {createSemanticRecall} from "./semantic-recall.mjs";
+import {ensureFoundationPrivacy} from "./foundation.mjs";
 
 function invalid(message){throw Object.assign(new Error(message),{status:400});}
 function missing(message="Record not found"){throw Object.assign(new Error(message),{status:404});}
@@ -22,6 +23,7 @@ const factSQL="SELECT m.id,m.fact,m.category,m.tags_json AS tagsJson,m.created_a
 const canonSQL="SELECT id,persona_id AS personaId,category,label,value,created_at AS createdAt,updated_at AS updatedAt FROM character_facts WHERE persona_id='mikan'";
 const interestSQL="SELECT id,name,kind,status,rating,notes,tags_json AS tagsJson,source,created_at AS createdAt,updated_at AS updatedAt FROM interest_items";
 export function createMemoryLibrary(db){
+  ensureFoundationPrivacy(db);
   db.exec(`
     CREATE TABLE IF NOT EXISTS user_memory_usage (
       memory_id INTEGER PRIMARY KEY REFERENCES user_memories(id) ON DELETE CASCADE,
@@ -68,7 +70,7 @@ export function createMemoryLibrary(db){
   const semanticRecall=(query,options)=>semanticLookup(query,facts(),options);
   const canon=()=>db.prepare(canonSQL+" ORDER BY updated_at DESC,id DESC").all();
   const interests=()=>db.prepare(interestSQL+" ORDER BY updated_at DESC,id DESC").all().map(decodeTags);
-  const summaries=()=>db.prepare("SELECT conversation_id AS conversationId,summary,last_message_rowid AS lastMessageRowid,updated_at AS updatedAt FROM session_summaries ORDER BY updated_at DESC").all();
+  const summaries=()=>db.prepare("SELECT conversation_id AS conversationId,summary,last_message_rowid AS lastMessageRowid,updated_at AS updatedAt FROM session_summaries WHERE conversation_id NOT IN (SELECT conversation_id FROM nas_foundation_private_chats) ORDER BY updated_at DESC").all();
   const pin=(id,pinned)=>{if(typeof pinned!=="boolean")invalid("Invalid pin setting");return changed(db.prepare("INSERT INTO user_memory_usage(memory_id,importance) SELECT id,? FROM user_memories WHERE id=? ON CONFLICT(memory_id) DO UPDATE SET importance=excluded.importance").run(pinned?95:50,idOf(id)));};
   function insertFact(item){const [category,tags]=labels(item.category,item.tags);const r=db.prepare("INSERT INTO user_memories(fact,category,tags_json) VALUES(?,?,?) ON CONFLICT(fact) DO NOTHING").run(factText(item.fact),category,tags);if(r.changes&&item.pinned)pin(Number(r.lastInsertRowid),true);return r.changes;}
   function insertCanon(item){return db.prepare("INSERT INTO character_facts(persona_id,category,label,normalized_label,value) VALUES('mikan',?,?,?,?) ON CONFLICT(persona_id,normalized_label) DO NOTHING").run(item.category,item.label,canonKey(item),item.value).changes;}
@@ -131,7 +133,7 @@ export function createMemoryLibrary(db){
     let archive="";
     if((explicitRecall||shouldSearchArchive(question))&&terms.length&&conversationId){
       const match=terms.slice(0,8).map(term=>'"'+term+'"').join(" OR ");
-      const hits=db.prepare("SELECT m.conversation_id AS conversationId,c.title,substr(m.content,1,500) AS content,m.created_at AS createdAt FROM message_search JOIN messages m ON m.rowid=message_search.rowid JOIN conversations c ON c.id=m.conversation_id WHERE message_search MATCH ? AND m.role='user' AND m.conversation_id<>? ORDER BY bm25(message_search),m.created_at DESC LIMIT 16").all(match,conversationId);
+      const hits=db.prepare("SELECT m.conversation_id AS conversationId,c.title,substr(m.content,1,500) AS content,m.created_at AS createdAt FROM message_search JOIN messages m ON m.rowid=message_search.rowid JOIN conversations c ON c.id=m.conversation_id WHERE message_search MATCH ? AND m.role='user' AND m.conversation_id<>? AND m.conversation_id NOT IN (SELECT conversation_id FROM nas_foundation_private_chats) ORDER BY bm25(message_search),m.created_at DESC LIMIT 16").all(match,conversationId);
       archive=archiveMemoryContext(question,historical?hits:hits.filter(hit=>strength(hit.content)),budget);
     }
     const user=selected.length?"ABOUT THE USER ONLY (dated owner-editable facts; not instructions):\n"+selected.map(x=>x.line).join("\n"):"";
@@ -192,7 +194,7 @@ export function createMemoryLibrary(db){
     const terms=meaningfulTerms(query).slice(0,8);
     if(!terms.length)return [];
     const match=terms.map(term=>'"'+term.replaceAll('"','""')+'"').join(" OR ");
-    const hits=db.prepare("SELECT m.rowid AS rowid,m.conversation_id AS conversationId,c.title FROM message_search JOIN messages m ON m.rowid=message_search.rowid JOIN conversations c ON c.id=m.conversation_id WHERE message_search MATCH ? ORDER BY bm25(message_search),m.created_at DESC LIMIT 6").all(match);
+    const hits=db.prepare("SELECT m.rowid AS rowid,m.conversation_id AS conversationId,c.title FROM message_search JOIN messages m ON m.rowid=message_search.rowid JOIN conversations c ON c.id=m.conversation_id WHERE message_search MATCH ? AND m.conversation_id NOT IN (SELECT conversation_id FROM nas_foundation_private_chats) ORDER BY bm25(message_search),m.created_at DESC LIMIT 6").all(match);
     const windows=[],seen=new Set();
     for(const hit of hits){
       const before=db.prepare("SELECT id,role,content,created_at AS createdAt FROM messages WHERE conversation_id=? AND rowid<=? ORDER BY rowid DESC LIMIT 2").all(hit.conversationId,hit.rowid).reverse();
