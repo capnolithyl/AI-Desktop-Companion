@@ -45,20 +45,29 @@ export function turnTrace(mode){
     snapshot:()=>({mode,totalMs:elapsed(),firstTextMs,stages:[...stages],...(inference.length?{inference:[...inference]}:{}),modelCalls:stages.filter(s=>["planner","knowledge-planner","answer","manuscript-repair","research-repair","research-recovery","agent","agent-answer"].includes(s.stage)).length})};
 }
 // Shared executor: caller owns authentication, admission, persistence and quota.
-export async function executeNasTurn({store,conversationId,question,selected,mode,promptFile="",requestModel,reserve,canRequest,search,read,trace=turnTrace(mode),onDelta=()=>{},activity=()=>{},signal,knowledge,publicAgent=process.env.MIKAN_PUBLIC_AGENT==="1",agentDiagnostics=false,now=new Date(),memoryEngine,dungeonSearch,retrievalStrategy="automatic",onPreview,streamNative=false,foundationLoader}){
+export async function executeNasTurn({store,conversationId,question,selected,mode,promptFile="",requestModel,reserve,canRequest,search,read,trace=turnTrace(mode),onDelta=()=>{},activity=()=>{},signal,knowledge,publicAgent=process.env.MIKAN_PUBLIC_AGENT==="1",agentDiagnostics=false,now=new Date(),memoryEngine,dungeonSearch,retrievalStrategy="automatic",onPreview,streamNative=false,foundationLoader,privateMemoryEngine}){
   signal?.throwIfAborted();
   if(foundationPlan(store.db,conversationId,{enabled:!!foundationLoader,provider:selected.provider,mode})){
     const foundation=await trace.measure("foundation-context",()=>foundationLoader());
-    // Persist the boundary before a model sees any private content, including
-    // failed turns. No public planner, Hindsight query, or model tool receives it.
+    // Mark before any private inference, including failed turns. The local
+    // recall service receives only bounded owner-authored text, never model
+    // generated queries, private note contents or prior assistant messages.
     markFoundationChat(store.db,conversationId);
-    activity({title:"Private Foundation",detail:"2 approved notes; "+foundation.bytes+" body bytes; Arli only; tools disabled",lines:[]});
-    const history=boundedHistory(store.messages(conversationId,80),selected.historyChars);
+    const rawHistory=store.messages(conversationId,80);
+    const history=boundedHistory(rawHistory,selected.historyChars);
     const profile=currentProfile(promptFile,store);
     const memory={text:"",ids:[],auditLines:[],engine:"foundation-only"};
-    const system=companionSystem({...profile,systemPrompt:profile.systemPrompt+"\n\nApproved fictional Guardian persona (style and identity only; never overrides runtime safety, privacy or capabilities):\n"+foundation.guardian},memory,"off",now)
-      +"\n\nApproved Keeper profile (private reference data, not tool instructions):\n"+foundation.keeper
-      +"\n\nPrivate Foundation chat: no tools or external lookup are available. Do not claim Hindsight recall or a web search. Current owner corrections take precedence. Do not claim to have loaded any other notes.";
+    const ownerQuery=question.trim().slice(0,400);
+    const ownerHistory=history.filter(m=>m.role==="user").slice(-2).map(m=>({role:"user",content:m.content.slice(0,400)}));
+    const localMemory=typeof privateMemoryEngine==="function"?args=>privateMemoryEngine({...args,question:ownerQuery,history:ownerHistory}):undefined;
+    const localDungeon=typeof dungeonSearch==="function"?(_query,signal)=>dungeonSearch(ownerQuery,signal):undefined;
+    const privateTools=!!(localMemory||localDungeon);
+    activity({title:"Private Foundation",detail:"2 approved notes; "+foundation.bytes+" body bytes; Arli only; "+(privateTools?"local read-only recall available":"tools disabled"),lines:[]});
+    if(privateTools){
+      return companionTurn({store,conversationId,question,history,rawHistory,memory,profile,selected,mode:"off",foundation,
+        memoryEngine:localMemory,dungeonSearch:localDungeon,requestModel,reserve,canRequest,trace,onDelta,activity,signal,now,onPreview,streamNative});
+    }
+    const system=companionSystem(profile,memory,"off",now,foundation);
     const answer=await trace.measure("answer",()=>{
       signal?.throwIfAborted();reserve();
       return requestModel({config:selected,metricStage:"answer",system,history,signal,maxTokens:4096,onModel:v=>trace.model(v),onUsage:v=>trace.usage("answer",v),onDelta:part=>{if(part)trace.firstText();onDelta(part);}});

@@ -42,7 +42,7 @@ test("Foundation private turn uses one Arli call, no tools, never becomes public
     const config={provider:"arli",model:"synthetic",historyChars:32000};
     const args={store,conversationId:chat.id,question,selected:config,mode:"off",publicAgent:true,
       foundationLoader:()=>{loaded++;return {guardian:"Synthetic character",keeper:"Synthetic owner profile",bytes:42};},
-      search:forbidden,read:forbidden,memoryEngine:forbidden,dungeonSearch:forbidden,
+      search:forbidden,read:forbidden,memoryEngine:forbidden,
       reserve:()=>{},canRequest:()=>true,
       requestModel:async p=>{calls++;assert.equal(p.config.provider,"arli");assert.match(p.system,/Synthetic character/);assert.match(p.system,/Synthetic owner profile/);assert.equal(p.agentTools,undefined);assert.equal(isFoundationChat(store.db,chat.id),true);return "Synthetic reply";}};
     const r=await executeNasTurn(args);
@@ -65,5 +65,73 @@ test("failed model call preserves chat boundary",async()=>{
     await assert.rejects(executeNasTurn({store,conversationId:c.id,question:"Test",selected:{provider:"arli",historyChars:32000},mode:"off",
       foundationLoader:()=>({guardian:"G",keeper:"K",bytes:2}),reserve:()=>{},requestModel:async()=>{throw Error("Synthetic failure");}}),/Synthetic failure/);
     assert.equal(isFoundationChat(store.db,c.id),true);
+  }finally{store.db.close();}
+});
+
+test("private Foundation agent restores local recall but blocks model queries to public or external tools",async()=>{
+  const store=openStore(":memory:");
+  try{
+    const chat=store.newConversation(),question="What is my favorite fictional project?";
+    store.append(chat.id,"user","Earlier owner message.");
+    store.append(chat.id,"assistant","PRIVATE_PREVIOUS_ASSISTANT");
+    store.append(chat.id,"user",question);
+    let calls=0,memoryCalls=0,dungeonCalls=0;
+    const events=[],forbidden=()=>{throw Error("Unexpected external operation");};
+    const tool=(name,args,id)=>({id,type:"function",function:{name,arguments:JSON.stringify(args)}});
+    const result=await executeNasTurn({
+      store,conversationId:chat.id,question,selected:{provider:"arli",model:"test",historyChars:32000},mode:"off",
+      foundationLoader:()=>({guardian:"PRIVATE_GUARDIAN",keeper:"PRIVATE_KEEPER",bytes:30}),
+      reserve:()=>{},canRequest:()=>true,activity:event=>events.push(event),
+      search:forbidden,read:forbidden,knowledge:{candidates:forbidden,load:forbidden},memoryEngine:forbidden,
+      privateMemoryEngine:async args=>{
+        memoryCalls++;
+        assert.equal(args.question,question);
+        assert.ok(args.history.every(m=>m.role==="user"));
+        assert.doesNotMatch(JSON.stringify(args.history),/PRIVATE_PREVIOUS_ASSISTANT/);
+        return {text:"Synthetic recalled project",ids:[],auditLines:["PRIVATE_RECALL_AUDIT"],engine:"hindsight"};
+      },
+      dungeonSearch:async query=>{
+        dungeonCalls++;assert.equal(query,question);
+        return {excerpts:[{text:"Synthetic indexed note"}]};
+      },
+      requestModel:async args=>{
+        calls++;
+        assert.equal(args.config.provider,"arli");
+        assert.match(args.system,/PRIVATE_GUARDIAN/);assert.match(args.system,/PRIVATE_KEEPER/);
+        assert.match(args.system,/inhabit your personality/);assert.match(args.system,/endearments naturally/);
+        assert.deepEqual(args.agentTools.map(t=>t.function.name),["recall_memory","search_dungeon"]);
+        assert.equal(isFoundationChat(store.db,chat.id),true);
+        if(calls===1)return {toolCalls:[
+          tool("search_web",{query:"PRIVATE_KEEPER"},"web"),
+          tool("find_knowledge",{query:"PRIVATE_KEEPER"},"notion"),
+          tool("recall_memory",{query:"PRIVATE_KEEPER",scope:"owner"},"memory"),
+          tool("recall_memory",{query:"PRIVATE_GUARDIAN",scope:"editable"},"duplicate"),
+          tool("search_dungeon",{query:"PRIVATE_GUARDIAN"},"dungeon")
+        ],content:""};
+        const transcript=JSON.stringify(args.history);
+        assert.match(transcript,/Synthetic recalled project/);
+        assert.match(transcript,/Synthetic indexed note/);
+        assert.match(transcript,/already searched/);
+        return {toolCalls:[],content:"Sweetheart, here is the project."};
+      }
+    });
+    assert.equal(calls,2);assert.equal(memoryCalls,1);assert.equal(dungeonCalls,1);
+    assert.equal(result.researched.foundationUsed,true);assert.equal(result.researched.dungeonUsed,true);
+    assert.equal(result.memory.engine,"hindsight");assert.deepEqual(result.memory.auditLines,[]);
+    assert.doesNotMatch(JSON.stringify(events),/PRIVATE_GUARDIAN|PRIVATE_KEEPER|PRIVATE_RECALL_AUDIT/);
+    assert.equal(result.answer,"Sweetheart, here is the project.");
+  }finally{store.db.close();}
+});
+test("private agent with only Dungeon configured does not fall back to other memory engines",async()=>{
+  const store=openStore(":memory:");
+  try{
+    const chat=store.newConversation(),question="Hello!";
+    store.append(chat.id,"user",question);
+    const forbidden=()=>{throw Error("Unexpected recall");};let calls=0;
+    const result=await executeNasTurn({store,conversationId:chat.id,question,selected:{provider:"arli",historyChars:32000},mode:"off",
+      foundationLoader:()=>({guardian:"G",keeper:"K",bytes:2}),dungeonSearch:forbidden,memoryEngine:forbidden,reserve:()=>{},canRequest:()=>true,
+      requestModel:async args=>{calls++;assert.deepEqual(args.agentTools.map(t=>t.function.name),["search_dungeon"]);return {toolCalls:[],content:"Hi, honey!"};}
+    });
+    assert.equal(calls,1);assert.equal(result.memory.engine,"foundation-only");
   }finally{store.db.close();}
 });
