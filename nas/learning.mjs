@@ -1,3 +1,4 @@
+import {ensureFoundationPrivacy} from "./foundation.mjs";
 import {parseMemoryImport,memoryKey} from "../src/memory-import.ts";
 import {parseInterests,parseCanon,canonKey} from "../src/interest-import.ts";
 import {meaningfulTerms} from "../src/memory-ranking.ts";
@@ -132,6 +133,7 @@ function references(snapshot,context,flags){
   };
 }
 export function createLearning(db,library){
+  ensureFoundationPrivacy(db);
   db.exec("CREATE TABLE IF NOT EXISTS nas_learning_settings(id INTEGER PRIMARY KEY CHECK(id=1),capture_user INTEGER NOT NULL DEFAULT 0,capture_character INTEGER NOT NULL DEFAULT 0);"+
     "INSERT OR IGNORE INTO nas_learning_settings(id) VALUES(1);"+
     "CREATE TABLE IF NOT EXISTS nas_learning_jobs(assistant_id TEXT PRIMARY KEY REFERENCES messages(id) ON DELETE CASCADE,user_id TEXT NOT NULL REFERENCES messages(id) ON DELETE CASCADE,conversation_id TEXT NOT NULL REFERENCES conversations(id) ON DELETE CASCADE,capture_user INTEGER NOT NULL,capture_character INTEGER NOT NULL,status TEXT NOT NULL DEFAULT 'queued',attempts INTEGER NOT NULL DEFAULT 0,created_at INTEGER NOT NULL DEFAULT(unixepoch()),outcome_json TEXT);"+
@@ -284,7 +286,7 @@ export function createLearning(db,library){
   async function summarizeNext(generate,config,signal){
     signal?.throwIfAborted();
     if(!settings().sessions||Date.now()<nextSessionAttempt)return;
-    const chats=db.prepare("SELECT c.id,COALESCE(s.summary,'') AS summary,COALESCE(s.last_message_rowid,0) AS previous FROM conversations c LEFT JOIN session_summaries s ON s.conversation_id=c.id ORDER BY c.updated_at DESC LIMIT 200").all();
+    const chats=db.prepare("SELECT c.id,COALESCE(s.summary,'') AS summary,COALESCE(s.last_message_rowid,0) AS previous FROM conversations c LEFT JOIN session_summaries s ON s.conversation_id=c.id WHERE c.id NOT IN (SELECT conversation_id FROM nas_foundation_private_chats) ORDER BY c.updated_at DESC LIMIT 200").all();
     for(const chat of chats){
       const last=db.prepare("SELECT MAX(rowid) AS id FROM messages WHERE conversation_id=? AND role='assistant' AND length(content)>0").get(chat.id).id;
       if(!last||last<=chat.previous)continue;
@@ -314,7 +316,7 @@ export function createLearning(db,library){
   }
   async function processNext(generate,config,{signal}={}){
     if(running||signal?.aborted)return;
-    const job=db.prepare("SELECT * FROM nas_learning_jobs WHERE status='queued' ORDER BY created_at,rowid LIMIT 1").get();
+    const job=db.prepare("SELECT * FROM nas_learning_jobs WHERE status='queued' AND conversation_id NOT IN (SELECT conversation_id FROM nas_foundation_private_chats) ORDER BY created_at,rowid LIMIT 1").get();
     if(!job)return summarizeNext(generate,config,signal);
     running=true;
     db.prepare("UPDATE nas_learning_jobs SET status='processing',attempts=attempts+1 WHERE assistant_id=?").run(job.assistant_id);

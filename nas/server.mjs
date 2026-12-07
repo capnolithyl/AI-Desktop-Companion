@@ -20,6 +20,7 @@ import {createKnowledge} from "./knowledge.mjs";
 import {createHindsight,createHindsightClient,createHindsightRouter} from "./hindsight.mjs";
 import {createDungeonSearch} from "./dungeon.mjs";
 import {containsCredential,redactCredentials} from "./companion-agent.mjs";
+import {createFoundationLoader,foundationPlan,isFoundationChat} from "./foundation.mjs";
 
 const ROOT=dirname(fileURLToPath(import.meta.url));
 const BUILD=runningBuildInfo();
@@ -64,7 +65,7 @@ function workspaceFile(path) {
 function sse(res,kind,value) {
   if (!res.destroyed) res.write("event: "+kind+"\ndata: "+JSON.stringify(value)+"\n\n");
 }
-export function makeServer({store,config,key,promptFile="",maintenanceFile="/data/.mikan-update-maintenance",updates=updateControl(),models=providerSettings({initial:config,db:store.db}),generate=generateReply,research=researchSettings(store.db,{defaultEngine:"legacy"}),search=searchWeb,read=readWeb,knowledge=createKnowledge({db:store.db,read}),memoryIdleMs=90000,memoryPollMs=15000,hindsight=createHindsight({db:store.db}),dungeonSearch}) {
+export function makeServer({store,config,key,promptFile="",maintenanceFile="/data/.mikan-update-maintenance",updates=updateControl(),models=providerSettings({initial:config,db:store.db}),generate=generateReply,research=researchSettings(store.db,{defaultEngine:"legacy"}),search=searchWeb,read=readWeb,knowledge=createKnowledge({db:store.db,read}),memoryIdleMs=90000,memoryPollMs=15000,hindsight=createHindsight({db:store.db}),dungeonSearch,foundationLoader}) {
   if (typeof key!=="string" || key.length<32) throw new Error("MIKAN_REMOTE_KEY must be at least 32 characters");
   let busy=false,lastInteractionAt=Date.now(),activeWrites=0,memoryTask=null,memoryAbort=null,memoryProvider=null,activeChat=null;
   const maintenance=()=>existsSync(maintenanceFile);
@@ -411,12 +412,13 @@ export function makeServer({store,config,key,promptFile="",maintenanceFile="/dat
               return json(res,409,{error:"Conversation changed. Reopen the chat before sending again."});
           }
         }
-        const selected=models.active();
+        const selected=models.active(),mode=research.get();
+        try{foundationPlan(store.db,conversationId,{enabled:!!foundationLoader,provider:selected.provider,mode});}catch(e){return json(res,e.status??409,{error:e.message});}
         if(!models.available(selected.provider))return json(res,429,{error:"NAS cloud request budget reached. Try again later or select another provider."});
         busy=true;lastInteractionAt=Date.now();
         const controller=new AbortController(),signal=controller.signal;
         activeChat={id:randomUUID(),controller};
-        let user,heartbeat;const mode=research.get(),trace=turnTrace(mode);
+        let user,heartbeat;const trace=turnTrace(mode);
         try {
         // Only drain learning when it shares the foreground provider.
         await trace.measure("memory-yield",()=>interruptMemory(signal,selected.provider));
@@ -433,15 +435,15 @@ export function makeServer({store,config,key,promptFile="",maintenanceFile="/dat
           res.flushHeaders();res.write(": connected\n\n");
           heartbeat=setInterval(()=>{if(!res.destroyed&&!res.writableEnded)res.write(": keepalive\n\n");},10000);
           res.once("close",()=>clearInterval(heartbeat));
-          const {answer,memory,researched}=await executeNasTurn({store,conversationId,question,selected,mode,promptFile,requestModel,trace,signal,publicAgent:research.engine()==="native",search,read:(url,opts)=>knowledge.cachedRead(url,opts),knowledge,dungeonSearch:models.inferenceProviderLock==="arli"&&hindsight.backend?.()==="local"?dungeonSearch:undefined,memoryEngine:hindsight.config().mode==="hindsight"?args=>hindsight.context(args):undefined,retrievalStrategy:hindsight.config().retrievalStrategy,
+          const {answer,memory,researched}=await executeNasTurn({store,conversationId,question,selected,mode,promptFile,requestModel,trace,signal,foundationLoader,publicAgent:research.engine()==="native",search,read:(url,opts)=>knowledge.cachedRead(url,opts),knowledge,dungeonSearch:models.inferenceProviderLock==="arli"&&hindsight.backend?.()==="local"?dungeonSearch:undefined,memoryEngine:hindsight.config().mode==="hindsight"?args=>hindsight.context(args):undefined,retrievalStrategy:hindsight.config().retrievalStrategy,
             canRequest:(slots=1)=>models.available(selected.provider,slots),reserve:()=>models.reserve(selected.provider),
             streamNative:body.streamNative===true&&selected.nativeStreaming!==false&&["arli","nvidia","groq","cerebras","custom"].includes(selected.provider),onPreview:part=>sse(res,"preview",{text:part}),onDelta:part=>sse(res,"delta",{text:part}),activity:event=>{try{store.learning.recordSearch(conversationId,user.id,event);}catch{console.error("Could not record NAS research activity");}}});
           signal.throwIfAborted();
-          const saved=store.append(conversationId,"assistant",answer,{provider:selected.provider,requestedModel:selected.model,actualModel:trace.actualModel(),outcome:"completed",memoryEngine:hindsight.config().mode,timing:trace.snapshot(),...(researched.dungeonUsed?{dungeonUsed:true}:{}),...(researched.task?{researchTask:researched.task}:{}),...(researched.agentEvidence?.length?{agentEvidence:researched.agentEvidence}:{}),...(researched.sources.length?{sources:researched.sources.map(({content,...source})=>source)}:{})});
+          const saved=store.append(conversationId,"assistant",answer,{provider:selected.provider,requestedModel:selected.model,actualModel:trace.actualModel(),outcome:"completed",memoryEngine:hindsight.config().mode,timing:trace.snapshot(),...(researched.dungeonUsed?{dungeonUsed:true}:{}),...(researched.foundationUsed?{foundationUsed:true}:{}),...(researched.task?{researchTask:researched.task}:{}),...(researched.agentEvidence?.length?{agentEvidence:researched.agentEvidence}:{}),...(researched.sources.length?{sources:researched.sources.map(({content,...source})=>source)}:{})});
           if(retryUser?.inference?.outcome==="failed")store.recordInference(user.id,null);
           store.library.markRecalled(memory.ids);
           try{store.learning.recordRecall(conversationId,saved.id,memory.auditLines);}catch{console.error('Could not record NAS memory recall activity');}
-          try{if(researched.local||researched.dungeonUsed||store.messages(conversationId,80).some(m=>m.inference?.dungeonUsed===true||m.inference?.sources?.some(s=>s.kind==="notion"||s.kind==="cached-web")))store.learning.recordKnowledgeSkip(conversationId,saved.id);else {const useHindsight=hindsight.config().mode==="hindsight";if(useHindsight){const prefs=hindsight.config();hindsight.enqueue(user,conversationId,prefs.capture);if(prefs.captureCharacter&&eligibleTurn(user.content,saved.content,{user:false,character:true}).character)hindsight.enqueue(saved,conversationId,true,"mikan-experimental-character");}else store.learning.enqueue(user,saved,conversationId,prior?.role==="assistant"?prior.content:"");}}catch{console.error("Could not queue NAS memory extraction");}
+          try{if(isFoundationChat(store.db,conversationId)||researched.local||researched.dungeonUsed||store.messages(conversationId,80).some(m=>m.inference?.dungeonUsed===true||m.inference?.sources?.some(s=>s.kind==="notion"||s.kind==="cached-web")))store.learning.recordKnowledgeSkip(conversationId,saved.id);else {const useHindsight=hindsight.config().mode==="hindsight";if(useHindsight){const prefs=hindsight.config();hindsight.enqueue(user,conversationId,prefs.capture);if(prefs.captureCharacter&&eligibleTurn(user.content,saved.content,{user:false,character:true}).character)hindsight.enqueue(saved,conversationId,true,"mikan-experimental-character");}else store.learning.enqueue(user,saved,conversationId,prior?.role==="assistant"?prior.content:"");}}catch{console.error("Could not queue NAS memory extraction");}
           sse(res,"done",{message:saved});
         } catch(error) {
           // Do not leak upstream response bodies or credentials to the browser.
@@ -515,11 +517,14 @@ export function startServer(env=process.env) {
     for(const p of models.view().providers){if(!p.configured)continue;try{const k=models.configFor(p.provider,p.model).key;if(typeof k==="string"&&k.length>=12&&value.includes(k))return true;}catch{}}
     return false;
   };
+  const foundationEnabled=env.MIKAN_FOUNDATION_ENABLED==="1";
+  if(env.MIKAN_FOUNDATION_ENABLED&&env.MIKAN_FOUNDATION_ENABLED!=="0"&&!foundationEnabled)throw Error("Invalid MIKAN_FOUNDATION_ENABLED");
+  if(foundationEnabled&&models.inferenceProviderLock!=="arli")throw Error("Private Foundation requires Arli-only inference");
   const dungeonEnabled=env.MIKAN_DUNGEON_ENABLED==="1";
   if(dungeonEnabled&&models.inferenceProviderLock!=="arli")throw Error("Dungeon requires Arli-only inference");
   const localClient=createHindsightClient({url:env.MIKAN_HINDSIGHT_LOCAL_URL||"http://hindsight-local:8888",key:env.MIKAN_HINDSIGHT_LOCAL_KEY||""});
   const hindsight=createHindsightRouter({db:store.db,localOnly:models.inferenceProviderLock==="arli",personalMemory,secretCheck,legacyClient:createHindsightClient({url:env.MIKAN_HINDSIGHT_URL||"http://hindsight-test:8888",key:env.MIKAN_HINDSIGHT_KEY||""}),localClient});
-  const server=makeServer({store,models,knowledge,hindsight,dungeonSearch:dungeonEnabled?createDungeonSearch({client:localClient,secretCheck}):undefined,research:researchSettings(store.db),key:env.MIKAN_REMOTE_KEY,
+  const server=makeServer({store,models,knowledge,hindsight,foundationLoader:foundationEnabled?createFoundationLoader({secretCheck:value=>containsCredential(value)||secretCheck(value)}):undefined,dungeonSearch:dungeonEnabled?createDungeonSearch({client:localClient,secretCheck}):undefined,research:researchSettings(store.db),key:env.MIKAN_REMOTE_KEY,
     promptFile:env.MIKAN_SYSTEM_PROMPT_FILE||"/data/persona.txt"});
   const port=Number(env.PORT||3847);
   server.listen(port,"0.0.0.0",()=>console.log("Mikan NAS ready on port "+port+" ("+models.view().provider+")"));

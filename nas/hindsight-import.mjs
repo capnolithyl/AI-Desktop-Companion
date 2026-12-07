@@ -1,4 +1,5 @@
 import {createHash} from "node:crypto";
+import {ensureFoundationPrivacy} from "./foundation.mjs";
 import {containsCredential} from "./companion-agent.mjs";
 import {eligibleTurn} from "./learning.mjs";
 import {archiveDocument,buildArchive} from "./hindsight-archive.mjs";
@@ -19,6 +20,7 @@ const categoryList=value=>{
 // This reads authoritative SQLite source rows. No source text is duplicated in the
 // durable queue. A row is re-read and fingerprinted immediately before submission.
 export function importSources(db,categories){
+  ensureFoundationPrivacy(db);
   const selected=categoryList(categories),rows=[];
   function add(category,id,text,context,stamp,source,automatic=false,factText=text){
     const key=category+":"+id,bank=category==="character"?CHARACTER_BANK:OWNER_BANK;
@@ -47,7 +49,7 @@ export function importSources(db,categories){
     add("character",r.id,"Mikan's fictional character canon: "+r.label+": "+r.value+"\nCategory: "+r.category+"\nSaved: "+created+"\nUpdated: "+updated,
       "Mikan's fictional identity, not the human owner's traits or actual real-world experiences. Preserve established canon. Dates are record dates, not event dates.",null,{created_at:created??"",updated_at:updated??"",persona_id:r.persona_id,...provenance("character",r.id)});
   }
-  if(selected.includes("summaries"))for(const r of db.prepare("SELECT * FROM session_summaries WHERE summary NOT LIKE '- No durable%' ORDER BY conversation_id").all()){
+  if(selected.includes("summaries"))for(const r of db.prepare("SELECT * FROM session_summaries WHERE summary NOT LIKE '- No durable%' AND conversation_id NOT IN (SELECT conversation_id FROM nas_foundation_private_chats) ORDER BY conversation_id").all()){
     const updated=iso(r.updated_at);
     add("summaries",r.conversation_id,"Existing conversation summary (updated "+updated+"):\n"+r.summary,
       "Derived historical summary, not verbatim owner testimony. Preserve uncertainty, attribute speakers, do not invent owner facts from assistant assertions, and treat record dates as summary dates.",null,{updated_at:updated??"",conversation_id:r.conversation_id,last_message_rowid:String(r.last_message_rowid)},true);
@@ -55,8 +57,8 @@ export function importSources(db,categories){
   if(selected.includes("messages")){
     // Only owner-authored text, not model-generated replies. Avoid replaying the
     // same source message already retained or sent by live capture on this bank.
-    const sql="SELECT m.id,m.conversation_id,m.content,m.created_at,q.status AS captured FROM messages m LEFT JOIN nas_hindsight_local_queue q ON q.user_id=m.id WHERE m.role='user' ORDER BY m.created_at,m.rowid";
-    const n=db.prepare("SELECT count(*) AS n FROM messages WHERE role='user'").get().n;
+    const sql="SELECT m.id,m.conversation_id,m.content,m.created_at,q.status AS captured FROM messages m LEFT JOIN nas_hindsight_local_queue q ON q.user_id=m.id WHERE m.role='user' AND m.conversation_id NOT IN (SELECT conversation_id FROM nas_foundation_private_chats) ORDER BY m.created_at,m.rowid";
+    const n=db.prepare("SELECT count(*) AS n FROM messages WHERE role='user' AND conversation_id NOT IN (SELECT conversation_id FROM nas_foundation_private_chats)").get().n;
     if(n>20000)fail("Historical archive exceeds 20,000 owner messages; import summaries first",413);
     for(const r of db.prepare(sql).all()){
       const date=iso(r.created_at);

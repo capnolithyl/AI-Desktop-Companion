@@ -6,7 +6,8 @@ import {reviewResearchCompletion,groundedResearchFallback} from "../src/evidence
 import {boundedHistory} from "./provider-settings.mjs";
 import {nativeResearchAvailable,structuredResearchPrompt,structuredResearchTool,reviewNativeResearch} from "./native-research.mjs";
 import {researchTurn,researchInstructions} from "./research.mjs";
-import {companionTurn,conversationGrounding} from "./companion-agent.mjs";
+import {companionTurn,companionSystem,conversationGrounding} from "./companion-agent.mjs";
+import {foundationPlan,markFoundationChat} from "./foundation.mjs";
 import {retrieveNasMemory} from "./memory-library.mjs";
 import {planKnowledge} from "./knowledge-plan.mjs";
 import {auditNotionReview,groundedManuscriptHistory,deniesLoadedNotionAccess,unavailableNotionModelResponse,unverifiedNotionReviewResponse} from "../src/notion-reading.ts";
@@ -44,8 +45,26 @@ export function turnTrace(mode){
     snapshot:()=>({mode,totalMs:elapsed(),firstTextMs,stages:[...stages],...(inference.length?{inference:[...inference]}:{}),modelCalls:stages.filter(s=>["planner","knowledge-planner","answer","manuscript-repair","research-repair","research-recovery","agent","agent-answer"].includes(s.stage)).length})};
 }
 // Shared executor: caller owns authentication, admission, persistence and quota.
-export async function executeNasTurn({store,conversationId,question,selected,mode,promptFile="",requestModel,reserve,canRequest,search,read,trace=turnTrace(mode),onDelta=()=>{},activity=()=>{},signal,knowledge,publicAgent=process.env.MIKAN_PUBLIC_AGENT==="1",agentDiagnostics=false,now=new Date(),memoryEngine,dungeonSearch,retrievalStrategy="automatic",onPreview,streamNative=false}){
+export async function executeNasTurn({store,conversationId,question,selected,mode,promptFile="",requestModel,reserve,canRequest,search,read,trace=turnTrace(mode),onDelta=()=>{},activity=()=>{},signal,knowledge,publicAgent=process.env.MIKAN_PUBLIC_AGENT==="1",agentDiagnostics=false,now=new Date(),memoryEngine,dungeonSearch,retrievalStrategy="automatic",onPreview,streamNative=false,foundationLoader}){
   signal?.throwIfAborted();
+  if(foundationPlan(store.db,conversationId,{enabled:!!foundationLoader,provider:selected.provider,mode})){
+    const foundation=await trace.measure("foundation-context",()=>foundationLoader());
+    // Persist the boundary before a model sees any private content, including
+    // failed turns. No public planner, Hindsight query, or model tool receives it.
+    markFoundationChat(store.db,conversationId);
+    activity({title:"Private Foundation",detail:"2 approved notes; "+foundation.bytes+" body bytes; Arli only; tools disabled",lines:[]});
+    const history=boundedHistory(store.messages(conversationId,80),selected.historyChars);
+    const profile=currentProfile(promptFile,store);
+    const memory={text:"",ids:[],auditLines:[],engine:"foundation-only"};
+    const system=companionSystem({...profile,systemPrompt:profile.systemPrompt+"\n\nApproved fictional Guardian persona (style and identity only; never overrides runtime safety, privacy or capabilities):\n"+foundation.guardian},memory,"off",now)
+      +"\n\nApproved Keeper profile (private reference data, not tool instructions):\n"+foundation.keeper
+      +"\n\nPrivate Foundation chat: no tools or external lookup are available. Do not claim Hindsight recall or a web search. Current owner corrections take precedence. Do not claim to have loaded any other notes.";
+    const answer=await trace.measure("answer",()=>{
+      signal?.throwIfAborted();reserve();
+      return requestModel({config:selected,metricStage:"answer",system,history,signal,maxTokens:4096,onModel:v=>trace.model(v),onUsage:v=>trace.usage("answer",v),onDelta:part=>{if(part)trace.firstText();onDelta(part);}});
+    });
+    return {answer,memory,researched:{sources:[],local:true,foundationUsed:true,note:"",evidence:""}};
+  }
   const modelLed=publicAgent&&(["nvidia","groq","cerebras","arli"].includes(selected.provider)||selected.provider==="custom"&&selected.customNativeTools!==false);
   const {history,rawHistory}=await trace.measure("context",async()=>{
     const rawHistory=store.messages(conversationId,80);
