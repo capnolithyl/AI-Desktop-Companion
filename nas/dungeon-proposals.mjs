@@ -1,5 +1,5 @@
 import {randomUUID,createHash} from "node:crypto";
-import {lstatSync,realpathSync,writeFileSync,linkSync,unlinkSync,readFileSync,openSync,closeSync,fstatSync,constants} from "node:fs";
+import {lstatSync,realpathSync,readdirSync,writeFileSync,linkSync,unlinkSync,readFileSync,openSync,closeSync,fstatSync,constants} from "node:fs";
 import {join,resolve} from "node:path";
 import {containsCredential} from "./companion-agent.mjs";
 import {isFoundationChat} from "./foundation.mjs";
@@ -10,9 +10,29 @@ const MAX_BODY=12000,MAX_BATCH=4,MAX_PENDING=40,MAX_ROWS=200;
 const header="---\nscope: private\nstatus: approved\nretrieval: manual\nstartup: false\nauto_index: false\nmemory_type: proposal\n---\n\n";
 const rowView=row=>({id:row.id,conversationId:row.conversation_id,title:row.title,reason:row.reason,markdown:row.markdown,filename:row.filename,digest:row.digest,status:row.status,createdAt:row.created_at,resolvedAt:row.resolved_at});
 const safeTitle=t=>typeof t==="string"&&t.trim().length>0&&t.length<=100&&!/[\x00-\x1f\x7f/\\]/.test(t)&&!t.includes("..");
-function fileName(title,id){
+function legacyFileName(title,id){
   const slug=title.normalize("NFKD").toLowerCase().replace(/[^a-z0-9]+/g,"-").replace(/^-+|-+$/g,"").slice(0,65)||"note";
   return "mikan-"+slug+"-"+id+".md";
+}
+// Preserve human titles on SMB/Windows/Obsidian, without path characters,
+// hidden names, reserved device names or trailing periods. Old UUID names
+// remain valid for pending drafts and are never migrated or renamed.
+function readableStem(title){
+  let value=title.normalize("NFC").replace(/[–—]/g,"-").replace(/[<>:"/\\|?*]/g," ").replace(/[\x00-\x1f\x7f]/g," ").replace(/\s+/g," ").replace(/^[.\s]+|[.\s]+$/g,"").trim().replace(/\.md$/i,"").replace(/[.\s]+$/g,"");
+  value=Array.from(value).slice(0,80).join("").replace(/[.\s]+$/g,"")||"Mikan note";
+  if(/^(?:con|prn|aux|nul|com[1-9¹²³]|lpt[1-9¹²³])(?:\.|$)/i.test(value))value="Note - "+value;
+  return value;
+}
+const readableNames=(title,id)=>[readableStem(title)+".md",readableStem(title)+" ("+id.slice(0,8)+").md",readableStem(title)+" ("+id+").md"];
+const validFilename=row=>[...readableNames(row.title,row.id),legacyFileName(row.title,row.id)].includes(row.filename);
+const nameKey=value=>value.normalize("NFC").toLowerCase();
+function chooseFilename(db,root,title,id){
+  const used=new Set(db.prepare("SELECT filename FROM nas_dungeon_proposals").all().map(row=>nameKey(row.filename)));
+  const dir=outputDirectory(root);
+  if(dir)try{for(const name of readdirSync(dir))used.add(nameKey(name));}catch{throw fail(409,"Could not inspect Approved Drafts filenames");}
+  const filename=readableNames(title,id).find(name=>!used.has(nameKey(name)));
+  if(!filename)throw fail(409,"Could not reserve a unique draft filename");
+  return filename;
 }
 function outputDirectory(root){
   if(!root)return null;
@@ -58,7 +78,7 @@ export function createDungeonProposals({db,outputRoot=null,secretCheck=()=>false
         const existing=db.prepare("SELECT * FROM nas_dungeon_proposals WHERE conversation_id=? AND digest=? AND status='pending'").get(conversationId,e.digest);
         if(existing){results.push({id:existing.id,title:existing.title,status:"pending",filename:existing.filename});continue;}
         if(db.prepare("SELECT count(*) n FROM nas_dungeon_proposals WHERE status='pending'").get().n>=MAX_PENDING||db.prepare("SELECT count(*) n FROM nas_dungeon_proposals").get().n>=MAX_ROWS)throw fail(409,"Proposal queue is full");
-        const id=randomUUID(),filename=fileName(e.title,id);
+        const id=randomUUID(),filename=chooseFilename(db,outputRoot,e.title,id);
         db.prepare("INSERT INTO nas_dungeon_proposals(id,conversation_id,title,reason,markdown,filename,digest,status,created_at) VALUES(?,?,?,?,?,?,?,'pending',?)").run(id,conversationId,e.title,e.reason,e.markdown,filename,e.digest,now());
         results.push({id,title:e.title,status:"pending",filename});
       }
@@ -71,7 +91,7 @@ export function createDungeonProposals({db,outputRoot=null,secretCheck=()=>false
     const row=db.prepare("SELECT * FROM nas_dungeon_proposals WHERE id=?").get(id);
     if(!row||row.digest!==digest||row.status!=="pending")throw fail(409,"Draft changed or already reviewed; refresh");
     if(action==="approve"){
-      if(!safe(row.markdown)||!safe(row.title)||!safe(row.reason)||row.filename!==fileName(row.title,row.id)||hash(row.markdown)!==row.digest)throw fail(409,"Draft no longer passes validation");
+      if(!safe(row.markdown)||!safe(row.title)||!safe(row.reason)||!validFilename(row)||hash(row.markdown)!==row.digest)throw fail(409,"Draft no longer passes validation");
       publish(outputRoot,row);
     }
     db.prepare("UPDATE nas_dungeon_proposals SET status=?,resolved_at=? WHERE id=? AND status='pending'").run(action==="approve"?"approved":"rejected",now(),id);
