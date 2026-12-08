@@ -66,7 +66,7 @@ export async function executeNasTurn({store,conversationId,question,selected,mod
     activity({title:"Private Foundation",detail:"2 approved notes; "+foundation.bytes+" body bytes; Arli only; "+(privateTools?"local read-only recall available":"tools disabled"),lines:[]});
     if(privateTools){
       return companionTurn({store,conversationId,question,history,rawHistory,memory,profile,selected,mode:"off",foundation,
-        memoryEngine:localMemory,dungeonSearch:localDungeon,dungeonFiles,runtime,requestModel,reserve,canRequest,trace,onDelta,activity,signal,now,onPreview,streamNative,runtime});
+        memoryEngine:localMemory,dungeonSearch:localDungeon,dungeonFiles,requestModel,reserve,canRequest,trace,onDelta,activity,signal,now,onPreview,streamNative,runtime});
     }
     const system=companionSystem(profile,memory,"off",now,foundation)+"\n\n"+runtimeAwareness({...runtime,selected,mode:"off",foundation:true});
     const answer=await trace.measure("answer",()=>{
@@ -85,7 +85,7 @@ export async function executeNasTurn({store,conversationId,question,selected,mod
   const onDemand=modelLed&&!!memoryEngine&&retrievalStrategy==="on-demand";
   const initialMemory=onDemand?{text:"",ids:[],auditLines:[],engine:"on-demand"}:await retrieveNasMemory({store,conversationId,question,history,modelLed,memoryEngine,signal,activity,trace});
   if(onDemand)activity({title:"Memory engine",detail:"on-demand · no automatic recall",lines:[]});
-  if(modelLed)return companionTurn({store,conversationId,question,history,rawHistory,memory:initialMemory,memoryEngine,dungeonSearch,profile:currentProfile(promptFile,store),selected,mode,requestModel,reserve,canRequest,search,read,knowledge,trace,onDelta,activity,signal,now,onPreview,streamNative});
+  if(modelLed)return companionTurn({store,conversationId,question,history,rawHistory,memory:initialMemory,memoryEngine,dungeonSearch,profile:currentProfile(promptFile,store),selected,mode,requestModel,reserve,canRequest,search,read,knowledge,trace,onDelta,activity,signal,now,onPreview,streamNative,runtime});
   // Explicit compatibility engine for providers without native tool support.
   const recentSources=rawHistory.filter(m=>m.role==="assistant").reverse().flatMap(m=>(m.inference?.sources??[]).filter(s=>s.kind==="notion"||s.kind==="cached-web"));
   const previous=recentSources.filter((s,i)=>recentSources.findIndex(other=>other.id===s.id)===i).slice(0,12);
