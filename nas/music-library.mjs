@@ -56,7 +56,7 @@ async function readBounded(file,cap){
 export async function scanMusicLibrary(root){
   root=resolve(root);
   if(!(await lstat(root)).isDirectory())throw Error("Music root must be a directory");
-  const albums=[];let visited=0,unreadableNfos=0;
+  const albums=[];let visited=0,unreadableNfos=0,bytes=0;
   async function walk(dir,depth){
     if(++visited>MAX_DIRS)throw Error("Music directory limit exceeded");
     const entries=(await readdir(dir,{withFileTypes:true})).filter(e=>!hidden(e.name));
@@ -78,7 +78,10 @@ export async function scanMusicLibrary(root){
       const title=meta?.title||clean(basename(dir));
       if(artist&&title){
         if(albums.length>=MAX_ALBUMS)throw Error("Music album limit exceeded");
-        albums.push({artist,title,year:meta?.year??null,genre:meta?.genre||null,tracks:meta?.tracks||[],source:meta?.artist&&meta?.title?"nfo":"folder"});
+        const entry={artist,title,year:meta?.year??null,genre:meta?.genre||null,tracks:meta?.tracks||[],source:meta?.artist&&meta?.title?"nfo":"folder"};
+        bytes+=Buffer.byteLength(JSON.stringify(entry))+1;
+        if(bytes>MAX_BYTES-1024)throw Error("Music catalog exceeds size limit");
+        albums.push(entry);
       }
     }
     if(depth>=6)return;
