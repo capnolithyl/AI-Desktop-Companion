@@ -284,7 +284,15 @@ export async function companionTurn({store,conversationId,question,history,rawHi
                   if(entry)added.push(entry);
                 }
               }
-              out={status:result.status,sources:added,...(result.status==="completed"?{}:{error:"No public evidence obtained. Do not retry this turn."})};
+              const failureMessages={
+                denied:"The owner denied permission. No public search was executed. Acknowledge the denial explicitly; do not describe it as an empty search result.",
+                expired:"Approval expired without permission. No public search was executed.",
+                cancelled:"The search was cancelled. Do not claim public evidence was obtained.",
+                rejected:"The proposed query was rejected by validation. No public search was executed.",
+                unavailable:"No approved public search is available.",
+                failed:"The approved search failed to retrieve public evidence."
+              };
+              out={status:result.status,sources:added,...(result.status==="completed"?(added.length?{}:{notice:"The approved search completed but returned no usable previews."}):{error:(failureMessages[result.status]??"No public evidence obtained.")+" Do not retry this turn."})};
               activity({title:"Approved private web search",detail:result.status+"; "+added.length+" previews",lines:[]});
             }
           }else if(name==="request_public_search"){
