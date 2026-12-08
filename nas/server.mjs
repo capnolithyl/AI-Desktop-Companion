@@ -1,4 +1,5 @@
 import { createServer } from "node:http";
+import { queryMusicCatalog } from "./music-library.mjs";
 import { readFileSync, existsSync } from "node:fs";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { join, dirname, resolve, extname, sep } from "node:path";
@@ -58,7 +59,7 @@ function workspaceFile(path) {
 function sse(res,kind,value) {
   if (!res.destroyed) res.write("event: "+kind+"\ndata: "+JSON.stringify(value)+"\n\n");
 }
-export function makeServer({store,config,key,promptFile="",maintenanceFile="/data/.mikan-update-maintenance",updates=updateControl(),models=providerSettings({initial:config,db:store.db}),generate=generateReply,research=researchSettings(store.db),search=searchWeb,read=readWeb,knowledge=createKnowledge({db:store.db,read}),hindsight=createHindsight({db:store.db})}) {
+export function makeServer({store,config,key,musicCatalogFile="/data/music-library/catalog.json",promptFile="",maintenanceFile="/data/.mikan-update-maintenance",updates=updateControl(),models=providerSettings({initial:config,db:store.db}),generate=generateReply,research=researchSettings(store.db),search=searchWeb,read=readWeb,knowledge=createKnowledge({db:store.db,read}),hindsight=createHindsight({db:store.db})}) {
   if (typeof key!=="string" || key.length<32) throw new Error("MIKAN_REMOTE_KEY must be at least 32 characters");
   let busy=false,lastReplyAt=0,activeWrites=0,lastInteractionAt=Date.now();
   const maintenance=()=>existsSync(maintenanceFile);
@@ -86,6 +87,11 @@ export function makeServer({store,config,key,promptFile="",maintenanceFile="/dat
       if (req.method==="GET" && path==="/api/health") return json(res,200,{ok:true,service:"mikan-nas",maintenance:maintenance(),idle:!unavailable()&&activeWrites===0&&!hindsight.isWorking()});
       if (!safeEqual(req.headers.authorization?.replace(/^Bearer /i,""),key))
         return json(res,401,{error:"Enter your Mikan NAS access key"});
+      if(path==="/api/music-library"){
+        if(req.method!=="GET")return json(res,405,{error:"Music library is read-only"});
+        try{return json(res,200,await queryMusicCatalog(musicCatalogFile,new URL(req.url,"http://localhost").searchParams));}
+        catch(error){return json(res,error.status===400?400:503,{error:error.status===400?"Invalid music catalog query":"Music catalog not generated or unavailable"});}
+      }
       if(req.method!=="GET"&&req.method!=="HEAD"){
         if(maintenance())return json(res,503,{error:"Mikan is installing an update. Please retry shortly."});
         writing=true;activeWrites++;
