@@ -209,9 +209,9 @@ sudo chown 1000:1000 data/music-library
 sudo chmod 700 data/music-library
 cid=$(sudo docker compose -f compose.yaml -f compose.registry.yaml ps -q mikan)
 image=$(sudo docker inspect -f '{{.Image}}' "$cid")
-sudo docker run --rm --network none --read-only --cap-drop ALL --security-opt no-new-privileges --memory 256m --user 1000:1000 \\
-  -v /volume1/music:/music:ro \\
-  -v /volume1/docker/mikan/nas/data/music-library:/catalog:rw \\
+sudo docker run --rm --network none --read-only --cap-drop ALL --security-opt no-new-privileges --memory 256m --user 1000:1000 \
+  -v /volume1/music:/music:ro \
+  -v /volume1/docker/mikan/nas/data/music-library:/catalog:rw \
   --entrypoint node "$image" /app/nas/music-library.mjs /music /catalog/catalog.json
 ```
 
