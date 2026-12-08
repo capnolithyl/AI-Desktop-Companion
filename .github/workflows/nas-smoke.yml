@@ -44,6 +44,7 @@ jobs:
           node --check nas/build-info.mjs
           node --check nas/beholder-stats.mjs
           node --check nas/server.mjs
+          node --check nas/music-library.mjs
           node --check nas/storage.mjs
           node --check nas/learning.mjs
           node --check nas/hindsight.mjs
@@ -67,7 +68,7 @@ jobs:
           node --check nas/public/app.js
       - name: Run NAS smoke tests
         timeout-minutes: 2
-        run: node --test --test-timeout=20000 nas/tests/nas.test.mjs nas/tests/hindsight.test.mjs nas/tests/hindsight-import.test.mjs nas/tests/memory-auditor.test.mjs nas/tests/arli-only.test.mjs nas/tests/beholder-stats.test.mjs nas/tests/foundation.test.mjs nas/tests/dungeon-files.test.mjs
+        run: node --test --test-timeout=20000 nas/tests/nas.test.mjs nas/tests/hindsight.test.mjs nas/tests/hindsight-import.test.mjs nas/tests/memory-auditor.test.mjs nas/tests/arli-only.test.mjs nas/tests/beholder-stats.test.mjs nas/tests/foundation.test.mjs nas/tests/dungeon-files.test.mjs nas/tests/music-library.test.mjs
       - name: Build shared React workspace and deployment bundle
         run: npm ci && npm run build:nas
       - name: Test shared Brain Lab scenarios and scoring
