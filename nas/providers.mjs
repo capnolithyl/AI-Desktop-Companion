@@ -28,13 +28,13 @@ function remoteError(status) {
 }
 // Export only bounded, allowlisted diagnostic metadata. Never persist raw error text,
 // response bodies, query content, credentials, or arbitrary network headers.
-const failureCodes=new Set(["output-limit","empty-output","incomplete-stream","invalid-agent-stream","invalid-agent-tool-call","incomplete-tool-stream","missing-stream","missing-structured-output","arli-request-in-flight","local-quota","local-minute","local-daily","cooldown","ECONNRESET","ECONNREFUSED","ETIMEDOUT","ENOTFOUND","EAI_AGAIN","UND_ERR_CONNECT_TIMEOUT","UND_ERR_HEADERS_TIMEOUT","UND_ERR_BODY_TIMEOUT","UND_ERR_SOCKET","UND_ERR_ABORTED","ERR_TLS_CERT_ALTNAME_INVALID","CERT_HAS_EXPIRED","invalid_request_error","rate_limit_exceeded","invalid_api_key","model_not_found","context_length_exceeded","insufficient_quota","tool_use_failed","authentication_error","permission_denied","server_error"]);
+const failureCodes=new Set(["request-timeout","output-limit","empty-output","incomplete-stream","invalid-agent-stream","invalid-agent-tool-call","incomplete-tool-stream","missing-stream","missing-structured-output","arli-request-in-flight","local-quota","local-minute","local-daily","cooldown","ECONNRESET","ECONNREFUSED","ETIMEDOUT","ENOTFOUND","EAI_AGAIN","UND_ERR_CONNECT_TIMEOUT","UND_ERR_HEADERS_TIMEOUT","UND_ERR_BODY_TIMEOUT","UND_ERR_SOCKET","UND_ERR_ABORTED","ERR_TLS_CERT_ALTNAME_INVALID","CERT_HAS_EXPIRED","invalid_request_error","rate_limit_exceeded","invalid_api_key","model_not_found","context_length_exceeded","insufficient_quota","tool_use_failed","authentication_error","permission_denied","server_error"]);
 const safeFailureCode=value=>failureCodes.has(value)?value:null;
 const httpStatus=value=>Number.isInteger(value)&&value>=100&&value<=599?value:null;
 export function failureDiagnostic(error,{elapsedMs,timeoutMs,headersMs,firstOutputMs,signal}={}){
   const status=httpStatus(error?.upstreamStatus??error?.status);
   const code=safeFailureCode(error?.providerCode)??safeFailureCode(error?.code)??safeFailureCode(error?.cause?.code);
-  const timeout=error?.name==="TimeoutError"||["ETIMEDOUT","UND_ERR_CONNECT_TIMEOUT","UND_ERR_HEADERS_TIMEOUT","UND_ERR_BODY_TIMEOUT"].includes(code);
+  const timeout=code==="request-timeout"||error?.name==="TimeoutError"||["ETIMEDOUT","UND_ERR_CONNECT_TIMEOUT","UND_ERR_HEADERS_TIMEOUT","UND_ERR_BODY_TIMEOUT"].includes(code);
   const kind=signal?.aborted?"cancelled":timeout?"timeout":status===429?"rate-limit":status===401||status===403?"authentication-or-permission":status===400||status===422?"invalid-request":status===404?"not-found":status>=500?"upstream-error":status?"http-error":code?"inference-or-network":error?.name==="SyntaxError"?"invalid-json":error?.name==="TypeError"?"network-or-response":"unknown";
   const d={kind,httpStatus:status,code};
   for(const [k,v] of Object.entries({elapsedMs,timeoutMs,headersMs,firstOutputMs}))if(Number.isFinite(v)&&v>=0)d[k]=Math.round(v);
@@ -61,8 +61,11 @@ export async function generateReply(args){
   try{return await generateCloudReply(args);}
   finally{arliInFlight=false;}
 }
-async function generateCloudReply({config, system, history, onDelta=()=>{}, onModel=()=>{}, onUsage=()=>{}, onResponse=()=>{}, fetchImpl=fetch, temperature=0.7, maxTokens=4096,signal,structuredTool,agentTools,agentToolChoice="auto",agentThinking=false,agentEffort,rejectTruncated=false,agentStream=false,onAgentText=()=>{},onAgentTools=()=>{},onFirstOutput=()=>{},onTransport=()=>{}}) {
+async function generateCloudReply({config, system, history, onDelta=()=>{}, onModel=()=>{}, onUsage=()=>{}, onResponse=()=>{}, fetchImpl=fetch, temperature=0.7, maxTokens=4096,timeoutMs=120000,allowPartialAgent=false,signal,structuredTool,agentTools,agentToolChoice="auto",agentThinking=false,agentEffort,rejectTruncated=false,agentStream=false,onAgentText=()=>{},onAgentTools=()=>{},onFirstOutput=()=>{},onTransport=()=>{}}) {
   const {provider,model,key} = config;
+  const requestTimeout=provider==="arli"&&[120000,180000,300000,600000].includes(timeoutMs)?timeoutMs:120000;
+  const deadline=AbortSignal.timeout(requestTimeout);
+  const requestSignal=signal?AbortSignal.any([signal,deadline]):deadline;
   const ultra=provider==="nvidia"&&model==="nvidia/nemotron-3-ultra-550b-a55b";
   // Ultra documents enable_thinking and medium_effort in chat_template_kwargs.
   // Only the experimental engine opts into this; legacy callers stay unchanged.
@@ -90,7 +93,7 @@ async function generateCloudReply({config, system, history, onDelta=()=>{}, onMo
       {method:"POST",headers:{"Content-Type":"application/json","x-goog-api-key":key},
         body:JSON.stringify({systemInstruction:{parts:[{text:system}]},contents,
           generationConfig:{maxOutputTokens:maxTokens,temperature,...(structuredTool?{responseMimeType:"application/json"}:{})}}),
-        signal:signal?AbortSignal.any([signal,AbortSignal.timeout(120000)]):AbortSignal.timeout(120000)}
+        signal:requestSignal}
     );
     onResponse({status:response.status,headers:quotaHeaders(response.headers)});
     const raw = await response.text();
@@ -122,7 +125,7 @@ async function generateCloudReply({config, system, history, onDelta=()=>{}, onMo
       // Same model-specific evidence setting used by the desktop NVIDIA adapter.
       ...(effortTemplate&&!structuredTool?{chat_template_kwargs:effortTemplate}:(structuredTool||agentTools)&&ultra?{chat_template_kwargs:agentTools&&agentThinking?{enable_thinking:true}:{enable_thinking:false,force_nonempty_content:true}}:{}),
       messages:[{role:"system",content:system},...history.map(m=>agentTools&&m.role==="tool"?{role:"tool",tool_call_id:m.tool_call_id,content:m.content}:agentTools&&m.role==="assistant"&&m.tool_calls?{role:"assistant",content:m.content??null,tool_calls:m.tool_calls}:{role:m.role,content:m.content})]}),
-    signal:signal?AbortSignal.any([signal,AbortSignal.timeout(120000)]):AbortSignal.timeout(120000)
+    signal:requestSignal
   });
   onResponse({status:response.status,headers:quotaHeaders(response.headers)});
   if (!response.ok) throw await providerHttpError(response);
@@ -133,7 +136,12 @@ async function generateCloudReply({config, system, history, onDelta=()=>{}, onMo
     if(message?.content||message?.tool_calls?.length)onFirstOutput();
     onUsage({finishReason:finish,outputTokens:tokenCount(data.usage?.completion_tokens),reasoningTokens:tokenCount(data.usage?.completion_tokens_details?.reasoning_tokens),maxTokens,...(effort||groq||cerebras?{reasoningEffort:effort??groqEffort}:{}),inputTokens:tokenCount(data.usage?.prompt_tokens)});
     if(typeof data.model==="string"&&data.model.length<=160&&/^[\w./:-]+$/.test(data.model)&&!data.model.includes(key))onModel(data.model);
-    if(finish==="length")throw Object.assign(inferenceError("output-limit"),agentTools&&typeof message?.content==="string"&&!message?.tool_calls?.length?{partial:message.content.trim().slice(0,60000)}:{});
+    if(finish==="length"){
+      const partial=agentTools&&typeof message?.content==="string"&&!message?.tool_calls?.length?message.content.trim().slice(0,60000):"";
+      if(allowPartialAgent&&provider==="arli"&&partial&&!message?.tool_calls)return {content:partial,toolCalls:[],truncated:true};
+      if(allowPartialAgent&&provider==="arli"&&partial&&Array.isArray(message?.tool_calls)&&message.tool_calls.length===0)return {content:partial,toolCalls:[],truncated:true};
+      throw Object.assign(inferenceError("output-limit"),partial?{partial}:{});
+    }
     if(agentTools){
       const calls=Array.isArray(message?.tool_calls)?message.tool_calls:[];
       if(calls.length>6||calls.some(c=>typeof c.id!=="string"||c.id.length>200||c.type!=="function"||typeof c.function?.name!=="string"||typeof c.function?.arguments!=="string"||c.function.arguments.length>32000)||new Set(calls.map(c=>c.id)).size!==calls.length)throw inferenceError("invalid-agent-tool-call");
@@ -206,7 +214,10 @@ async function generateCloudReply({config, system, history, onDelta=()=>{}, onMo
   onUsage({finishReason,outputTokens,reasoningTokens,maxTokens,sawDone,...(effort||groq||cerebras?{reasoningEffort:effort??groqEffort}:{}),inputTokens});
   if(agentTools){
     if(!sawDone&&!finishReason)throw inferenceError("incomplete-stream");
-    if(finishReason==="length")throw inferenceError("output-limit");
+    if(finishReason==="length"){
+      if(allowPartialAgent&&provider==="arli"&&!assembled.size&&result.trim())return {content:result.trim(),toolCalls:[],truncated:true};
+      throw inferenceError("output-limit");
+    }
     const calls=[...assembled.entries()].sort((a,b)=>a[0]-b[0]).map(([,c])=>c);
     if(calls.some(c=>!c.id||!c.function.name)||new Set(calls.map(c=>c.id)).size!==calls.length||finishReason==="tool_calls"&&!calls.length)throw inferenceError("invalid-agent-tool-call");
     if(calls.length&&!["tool_calls","stop","function_call"].includes(finishReason))throw inferenceError("incomplete-tool-stream");

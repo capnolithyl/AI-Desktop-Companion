@@ -1525,9 +1525,15 @@ test("NAS message retry is idempotent across provider failures, lost replies and
     const first=await send({messageId:"retry-test-user",expectedLastMessageId:null});const failedStream=await first.text();assert.match(failedStream,/: connected/);assert.match(failedStream,/event: error/);
     assert.deepEqual(store.messages(c.id).map(m=>[m.id,m.role]),[["retry-test-user","user"]]);
     assert.equal(store.messages(c.id)[0].inference.outcome,"failed");
+    const secondFailure=await send({messageId:"retry-test-user"});assert.match(await secondFailure.text(),/event: error/);
+    const retryMetadata=store.messages(c.id)[0].inference;
+    assert.equal(retryMetadata.outcome,"failed");assert.equal(retryMetadata.previousAttempts.length,1);
+    assert.equal(retryMetadata.previousAttempts[0].outcome,"failed");
     fail=false;
     const recovered=await send({messageId:"retry-test-user"});assert.match(await recovered.text(),/event: done/);
     const saved=store.messages(c.id);assert.equal(saved.length,2);assert.equal(saved[1].content,"Recovered");assert.equal(saved[0].inference,undefined);
+    assert.equal(saved[1].inference.previousAttempts.length,2);
+    assert.ok(saved[1].inference.previousAttempts.every(attempt=>attempt.outcome==="failed"&&Number.isFinite(attempt.failedAt)));
     const after=calls;
     const repeated=await send({messageId:"retry-test-user",expectedLastMessageId:null});const stream=await repeated.text();assert.match(stream,/event: done/);assert.ok(stream.includes(saved[1].id));assert.equal(calls,after);
     assert.equal((await send({messageId:"retry-test-user",text:"Different text"})).status,409);
@@ -2087,4 +2093,74 @@ test("Arli catalog survives provider settings restart and preserves cache on fai
   assert.ok(!changed.view().providers.find(p=>p.provider==="arli").models.includes("Example-Arli-Model"));
   assert.equal(store.db.prepare("SELECT count(*) AS n FROM nas_arli_catalog").get().n,0);
  }finally{store.db.close();}
+});
+
+test("Arli foreground budgets default to 16k and five minutes; validated settings persist",()=>{
+  const store=openStore(":memory:"),dir=mkdtempSync(join(tmpdir(),"mikan-arli-budget-"));
+  const options={db:store.db,file:join(dir,"providers.json"),env:{MIKAN_PROVIDER:"arli",ARLIAI_API_KEY:"synthetic-arli-key"}};
+  try{
+    const models=providerSettings(options);
+    assert.equal(models.active().arliCompletionTokens,16384);
+    assert.equal(models.active().arliTimeoutSeconds,300);
+    assert.equal(models.view().arliCompletionTokens,16384);
+    assert.equal(models.view().arliTimeoutSeconds,300);
+    for(const patch of [{provider:"arli",arliCompletionTokens:0},{provider:"arli",arliTimeoutSeconds:999},{provider:"nvidia",arliCompletionTokens:8192}]){
+      assert.throws(()=>models.save(patch),{status:400});
+    }
+    models.save({provider:"arli",arliCompletionTokens:8192,arliTimeoutSeconds:600});
+    const reopened=providerSettings(options);
+    assert.equal(reopened.active().arliCompletionTokens,8192);
+    assert.equal(reopened.active().arliTimeoutSeconds,600);
+  }finally{store.db.close();rmSync(dir,{recursive:true,force:true});}
+});
+test("Arli partial agent prose is retained only when explicitly enabled and no tool call is incomplete",async()=>{
+  const config={provider:"arli",model:"test",key:"synthetic-arli-key"};
+  const tool={type:"function",function:{name:"read_dungeon",parameters:{type:"object"}}};
+  const base={config,system:"test",history:[],agentTools:[tool],maxTokens:16384,timeoutMs:300000,allowPartialAgent:true};
+  const partial=await generateReply({...base,fetchImpl:async(_url,opts)=>{
+    assert.equal(JSON.parse(opts.body).max_completion_tokens,16384);
+    return Response.json({choices:[{finish_reason:"length",message:{content:"Useful incomplete prose."}}],usage:{completion_tokens:16384}});
+  }});
+  assert.deepEqual(partial,{content:"Useful incomplete prose.",toolCalls:[],truncated:true});
+  const call={id:"bad",type:"function",function:{name:"read_dungeon",arguments:"{"}};
+  await assert.rejects(generateReply({...base,fetchImpl:async()=>Response.json({choices:[{finish_reason:"length",message:{content:"A preamble",tool_calls:[call]}}]})}),{code:"output-limit"});
+  await assert.rejects(generateReply({...base,fetchImpl:async()=>Response.json({choices:[{finish_reason:"length",message:{content:""}}]})}),{code:"output-limit"});
+  await assert.rejects(generateReply({...base,allowPartialAgent:false,fetchImpl:async()=>Response.json({choices:[{finish_reason:"length",message:{content:"Partial prose"}}]})}),{code:"output-limit"});
+  const stream=delta=>new Response("data: "+JSON.stringify({choices:[{delta,finish_reason:"length"}]})+"\n\ndata: [DONE]\n\n",{headers:{"content-type":"text/event-stream"}});
+  assert.deepEqual(await generateReply({...base,agentStream:true,fetchImpl:async()=>stream({content:"Some prose"})}),{content:"Some prose",toolCalls:[],truncated:true});
+  await assert.rejects(generateReply({...base,agentStream:true,fetchImpl:async()=>stream({content:"Preamble",tool_calls:[{index:0,id:"bad",function:{name:"read_dungeon",arguments:"{"}}]})}),{code:"output-limit"});
+});
+test("foreground Arli private agent uses configured completion budget and marks retained prose incomplete",async()=>{
+  const store=openStore(":memory:");
+  try{
+    const {executeNasTurn}=await import("../turn.mjs");
+    const chat=store.newConversation(),question="Beholder recovery";
+    store.append(chat.id,"user",question);
+    const events=[];
+    const result=await executeNasTurn({store,conversationId:chat.id,question,mode:"off",selected:{provider:"arli",model:"test",historyChars:32000,arliCompletionTokens:8192},foundationLoader:()=>({guardian:"G",keeper:"K",bytes:2}),reserve:()=>{},canRequest:()=>true,activity:e=>events.push(e),
+      dungeonFiles:()=>{throw Error("Must not execute");},
+      requestModel:async p=>{
+        assert.equal(p.maxTokens,8192);assert.equal(p.allowPartialAgent,true);
+        return {content:"Partial prose.",toolCalls:[],truncated:true};
+      }});
+    assert.match(result.answer,/Partial prose\./);
+    assert.match(result.answer,/Response cut short/);assert.equal(result.researched.truncated,true);
+    assert.ok(events.some(e=>e.title==="Companion answer truncated"));
+  }finally{store.db.close();}
+});
+test("foreground timeout has a specific diagnostic and uses selected Arli limit",async()=>{
+  const store=openStore(":memory:"),key="0123456789abcdef0123456789abcdef";
+  const models=providerSettings({db:store.db,initial:{provider:"arli",model:"test",key:"synthetic-arli-key"},env:{MIKAN_INFERENCE_PROVIDER_LOCK:"arli"}});
+  const server=makeServer({store,key,models,config:models.active(),generate:async args=>{
+    assert.equal(args.timeoutMs,300000);throw new DOMException("private upstream detail","TimeoutError");
+  }});
+  await new Promise(resolve=>server.listen(0,"127.0.0.1",resolve));
+  try{
+    const chat=store.newConversation(),url="http://127.0.0.1:"+server.address().port+"/api/chat";
+    const res=await fetch(url,{method:"POST",headers:{Authorization:"Bearer "+key,"Content-Type":"application/json"},body:JSON.stringify({conversationId:chat.id,text:"Hello",messageId:"timeout-test",expectedLastMessageId:null})});
+    const body=await res.text();assert.match(body,/300 seconds/);assert.doesNotMatch(body,/private upstream detail/);
+    const failure=store.messages(chat.id)[0].inference;
+    assert.equal(failure.errorCode,"request-timeout");assert.equal(failure.requestTimeoutMs,300000);
+    assert.equal(failure.timing.stages.at(-1).errorCode,"request-timeout");
+  }finally{await new Promise(resolve=>server.close(resolve));store.db.close();}
 });
