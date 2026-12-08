@@ -2148,19 +2148,26 @@ test("foreground Arli private agent uses configured completion budget and marks 
     assert.ok(events.some(e=>e.title==="Companion answer truncated"));
   }finally{store.db.close();}
 });
-test("foreground timeout has a specific diagnostic and uses selected Arli limit",async()=>{
+test("foreground progress timeouts use selected Arli limits and distinct safe diagnostics",async()=>{
   const store=openStore(":memory:"),key="0123456789abcdef0123456789abcdef";
   const models=providerSettings({db:store.db,initial:{provider:"arli",model:"test",key:"synthetic-arli-key"},env:{MIKAN_INFERENCE_PROVIDER_LOCK:"arli"}});
+  models.save({provider:"arli",arliFirstOutputSeconds:45,arliStreamIdleSeconds:120});
+  let code="first-output-timeout";
   const server=makeServer({store,key,models,config:models.active(),generate:async args=>{
-    assert.equal(args.timeoutMs,300000);throw new DOMException("private upstream detail","TimeoutError");
+    assert.deepEqual(args.progressTimeouts,{firstOutputMs:45000,idleMs:120000});
+    throw Object.assign(Error("private upstream detail"),{code});
   }});
   await new Promise(resolve=>server.listen(0,"127.0.0.1",resolve));
   try{
-    const chat=store.newConversation(),url="http://127.0.0.1:"+server.address().port+"/api/chat";
-    const res=await fetch(url,{method:"POST",headers:{Authorization:"Bearer "+key,"Content-Type":"application/json"},body:JSON.stringify({conversationId:chat.id,text:"Hello",messageId:"timeout-test",expectedLastMessageId:null})});
-    const body=await res.text();assert.match(body,/300 seconds/);assert.doesNotMatch(body,/private upstream detail/);
-    const failure=store.messages(chat.id)[0].inference;
-    assert.equal(failure.errorCode,"request-timeout");assert.equal(failure.requestTimeoutMs,300000);
-    assert.equal(failure.timing.stages.at(-1).errorCode,"request-timeout");
+    const url="http://127.0.0.1:"+server.address().port+"/api/chat";
+    for(const [errorCode,message] of [["first-output-timeout",/No model output arrived within 45 seconds/],["stream-idle-timeout",/Model output stalled for 120 seconds/]]){
+      code=errorCode;
+      const chat=store.newConversation();
+      const res=await fetch(url,{method:"POST",headers:{Authorization:"Bearer "+key,"Content-Type":"application/json"},body:JSON.stringify({conversationId:chat.id,text:"Hello",messageId:"timeout-"+code,expectedLastMessageId:null})});
+      const body=await res.text();assert.match(body,message);assert.doesNotMatch(body,/private upstream detail/);
+      const failure=store.messages(chat.id)[0].inference;
+      assert.equal(failure.errorCode,errorCode);assert.equal(failure.firstOutputTimeoutMs,45000);assert.equal(failure.streamIdleTimeoutMs,120000);
+      assert.equal(failure.timing.stages.at(-1).errorCode,errorCode);
+    }
   }finally{await new Promise(resolve=>server.close(resolve));store.db.close();}
 });
