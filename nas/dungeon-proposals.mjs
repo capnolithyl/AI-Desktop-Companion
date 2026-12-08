@@ -20,6 +20,9 @@ function legacyFileName(title,id){
 function readableStem(title){
   let value=title.normalize("NFC").replace(/[–—]/g,"-").replace(/[<>:"/\\|?*]/g," ").replace(/[\x00-\x1f\x7f]/g," ").replace(/\s+/g," ").replace(/^[.\s]+|[.\s]+$/g,"").trim().replace(/\.md$/i,"").replace(/[.\s]+$/g,"");
   value=Array.from(value).slice(0,80).join("").replace(/[.\s]+$/g,"")||"Mikan note";
+  // Reserve enough UTF-8 bytes for the full collision suffix on NAS filesystems.
+  while(Buffer.byteLength(value)>180)value=Array.from(value).slice(0,-1).join("");
+  value=value.replace(/[.\s]+$/g,"")||"Mikan note";
   if(/^(?:con|prn|aux|nul|com[1-9¹²³]|lpt[1-9¹²³])(?:\.|$)/i.test(value))value="Note - "+value;
   return value;
 }
@@ -44,6 +47,9 @@ function outputDirectory(root){
 function publish(root,row){
   const dir=outputDirectory(root);
   if(!dir)throw fail(409,"Approved Drafts mount is not available");
+  // Refuse a new case-insensitive conflict introduced after staging.
+  try{if(readdirSync(dir).some(name=>name!==row.filename&&nameKey(name)===nameKey(row.filename)))throw Error("collision");}
+  catch{throw fail(409,"Draft filename conflicts with an existing file or could not be checked; no file was changed");}
   const target=join(dir,row.filename),temp=join(dir,".mikan-"+randomUUID()+".tmp");
   const exact=()=>{
     let fd;
