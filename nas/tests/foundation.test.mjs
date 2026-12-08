@@ -139,7 +139,7 @@ test("private agent with only Dungeon configured does not fall back to other mem
  test("opt-in approved private search combines public previews with Dungeon without enabling ordinary web tools",async()=>{
   const store=openStore(":memory:");
   try{
-    const chat=store.newConversation(),question="Compare my documented hardware with a public model.";
+    const chat=store.newConversation(),question="Compare my documented hardware with a public model. Request my approval before searching. If I deny the request, do not search.";
     store.append(chat.id,"user",question);
     let calls=0,approved=0;const forbidden=()=>{throw Error("unexpected public web operation");};
     const tool=(name,args,id)=>({id,type:"function",function:{name,arguments:JSON.stringify(args)}});
@@ -151,7 +151,7 @@ test("private agent with only Dungeon configured does not fall back to other mem
       requestModel:async args=>{
         calls++;assert.match(args.system,/PRIVATE_KEEPER/);assert.equal(isFoundationChat(store.db,chat.id),true);
         const names=args.agentTools.map(t=>t.function.name);assert.ok(!names.includes("search_web")&&!names.includes("read_webpage"));
-        if(calls===1){assert.ok(names.includes("request_public_search"));return {toolCalls:[tool("read_dungeon",{query:"hardware"},"d"),tool("request_public_search",{query:"public model requirements"},"s"),tool("search_web",{query:"PRIVATE_KEEPER"},"blocked")],content:""};}
+        if(calls===1){assert.ok(names.includes("request_public_search"));assert.match(args.system,/ordinary tools disabled; one owner-approved search proposal available/);assert.match(args.system,/Tools offered for this turn: [^\n]*request_public_search/);assert.match(args.system,/If the owner actually asks not to search, do not propose one/);return {toolCalls:[tool("read_dungeon",{query:"hardware"},"d"),tool("request_public_search",{query:"public model requirements"},"s"),tool("search_web",{query:"PRIVATE_KEEPER"},"blocked")],content:""};}
         assert.match(JSON.stringify(args.history),/PRIVATE_HARDWARE/);assert.match(JSON.stringify(args.history),/Public requirements/);
         assert.ok(!names.includes("request_public_search"));return {toolCalls:[],content:"Compared private hardware to public preview [1]."};
       }});
