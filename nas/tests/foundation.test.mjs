@@ -135,3 +135,26 @@ test("private agent with only Dungeon configured does not fall back to other mem
     assert.equal(calls,1);assert.equal(result.memory.engine,"foundation-only");
   }finally{store.db.close();}
 });
+
+ test("opt-in approved private search combines public previews with Dungeon without enabling ordinary web tools",async()=>{
+  const store=openStore(":memory:");
+  try{
+    const chat=store.newConversation(),question="Compare my documented hardware with a public model.";
+    store.append(chat.id,"user",question);
+    let calls=0,approved=0;const forbidden=()=>{throw Error("unexpected public web operation");};
+    const tool=(name,args,id)=>({id,type:"function",function:{name,arguments:JSON.stringify(args)}});
+    const r=await executeNasTurn({store,conversationId:chat.id,question,selected:{provider:"arli",model:"test",historyChars:32000},mode:"off",
+      foundationLoader:()=>({guardian:"PRIVATE_GUARDIAN",keeper:"PRIVATE_KEEPER",bytes:30}),
+      reserve:()=>{},canRequest:()=>true,search:forbidden,read:forbidden,
+      dungeonFiles:async()=>({returnedFiles:1,omittedFiles:0,unavailableFiles:0,files:[{markdown:"PRIVATE_HARDWARE"}]}),
+      privateSearch:async query=>{approved++;assert.equal(query,"public model requirements");return {status:"completed",results:[{url:"https://example.com/model",title:"Public model",content:"Public requirements"}]};},
+      requestModel:async args=>{
+        calls++;assert.match(args.system,/PRIVATE_KEEPER/);assert.equal(isFoundationChat(store.db,chat.id),true);
+        const names=args.agentTools.map(t=>t.function.name);assert.ok(!names.includes("search_web")&&!names.includes("read_webpage"));
+        if(calls===1){assert.ok(names.includes("request_public_search"));return {toolCalls:[tool("read_dungeon",{query:"hardware"},"d"),tool("request_public_search",{query:"public model requirements"},"s"),tool("search_web",{query:"PRIVATE_KEEPER"},"blocked")],content:""};}
+        assert.match(JSON.stringify(args.history),/PRIVATE_HARDWARE/);assert.match(JSON.stringify(args.history),/Public requirements/);
+        assert.ok(!names.includes("request_public_search"));return {toolCalls:[],content:"Compared private hardware to public preview [1]."};
+      }});
+    assert.equal(approved,1);assert.equal(calls,2);assert.equal(r.researched.foundationUsed,true);assert.equal(r.researched.dungeonUsed,true);assert.equal(r.researched.local,true);assert.equal(r.researched.sources[0].url,"https://example.com/model");
+  }finally{store.db.close();}
+});

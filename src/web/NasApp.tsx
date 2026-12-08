@@ -14,7 +14,7 @@ import {AVATAR_BACKGROUNDS} from "../avatar-background";
 import {PortraitContextMenu,type PortraitMenuItem} from "../PortraitContextMenu";
 import {reactionFromReply,type AvatarReaction,type AvatarReactionKind} from "../avatar-reactions";
 import {DEFAULT_COMPANION_PROFILE,importCompanionProfile,exportCompanionProfile,type CompanionProfile} from "../companion-profile";
-import {NasClient,type NasMessage,type NasChat,type LibrarySnapshot,type NasStatus,type LearningStatus,type LearningSettings,type LearningEvent} from "./nas-client";
+import {NasClient,type NasMessage,type NasChat,type LibrarySnapshot,type NasStatus,type PrivateSearchApproval,type LearningStatus,type LearningSettings,type LearningEvent} from "./nas-client";
 import {MemoryPanel} from "../MemoryPanel";
 import {NasLearningReviews} from "./NasLearningReviews";
 import {NasUpdates} from "./NasUpdates";
@@ -58,7 +58,7 @@ function downloadProfile(profile:CompanionProfile){
   const a=document.createElement("a");a.href=url;a.download="mikan-companion-profile.json";document.body.appendChild(a);a.click();a.remove();window.setTimeout(()=>URL.revokeObjectURL(url),1000);
 }
 function openLink(href:string){try{const url=new URL(href);if(["https:","http:"].includes(url.protocol))window.open(url.href,"_blank","noopener,noreferrer");}catch{/* Reject invalid URLs. */}}
-type ChatAttempt={conversationId:string;messageId:string;text:string;expectedLastMessageId?:string|null};
+type ChatAttempt={conversationId:string;messageId:string;text:string;expectedLastMessageId?:string|null;privateSearch?:boolean};
 function newMessageId(){return Array.from(crypto.getRandomValues(new Uint8Array(16)),byte=>byte.toString(16).padStart(2,"0")).join("");}
 async function copyMessageText(text:string){
   if(navigator.clipboard?.writeText){
@@ -106,6 +106,9 @@ export function NasApp(){
   const [active,setActive]=useState<string|null>(null);
   const [input,setInput]=useState("");
   const [busy,setBusy]=useState(false);
+  const [allowPrivateSearch,setAllowPrivateSearch]=useState(false);
+  const [privateSearchApproval,setPrivateSearchApproval]=useState<PrivateSearchApproval|null>(null);
+  const [decidingSearch,setDecidingSearch]=useState(false);
   const [saving,setSaving]=useState(false);
   const [page,setPage]=useState<Page>("chat");
   const [mobileView,setMobileView]=useState<MobileView>("chat");
@@ -334,9 +337,9 @@ export function NasApp(){
     finally{setStopping(false);}
   };
   const runAttempt=async(attempt:ChatAttempt)=>{
-    const {conversationId:id,messageId,text,expectedLastMessageId}=attempt;
+    const {conversationId:id,messageId,text,expectedLastMessageId,privateSearch}=attempt;
     if(id!==active||busy||switching||inFlight.current)return;
-    inFlight.current=true;setBusy(true);setNotice("");setFailedAttempt(null);
+    inFlight.current=true;setBusy(true);setNotice("");setFailedAttempt(null);setPrivateSearchApproval(null);
     const controller=new AbortController();chatAbort.current=controller;
     const stamp=Date.now(),pending="nas-pending-"+messageId;
     setMessages(previous=>{
@@ -346,7 +349,7 @@ export function NasApp(){
     });
     let full="",saved:NasMessage|undefined;
     try{
-      saved=await client.chat(id,text,delta=>{full+=delta;setMessages(previous=>previous.map(m=>m.id===pending?{...m,content:full}:m));},{messageId,expectedLastMessageId},preview=>{full=preview;setMessages(previous=>previous.map(m=>m.id===pending?{...m,content:full}:m));},controller.signal);
+      saved=await client.chat(id,text,delta=>{full+=delta;setMessages(previous=>previous.map(m=>m.id===pending?{...m,content:full}:m));},{messageId,expectedLastMessageId,privateSearch},preview=>{full=preview;setMessages(previous=>previous.map(m=>m.id===pending?{...m,content:full}:m));},controller.signal,setPrivateSearchApproval);
       const reply=saved;
       setMessages(previous=>previous.map(m=>m.id===pending?reply:m));
       const kind=reactionFromReply(reply.content);if(kind)setReaction({kind,serial:++serial.current,source:"reply"});
@@ -368,7 +371,7 @@ export function NasApp(){
         }
       }catch{/* Retain the known reply or retry identity when the network is still unavailable. */}
       try{const list=await client.chats(AbortSignal.timeout(8000));if(mounted.current)setChats(list);}catch{/* Conversation refresh is independent of message recovery. */}
-      chatAbort.current=null;inFlight.current=false;setBusy(false);
+      setPrivateSearchApproval(null);chatAbort.current=null;inFlight.current=false;setBusy(false);
       try{const live=await client.status();if(mounted.current)setStatus(live);}catch{/* Lightweight operation poll will recover. */}
     }
   };
@@ -376,8 +379,16 @@ export function NasApp(){
     event?.preventDefault();
     const text=input.trim(),id=active;
     if(!text||!id||busy||switching||inFlight.current)return;
-    setInput("");
-    await runAttempt({conversationId:id,messageId:newMessageId(),text,expectedLastMessageId:messages.at(-1)?.id??null});
+    const privateSearch=allowPrivateSearch&&status?.privateSearchAvailable===true;
+    setInput("");setAllowPrivateSearch(false);
+    await runAttempt({conversationId:id,messageId:newMessageId(),text,expectedLastMessageId:messages.at(-1)?.id??null,privateSearch});
+  };
+  const decideSearch=async(approve:boolean)=>{
+    if(!privateSearchApproval||decidingSearch)return;
+    setDecidingSearch(true);
+    try{await client.decidePrivateSearch(privateSearchApproval,approve);setPrivateSearchApproval(null);}
+    catch(error){report(error);}
+    finally{setDecidingSearch(false);}
   };
   const exportFacts=async()=>{
     const snapshot=await client.library();
@@ -445,7 +456,7 @@ export function NasApp(){
       transcript={<>{!messages.length&&<div className="workspace-greeting"><PawPrint size={42}/><strong>Ready for a little conversation?</strong><span>Beholder is awake.</span></div>}
         {messages.map(message=><Bubble key={message.id} message={message} latest={message.id===latest} busy={busy} onCopyError={report}/>)}
         {(notice||retryAttempt)&&<div className="workspace-system-feedback nas-reply-feedback" role="status"><Sparkles size={18}/><span>{notice||"Mikan hasn't answered this message yet."}</span>{retryAttempt&&<button type="button" className="nas-reply-retry" disabled={busy||switching} onClick={()=>void runAttempt(retryAttempt)}><RefreshCw size={16}/> Retry</button>}</div>}</>}
-      composer={<div className="nas-composer-stack">{!!status?.reasoningOptions?.length&&<div className="nas-thinking-row"><label className="nas-thinking-select"><Brain size={14}/><span>Thinking effort</span><select aria-label="Thinking effort" value={status.reasoningEffort??""} disabled={busy||switching||!!status.busy} onChange={e=>void switchEffort(e.target.value as ReasoningEffort)}>{status.reasoningOptions.map(effort=><option key={effort} value={effort}>{({auto:"Auto",none:"Off",low:"Low",medium:"Medium",high:"High"})[effort]}</option>)}</select></label></div>}<form className="input-row" onSubmit={event=>void send(event)}>
+      composer={<div className="nas-composer-stack">{privateSearchApproval&&<div className="workspace-system-feedback nas-private-search-approval" role="group" aria-label="Approve public search" style={{display:"grid",gap:"0.5rem",overflowWrap:"anywhere"}}><strong>Allow this public search?</strong><small>Only the exact query below will be sent to {privateSearchApproval.destination}. Your private context stays out of the search request. Expires after 90 seconds.</small><code style={{whiteSpace:"pre-wrap",unicodeBidi:"plaintext"}}>{privateSearchApproval.query}</code><div style={{display:"flex",gap:"0.5rem",flexWrap:"wrap"}}><button type="button" className="nas-reply-retry" disabled={decidingSearch} onClick={()=>void decideSearch(true)}>Approve exact query</button><button type="button" className="nas-reply-retry" disabled={decidingSearch} onClick={()=>void decideSearch(false)}>Deny</button></div></div>}{status?.privateSearchAvailable&&<label className="nas-thinking-select"><input type="checkbox" checked={allowPrivateSearch} disabled={busy||switching||!!status.busy} onChange={e=>setAllowPrivateSearch(e.target.checked)}/><span>Offer approved public search for next message</span></label>}{!!status?.reasoningOptions?.length&&<div className="nas-thinking-row"><label className="nas-thinking-select"><Brain size={14}/><span>Thinking effort</span><select aria-label="Thinking effort" value={status.reasoningEffort??""} disabled={busy||switching||!!status.busy} onChange={e=>void switchEffort(e.target.value as ReasoningEffort)}>{status.reasoningOptions.map(effort=><option key={effort} value={effort}>{({auto:"Auto",none:"Off",low:"Low",medium:"Medium",high:"High"})[effort]}</option>)}</select></label></div>}<form className="input-row" onSubmit={event=>void send(event)}>
         <textarea aria-label="Message Mikan" rows={2} placeholder="Message Mikan…" maxLength={4000} value={input} onChange={event=>setInput(event.target.value)}
           onKeyDown={event=>{if(event.key==="Enter"&&!event.shiftKey&&!event.nativeEvent.isComposing){event.preventDefault();void send();}}}/>
         {canStop?<button className="send-button chat-paw-send" type="button" aria-label="Stop reply" title="Stop reply" disabled={stopping||status?.activeChat?.stopping} onClick={()=>void stopCurrent()}><Square size={20}/></button>:<button className="send-button chat-paw-send" type="submit" aria-label="Send message" disabled={busy||switching||!!status?.busy||!input.trim()}>{busy?<LoaderCircle className="spin" size={20}/>:<WorkspaceSendPaw/>}</button>}
