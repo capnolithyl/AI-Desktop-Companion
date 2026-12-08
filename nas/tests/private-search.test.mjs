@@ -1,11 +1,30 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import {createPrivateSearchGate} from "../private-search.mjs";
+import {openStore} from "../storage.mjs";
 function fixture(options={}){
   const requests=[],pending=[],controller=new AbortController();
   const gate=createPrivateSearchGate({search:async(...args)=>{requests.push(args);return [{title:"Public result"}];},validate:query=>({search:true,query:query.trim()}),secretCheck:value=>value.includes("SECRET"),onPending:v=>pending.push(v),signal:controller.signal,...options});
   return {gate,requests,pending,controller};
 }
+test("message offer indicator survives reload and inference diagnostics without marking ordinary messages",()=>{
+  const store=openStore(":memory:");
+  try{
+    const {id}=store.newConversation();
+    const offered=store.append(id,"user","public facts",null,"offer",{privateSearchOffered:true});
+    const ordinary=store.append(id,"user","private chat",null,"ordinary");
+    const reply=store.append(id,"assistant","reply",null,"reply",{privateSearchOffered:true});
+    assert.equal(offered.privateSearchOffered,true);
+    assert.equal(ordinary.privateSearchOffered,undefined);
+    assert.equal(reply.privateSearchOffered,undefined);
+    store.recordInference(offered.id,{outcome:"failed"});
+    const messages=store.messages(id);
+    assert.equal(messages[0].privateSearchOffered,true);
+    assert.deepEqual(messages[0].inference,{outcome:"failed"});
+    assert.equal(messages[1].privateSearchOffered,undefined);
+    assert.equal(messages[2].privateSearchOffered,undefined);
+  }finally{store.db.close();}
+});
 test("one exact displayed query, no network before matching approval or on replay",async()=>{
   const {gate,requests,pending}=fixture();
   const work=gate.request("  public hardware facts  ");
