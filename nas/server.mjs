@@ -19,6 +19,7 @@ import {researchSettings,searchWeb,readWeb} from "./research.mjs";
 import {createKnowledge} from "./knowledge.mjs";
 import {createHindsight,createHindsightClient,createHindsightRouter} from "./hindsight.mjs";
 import {createDungeonSearch} from "./dungeon.mjs";
+import {createDungeonFileSearch,dungeonByteBudget} from "./dungeon-files.mjs";
 import {containsCredential,redactCredentials} from "./companion-agent.mjs";
 import {createFoundationLoader,foundationPlan,isFoundationChat} from "./foundation.mjs";
 
@@ -65,7 +66,7 @@ function workspaceFile(path) {
 function sse(res,kind,value) {
   if (!res.destroyed) res.write("event: "+kind+"\ndata: "+JSON.stringify(value)+"\n\n");
 }
-export function makeServer({store,config,key,promptFile="",maintenanceFile="/data/.mikan-update-maintenance",updates=updateControl(),models=providerSettings({initial:config,db:store.db}),generate=generateReply,research=researchSettings(store.db,{defaultEngine:"legacy"}),search=searchWeb,read=readWeb,knowledge=createKnowledge({db:store.db,read}),memoryIdleMs=90000,memoryPollMs=15000,hindsight=createHindsight({db:store.db}),dungeonSearch,foundationLoader}) {
+export function makeServer({store,config,key,promptFile="",maintenanceFile="/data/.mikan-update-maintenance",updates=updateControl(),models=providerSettings({initial:config,db:store.db}),generate=generateReply,research=researchSettings(store.db,{defaultEngine:"legacy"}),search=searchWeb,read=readWeb,knowledge=createKnowledge({db:store.db,read}),memoryIdleMs=90000,memoryPollMs=15000,hindsight=createHindsight({db:store.db}),dungeonSearch,foundationLoader,dungeonFiles}) {
   if (typeof key!=="string" || key.length<32) throw new Error("MIKAN_REMOTE_KEY must be at least 32 characters");
   let busy=false,lastInteractionAt=Date.now(),activeWrites=0,memoryTask=null,memoryAbort=null,memoryProvider=null,activeChat=null;
   const maintenance=()=>existsSync(maintenanceFile);
@@ -435,7 +436,7 @@ export function makeServer({store,config,key,promptFile="",maintenanceFile="/dat
           res.flushHeaders();res.write(": connected\n\n");
           heartbeat=setInterval(()=>{if(!res.destroyed&&!res.writableEnded)res.write(": keepalive\n\n");},10000);
           res.once("close",()=>clearInterval(heartbeat));
-          const {answer,memory,researched}=await executeNasTurn({store,conversationId,question,selected,mode,promptFile,requestModel,trace,signal,foundationLoader,publicAgent:research.engine()==="native",search,read:(url,opts)=>knowledge.cachedRead(url,opts),knowledge,dungeonSearch:models.inferenceProviderLock==="arli"&&hindsight.backend?.()==="local"?dungeonSearch:undefined,privateMemoryEngine:models.inferenceProviderLock==="arli"&&hindsight.backend?.()==="local"&&hindsight.config().mode==="hindsight"?args=>hindsight.context(args):undefined,memoryEngine:hindsight.config().mode==="hindsight"?args=>hindsight.context(args):undefined,retrievalStrategy:hindsight.config().retrievalStrategy,
+          const {answer,memory,researched}=await executeNasTurn({store,conversationId,question,selected,mode,promptFile,requestModel,trace,signal,foundationLoader,dungeonFiles:models.inferenceProviderLock==="arli"?dungeonFiles:undefined,runtime:{memoryMode:hindsight.config().mode,memoryBackend:hindsight.backend?.()??"legacy"},publicAgent:research.engine()==="native",search,read:(url,opts)=>knowledge.cachedRead(url,opts),knowledge,dungeonSearch:models.inferenceProviderLock==="arli"&&hindsight.backend?.()==="local"?dungeonSearch:undefined,privateMemoryEngine:models.inferenceProviderLock==="arli"&&hindsight.backend?.()==="local"&&hindsight.config().mode==="hindsight"?args=>hindsight.context(args):undefined,memoryEngine:hindsight.config().mode==="hindsight"?args=>hindsight.context(args):undefined,retrievalStrategy:hindsight.config().retrievalStrategy,
             canRequest:(slots=1)=>models.available(selected.provider,slots),reserve:()=>models.reserve(selected.provider),
             streamNative:body.streamNative===true&&selected.nativeStreaming!==false&&["arli","nvidia","groq","cerebras","custom"].includes(selected.provider),onPreview:part=>sse(res,"preview",{text:part}),onDelta:part=>sse(res,"delta",{text:part}),activity:event=>{try{store.learning.recordSearch(conversationId,user.id,event);}catch{console.error("Could not record NAS research activity");}}});
           signal.throwIfAborted();
@@ -520,11 +521,14 @@ export function startServer(env=process.env) {
   const foundationEnabled=env.MIKAN_FOUNDATION_ENABLED==="1";
   if(env.MIKAN_FOUNDATION_ENABLED&&env.MIKAN_FOUNDATION_ENABLED!=="0"&&!foundationEnabled)throw Error("Invalid MIKAN_FOUNDATION_ENABLED");
   if(foundationEnabled&&models.inferenceProviderLock!=="arli")throw Error("Private Foundation requires Arli-only inference");
+  const dungeonFilesEnabled=env.MIKAN_DUNGEON_FILES_ENABLED==="1";
+  if(env.MIKAN_DUNGEON_FILES_ENABLED&&env.MIKAN_DUNGEON_FILES_ENABLED!=="0"&&!dungeonFilesEnabled)throw Error("Invalid MIKAN_DUNGEON_FILES_ENABLED");
+  if(dungeonFilesEnabled&&(!foundationEnabled||models.inferenceProviderLock!=="arli"))throw Error("Original Dungeon files require private Foundation and Arli-only inference");
   const dungeonEnabled=env.MIKAN_DUNGEON_ENABLED==="1";
   if(dungeonEnabled&&models.inferenceProviderLock!=="arli")throw Error("Dungeon requires Arli-only inference");
   const localClient=createHindsightClient({url:env.MIKAN_HINDSIGHT_LOCAL_URL||"http://hindsight-local:8888",key:env.MIKAN_HINDSIGHT_LOCAL_KEY||""});
   const hindsight=createHindsightRouter({db:store.db,localOnly:models.inferenceProviderLock==="arli",personalMemory,secretCheck,legacyClient:createHindsightClient({url:env.MIKAN_HINDSIGHT_URL||"http://hindsight-test:8888",key:env.MIKAN_HINDSIGHT_KEY||""}),localClient});
-  const server=makeServer({store,models,knowledge,hindsight,foundationLoader:foundationEnabled?createFoundationLoader({secretCheck:value=>containsCredential(value)||secretCheck(value)}):undefined,dungeonSearch:dungeonEnabled?createDungeonSearch({client:localClient,secretCheck}):undefined,research:researchSettings(store.db),key:env.MIKAN_REMOTE_KEY,
+  const server=makeServer({store,models,knowledge,hindsight,dungeonFiles:dungeonFilesEnabled?createDungeonFileSearch({maxBytes:dungeonByteBudget(env.MIKAN_DUNGEON_MAX_BYTES),secretCheck}):undefined,foundationLoader:foundationEnabled?createFoundationLoader({secretCheck:value=>containsCredential(value)||secretCheck(value)}):undefined,dungeonSearch:dungeonEnabled?createDungeonSearch({client:localClient,secretCheck}):undefined,research:researchSettings(store.db),key:env.MIKAN_REMOTE_KEY,
     promptFile:env.MIKAN_SYSTEM_PROMPT_FILE||"/data/persona.txt"});
   const port=Number(env.PORT||3847);
   server.listen(port,"0.0.0.0",()=>console.log("Mikan NAS ready on port "+port+" ("+models.view().provider+")"));

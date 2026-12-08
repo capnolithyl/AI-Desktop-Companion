@@ -29,3 +29,20 @@ Add the following to the existing host-only compose.registry.yaml under services
 The fixed host ACLs and read-only mounts must be tested first. Existing updater uses the same two Compose files; validate the merged service configuration, not a dump containing secrets. Deploy the reviewed image via the normal managed updater when idle. Do not restart the live container before that. Test a fresh Web Off chat and a separate public chat; confirm Foundation activity shows only counts, no note text, and no Hindsight learning job is created for the private chat. Obsidian may replace a file inode on save, so a single-file bind mount may continue reading the old file. Test actual edits and ACL preservation before promising hot reload; until verified, recreate the container safely after a note replacement. No broad directory mount is introduced in this phase.
 
 Phase 2a restores local read-only recall using the existing local Hindsight banks and indexed shared Dungeon. No new mounts or permissions. Phase 2b still requires explicit approval/mounting of additional original Markdown notes and note provenance/coverage. Review Only remains unmounted. No automatic private indexing or writes. Public Auto/Strict chats still omit private Foundations; a separate safe public-research architecture remains future work.
+
+## Phase 2b: direct full-note retrieval and live runtime context
+
+Each turn's conversational answer receives a small runtime snapshot of the selected provider/model, host, configured memory engine/backend and available capabilities. No credentials, endpoints or full config objects are inserted. Model changes apply on the next turn of the same chat. This describes the requested model, not an independently verified upstream identity.
+
+To enable original Markdown, retain existing Foundation mounts and append to the host-only compose.registry.yaml service volumes (do NOT mount the whole vault or Private):
+
+    - type: bind
+      source: /volume1/Marcus/The Dungeon/Shared
+      target: /dungeon-shared
+      read_only: true
+      bind:
+        create_host_path: false
+
+Optionally mount only the approved exact root notes Entrance.md and The First Expedition.md as /dungeon-entrance.md and /dungeon-expedition.md, read-only, create_host_path false. Grant the dedicated reader group read/traverse only on the Shared tree and read on these exact root files; verify actual container access before restart. Enable MIKAN_DUNGEON_FILES_ENABLED: "1" under the existing environment mapping. Existing MIKAN_FOUNDATION_ENABLED and Arli lock remain required. Never grant broad vault access. Shared and optional root notes are the same directory allowlist as Dungeon Sync. Hidden/system paths, symlinks, Review Only/Private paths and explicit restrictive frontmatter are excluded; unreadable or oversized notes are reported as omissions, not partially delivered. No new database, indexing, network requests or write tools. Direct reader replaces indexed Dungeon search only within Foundation mode when explicitly enabled; existing nonprivate routes are unchanged.
+
+The tool selects relevant entire Markdown files by local title/body token matching, or all approved files when requested, and returns relative paths, file modification time (not event date), full Markdown and counts. MIKAN_DUNGEON_MAX_BYTES defaults to 262144 serialized bytes, adjustable 4096–1048576. This is an application ceiling, not a guarantee that every selectable model/provider accepts that many tokens; lower it for smaller models. History, system prompt and output also consume context. Never split individual files; report any skipped files. No corpus contents in diagnostics. No automatic transfer of private Foundations to the local retrieval service; the model-generated direct-file query is evaluated inside the Mikan process only. Additional private original notes still require explicit approval and mounts; Review Only remains excluded.
