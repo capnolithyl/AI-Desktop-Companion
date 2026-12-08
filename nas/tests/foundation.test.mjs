@@ -158,3 +158,28 @@ test("private agent with only Dungeon configured does not fall back to other mem
     assert.equal(approved,1);assert.equal(calls,2);assert.equal(r.researched.foundationUsed,true);assert.equal(r.researched.dungeonUsed,true);assert.equal(r.researched.local,true);assert.equal(r.researched.sources[0].url,"https://example.com/model");
   }finally{store.db.close();}
 });
+
+test("private search denial is conveyed as denial, not empty search results",async()=>{
+  const store=openStore(":memory:");
+  try{
+    const chat=store.newConversation(),question="Find public hardware specs with my approval.";
+    store.append(chat.id,"user",question);
+    let calls=0,requests=0;
+    const forbidden=()=>{throw Error("Unexpected public network operation");};
+    const r=await executeNasTurn({store,conversationId:chat.id,question,selected:{provider:"arli",model:"test",historyChars:32000},mode:"off",
+      foundationLoader:()=>({guardian:"G",keeper:"K",bytes:2}),reserve:()=>{},canRequest:()=>true,search:forbidden,read:forbidden,
+      privateSearch:async()=>{requests++;return {status:"denied"};},
+      requestModel:async args=>{
+        calls++;
+        const names=(args.agentTools??[]).map(t=>t.function.name);
+        assert.ok(!names.includes("search_web")&&!names.includes("read_webpage"));
+        if(calls===1){assert.ok(names.includes("request_public_search"));return {toolCalls:[{id:"denied",type:"function",function:{name:"request_public_search",arguments:JSON.stringify({query:"public hardware specs"})}}],content:""};}
+        assert.ok(!names.includes("request_public_search"));
+        const transcript=JSON.stringify(args.history);
+        assert.match(transcript,/The owner denied permission. No public search was executed/);
+        assert.match(transcript,/Do not retry this turn/);
+        return {toolCalls:[],content:"You denied the search, so I did not search."};
+      }});
+    assert.equal(requests,1);assert.equal(calls,2);assert.equal(r.researched.sources.length,0);assert.equal(r.researched.foundationUsed,true);
+  }finally{store.db.close();}
+});
