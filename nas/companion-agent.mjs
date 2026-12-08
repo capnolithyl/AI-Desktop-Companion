@@ -41,7 +41,7 @@ function validateDungeonArgs(a){
 }
 // Diagnostics contain only known tool names, controlled failure reasons, and
 // validated public queries. Never log raw arguments or upstream response bodies.
-const toolName=call=>["recall_memory","search_dungeon","read_dungeon","propose_dungeon_notes","find_knowledge","read_knowledge","search_web","read_webpage"].includes(call.function.name)?call.function.name:"unknown tool";
+const toolName=call=>["recall_memory","search_dungeon","read_dungeon","propose_dungeon_notes","find_knowledge","read_knowledge","search_web","read_webpage","request_public_search"].includes(call.function.name)?call.function.name:"unknown tool";
 const effortFor=selected=>selected.reasoningEffort==="auto"?undefined:selected.reasoningEffort;
 const cleanHistory=history=>history.map(m=>({...m,content:redactCredentials(m.content)}));
 
