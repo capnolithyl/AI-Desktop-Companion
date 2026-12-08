@@ -85,7 +85,7 @@ function Bubble({message,latest,busy,onCopyError}:{message:NasMessage;latest:boo
     <div className="workspace-message-body"><div className="workspace-message-author"><strong>{assistant?"Mikan ♡":"You"}</strong></div>
       <div className="workspace-message-bubble"><svg className="workspace-bubble-tail" viewBox="0 0 18 22" aria-hidden="true"><path d="M18 2 H13 Q11 8 2 8 Q8 12 13 20 H18Z" fill="var(--bubble-tail)"/><path d="M13 2 Q11 8 2 8 Q8 12 13 20" fill="none" stroke="var(--bubble-edge)" strokeWidth="1.2" strokeLinecap="round" strokeLinejoin="round"/></svg>
       <div className="workspace-bubble-content"><ChatMarkdown text={message.content||(pending&&busy?"Thinking…":"")} onOpenLink={openLink}/>{assistant&&message.content.length>=120&&<WorkspacePawSeal/>}</div>
-      <div className="workspace-bubble-footer">{!!message.content&&!pending&&<button type="button" className="nas-message-copy" onClick={()=>void copy()} title={copied?"Copied":"Copy message text"} aria-label={copied?"Message copied":"Copy message text"}>{copied?<Check size={16}/>:<Copy size={16}/>}</button>}<time dateTime={date.toISOString()}>{date.toLocaleTimeString([],{hour:"2-digit",minute:"2-digit"})}</time></div></div>
+      <div className="workspace-bubble-footer">{!!message.content&&!pending&&<button type="button" className="nas-message-copy" onClick={()=>void copy()} title={copied?"Copied":"Copy message text"} aria-label={copied?"Message copied":"Copy message text"}>{copied?<Check size={16}/>:<Copy size={16}/>}</button>}{!assistant&&message.privateSearchOffered===true&&<span role="img" aria-label="Public search offered for this message; separate approval required" title="Public search offered for this message; separate approval required" style={{display:"inline-flex",alignItems:"center"}}><Globe size={14} aria-hidden="true"/></span>}<time dateTime={date.toISOString()}>{date.toLocaleTimeString([],{hour:"2-digit",minute:"2-digit"})}</time></div></div>
     </div>
   </article>;
 }
@@ -344,7 +344,7 @@ export function NasApp(){
     const stamp=Date.now(),pending="nas-pending-"+messageId;
     setMessages(previous=>{
       const history=previous.filter(m=>m.id!==pending);
-      if(!history.some(m=>m.id===messageId))history.push({id:messageId,role:"user",content:text,createdAt:stamp});
+      if(!history.some(m=>m.id===messageId))history.push({id:messageId,role:"user",content:text,createdAt:stamp,...(privateSearch===true?{privateSearchOffered:true}:{})});
       return [...history,{id:pending,role:"assistant",content:"",createdAt:stamp+1}];
     });
     let full="",saved:NasMessage|undefined;
