@@ -28,13 +28,13 @@ function remoteError(status) {
 }
 // Export only bounded, allowlisted diagnostic metadata. Never persist raw error text,
 // response bodies, query content, credentials, or arbitrary network headers.
-const failureCodes=new Set(["request-timeout","output-limit","empty-output","incomplete-stream","invalid-agent-stream","invalid-agent-tool-call","incomplete-tool-stream","missing-stream","missing-structured-output","arli-request-in-flight","local-quota","local-minute","local-daily","cooldown","ECONNRESET","ECONNREFUSED","ETIMEDOUT","ENOTFOUND","EAI_AGAIN","UND_ERR_CONNECT_TIMEOUT","UND_ERR_HEADERS_TIMEOUT","UND_ERR_BODY_TIMEOUT","UND_ERR_SOCKET","UND_ERR_ABORTED","ERR_TLS_CERT_ALTNAME_INVALID","CERT_HAS_EXPIRED","invalid_request_error","rate_limit_exceeded","invalid_api_key","model_not_found","context_length_exceeded","insufficient_quota","tool_use_failed","authentication_error","permission_denied","server_error"]);
+const failureCodes=new Set(["request-timeout","first-output-timeout","stream-idle-timeout","output-limit","empty-output","incomplete-stream","invalid-agent-stream","invalid-agent-tool-call","incomplete-tool-stream","missing-stream","missing-structured-output","arli-request-in-flight","local-quota","local-minute","local-daily","cooldown","ECONNRESET","ECONNREFUSED","ETIMEDOUT","ENOTFOUND","EAI_AGAIN","UND_ERR_CONNECT_TIMEOUT","UND_ERR_HEADERS_TIMEOUT","UND_ERR_BODY_TIMEOUT","UND_ERR_SOCKET","UND_ERR_ABORTED","ERR_TLS_CERT_ALTNAME_INVALID","CERT_HAS_EXPIRED","invalid_request_error","rate_limit_exceeded","invalid_api_key","model_not_found","context_length_exceeded","insufficient_quota","tool_use_failed","authentication_error","permission_denied","server_error"]);
 const safeFailureCode=value=>failureCodes.has(value)?value:null;
 const httpStatus=value=>Number.isInteger(value)&&value>=100&&value<=599?value:null;
 export function failureDiagnostic(error,{elapsedMs,timeoutMs,headersMs,firstOutputMs,signal}={}){
   const status=httpStatus(error?.upstreamStatus??error?.status);
   const code=safeFailureCode(error?.providerCode)??safeFailureCode(error?.code)??safeFailureCode(error?.cause?.code);
-  const timeout=code==="request-timeout"||error?.name==="TimeoutError"||["ETIMEDOUT","UND_ERR_CONNECT_TIMEOUT","UND_ERR_HEADERS_TIMEOUT","UND_ERR_BODY_TIMEOUT"].includes(code);
+  const timeout=["request-timeout","first-output-timeout","stream-idle-timeout"].includes(code)||error?.name==="TimeoutError"||["ETIMEDOUT","UND_ERR_CONNECT_TIMEOUT","UND_ERR_HEADERS_TIMEOUT","UND_ERR_BODY_TIMEOUT"].includes(code);
   const kind=signal?.aborted?"cancelled":timeout?"timeout":status===429?"rate-limit":status===401||status===403?"authentication-or-permission":status===400||status===422?"invalid-request":status===404?"not-found":status>=500?"upstream-error":status?"http-error":code?"inference-or-network":error?.name==="SyntaxError"?"invalid-json":error?.name==="TypeError"?"network-or-response":"unknown";
   const d={kind,httpStatus:status,code};
   for(const [k,v] of Object.entries({elapsedMs,timeoutMs,headersMs,firstOutputMs}))if(Number.isFinite(v)&&v>=0)d[k]=Math.round(v);
@@ -58,14 +58,29 @@ export async function generateReply(args){
   args.signal?.throwIfAborted();
   if(arliInFlight)throw Object.assign(inferenceError("arli-request-in-flight"),{status:409});
   arliInFlight=true;
-  try{return await generateCloudReply(args);}
+  try{return await (args.progressTimeouts?generateWithProgressDeadline(args):generateCloudReply(args));}
   finally{arliInFlight=false;}
 }
-async function generateCloudReply({config, system, history, onDelta=()=>{}, onModel=()=>{}, onUsage=()=>{}, onResponse=()=>{}, fetchImpl=fetch, temperature=0.7, maxTokens=4096,timeoutMs=120000,allowPartialAgent=false,signal,structuredTool,agentTools,agentToolChoice="auto",agentThinking=false,agentEffort,rejectTruncated=false,agentStream=false,onAgentText=()=>{},onAgentTools=()=>{},onFirstOutput=()=>{},onTransport=()=>{}}) {
+async function generateWithProgressDeadline(args){
+  const {firstOutputMs,idleMs}=args.progressTimeouts;
+  const deadline=new AbortController();
+  const signal=args.signal?AbortSignal.any([args.signal,deadline.signal]):deadline.signal;
+  let timer;
+  const arm=(ms,code)=>{clearTimeout(timer);if(!signal.aborted)timer=setTimeout(()=>deadline.abort(inferenceError(code)),ms);};
+  const progress=()=>arm(idleMs,"stream-idle-timeout");
+  arm(firstOutputMs,"first-output-timeout");
+  try{
+    const result=await generateCloudReply({...args,signal,progressDeadline:true,onProgress:progress,onFirstOutput:()=>{progress();args.onFirstOutput?.();}});
+    signal.throwIfAborted();
+    return result;
+  }catch(error){if(!args.signal?.aborted&&deadline.signal.aborted)throw deadline.signal.reason;throw error;}
+  finally{clearTimeout(timer);}
+}
+async function generateCloudReply({config, system, history, onDelta=()=>{}, onModel=()=>{}, onUsage=()=>{}, onResponse=()=>{}, fetchImpl=fetch, temperature=0.7, maxTokens=4096,timeoutMs=120000,allowPartialAgent=false,signal,structuredTool,agentTools,agentToolChoice="auto",agentThinking=false,agentEffort,rejectTruncated=false,agentStream=false,onAgentText=()=>{},onAgentTools=()=>{},onFirstOutput=()=>{},onTransport=()=>{},progressDeadline=false,onProgress=()=>{}}) {
   const {provider,model,key} = config;
   const requestTimeout=provider==="arli"&&[120000,180000,300000,600000].includes(timeoutMs)?timeoutMs:120000;
-  const deadline=AbortSignal.timeout(requestTimeout);
-  const requestSignal=signal?AbortSignal.any([signal,deadline]):deadline;
+  const deadline=progressDeadline?null:AbortSignal.timeout(requestTimeout);
+  const requestSignal=deadline?(signal?AbortSignal.any([signal,deadline]):deadline):signal;
   const ultra=provider==="nvidia"&&model==="nvidia/nemotron-3-ultra-550b-a55b";
   // Ultra documents enable_thinking and medium_effort in chat_template_kwargs.
   // Only the experimental engine opts into this; legacy callers stay unchanged.
@@ -162,7 +177,7 @@ async function generateCloudReply({config, system, history, onDelta=()=>{}, onMo
   const decoder = new TextDecoder();
   let buffer = "", result = "",finishReason=null,outputTokens=null,reasoningTokens=null,inputTokens=null,sawDone=false,firstOutput=false;
   const assembled=new Map();
-  const markOutput=()=>{if(!firstOutput){firstOutput=true;onFirstOutput();}};
+  const markOutput=()=>{onProgress();if(!firstOutput){firstOutput=true;onFirstOutput();}};
   const readLine = line => {
     if (!line.startsWith("data:")) return;
     const data = line.slice(5).trim();
@@ -178,8 +193,10 @@ async function generateCloudReply({config, system, history, onDelta=()=>{}, onMo
     outputTokens=tokenCount(usage?.completion_tokens)??outputTokens;
     reasoningTokens=tokenCount(usage?.completion_tokens_details?.reasoning_tokens)??reasoningTokens;
     const choice=event.choices?.[0],piece=choice?.delta;
+    // Reasoning tokens can indicate real progress without being displayed or retained.
+    if([piece?.reasoning_content,piece?.reasoning].some(v=>typeof v==="string"&&v.length>0))onProgress();
     if(agentTools&&Array.isArray(piece?.tool_calls)&&piece.tool_calls.length){
-      markOutput();if(!assembled.size)onAgentTools();
+      if(piece.tool_calls.some(c=>[c?.id,c?.function?.name,c?.function?.arguments].some(v=>typeof v==="string"&&v.length>0)))markOutput();if(!assembled.size)onAgentTools();
       for(const c of piece.tool_calls){
         if(!Number.isInteger(c.index)||c.index<0||c.index>=6)throw inferenceError("invalid-agent-tool-call");
         const row=assembled.get(c.index)??{id:"",type:"function",function:{name:"",arguments:""}};
