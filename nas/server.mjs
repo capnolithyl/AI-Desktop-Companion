@@ -464,7 +464,7 @@ export function makeServer({store,config,key,musicCatalogFile="/data/music-libra
         if(!models.available(selected.provider))return json(res,429,{error:"NAS cloud request budget reached. Try again later or select another provider."});
         if(res.destroyed)return;
         const prior=retryUser?beforeLast:last;
-        user=retryUser??store.append(conversationId,"user",question,null,messageId);
+        user=retryUser??store.append(conversationId,"user",question,null,messageId,{privateSearchOffered:body.privateSearch===true});
         res.writeHead(200,{"Content-Type":"text/event-stream; charset=utf-8",
           "Cache-Control":"no-cache, no-transform","X-Accel-Buffering":"no",
           "X-Content-Type-Options":"nosniff"});
