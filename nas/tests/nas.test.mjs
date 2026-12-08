@@ -450,7 +450,7 @@ test("NAS cloud settings API is authenticated, selects the next turn and records
     const r=await fetch(base+"/api/chat",{method:"POST",headers,body:JSON.stringify({conversationId:c.id,text:"Hello"})});
     assert.match(await r.text(),/event: done/);
     const {timing,...inference}=store.messages(c.id).at(-1).inference;
-    assert.deepEqual(inference,{provider:"openrouter",requestedModel:"openrouter/free",actualModel:"actual/free-model",outcome:"completed",memoryEngine:"sqlite"});
+    assert.deepEqual(inference,{provider:"openrouter",requestedModel:"openrouter/free",actualModel:"actual/free-model",outcome:"completed",requestTimeoutMs:120000,memoryEngine:"sqlite"});
     assert.equal(timing.modelCalls,1);assert.ok(timing.totalMs>=0);assert.equal(timing.stages.at(-1).stage,"answer");
   }finally{await new Promise(resolve=>server.close(resolve));store.db.close();rmSync(root,{recursive:true,force:true});}
 });
