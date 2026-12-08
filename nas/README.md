@@ -194,3 +194,25 @@ sh /root/mikan-updater/update-control-host.sh
 ```
 
 Temporarily disable the scheduled DSM task during the replacement and re-enable it afterward. Confirm the installed container is the reviewed stable revision before copying scripts. Existing updater stays stable until upgraded; it never self-updates root code. A later status poll exposes the channel selector in Software Updates. No arbitrary branch or registry URL accepted from the browser.
+
+
+## Private music library metadata API
+
+Optional, disabled until a catalog is generated. GET /api/music-library uses the existing Mikan bearer authentication, returns metadata only, and accepts q (artist, album, genre or track substring), limit (1–200, default 50), and offset (default 0). Response includes total, nextOffset and generatedAt. The data is local and is not added to model prompts or memory. No public endpoint, audio download, arbitrary file path or write API is provided. A 503 means no readable catalog yet. Folder-derived records have unknown year/genre and no inferred tracklist; album.nfo metadata is local evidence, not independently verified release data.
+
+After installing the new image on Beholder, run the following on the NAS (adjust sudo as needed). Use the running image, no registry token in the command. The temporary exporter has no network, music mounted read-only, and only a dedicated catalog subdirectory writable. The existing managed updater and Compose files do not need modification. Do not run during an update. The container runs as the existing node UID/GID 1000; grant read/traverse access to the music folder via DSM ACL if required, not blanket permissions.
+
+```sh
+cd /volume1/docker/mikan/nas
+sudo mkdir -p data/music-library
+sudo chown 1000:1000 data/music-library
+sudo chmod 700 data/music-library
+cid=$(sudo docker compose -f compose.yaml -f compose.registry.yaml ps -q mikan)
+image=$(sudo docker inspect -f '{{.Image}}' "$cid")
+sudo docker run --rm --network none --read-only --cap-drop ALL --security-opt no-new-privileges --memory 256m --user 1000:1000 \\
+  -v /volume1/music:/music:ro \\
+  -v /volume1/docker/mikan/nas/data/music-library:/catalog:rw \\
+  --entrypoint node "$image" /app/nas/music-library.mjs /music /catalog/catalog.json
+```
+
+Repeat the exporter whenever the collection changes. For a one-time transfer to ChatGPT, copy only catalog.json to your own device (e.g. via DSM File Station if your account can read it, or authenticated HTTP export via paginated API), then upload it to the chat. ChatGPT cannot automatically access private tailnet addresses. Never send your Mikan access key, publish the catalog to Git, or enable Tailscale Funnel just for this feature. The catalog resides in data and is included in existing private backups. No audio is copied.
