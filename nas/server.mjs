@@ -24,6 +24,9 @@ import {createDungeonFileSearch,dungeonByteBudget} from "./dungeon-files.mjs";
 import {createDungeonProposals} from "./dungeon-proposals.mjs";
 import {containsCredential,redactCredentials} from "./companion-agent.mjs";
 import {createFoundationLoader,foundationPlan,isFoundationChat} from "./foundation.mjs";
+import {createPrivateSearchGate} from "./private-search.mjs";
+import {validateAgentQuery} from "./agent-research.mjs";
+import {privateIdentityFacts} from "./companion-agent.mjs";
 
 const ROOT=dirname(fileURLToPath(import.meta.url));
 const BUILD=runningBuildInfo();
@@ -276,8 +279,13 @@ export function makeServer({store,config,key,musicCatalogFile="/data/music-libra
         return json(res,202,updates.queue(body?.action));
       }
       if (req.method==="GET" && path==="/api/status")
-        return json(res,200,{...models.view(),...operations(),build:BUILD});
+        return json(res,200,{...models.view(),...operations(),build:BUILD,privateSearchAvailable:!!foundationLoader&&models.inferenceProviderLock==="arli"&&research.get()==="off"});
       if(req.method==="GET"&&path==="/api/operations")return json(res,200,operations());
+      if(req.method==="POST"&&path==="/api/chat/private-search/decision"){
+        const body=await readJson(req,1024);
+        if(!activeChat?.privateSearchGate?.decide(body))return json(res,409,{error:"Search approval is expired, invalid, or no longer pending."});
+        return json(res,200,{ok:true});
+      }
       if(req.method==="POST"&&path==="/api/chat/stop"){
         const body=await readJson(req,1024);
         if(!activeChat||activeChat.id!==body.id)return json(res,409,{error:"That reply is no longer running."});
@@ -440,13 +448,15 @@ export function makeServer({store,config,key,musicCatalogFile="/data/music-libra
           Object.fromEntries(Object.entries(failedAttempt).filter(([name])=>["provider","requestedModel","actualModel","outcome","upstreamStatus","errorCode","timing","failedAt","requestTimeoutMs"].includes(name)))
         ].slice(-10):[];
         const selected=models.active(),mode=research.get();
+        if(body.privateSearch!==undefined&&typeof body.privateSearch!=="boolean")return json(res,400,{error:"Invalid private search option"});
+        if(body.privateSearch===true&&(!foundationLoader||models.inferenceProviderLock!=="arli"||selected.provider!=="arli"||mode!=="off"))return json(res,409,{error:"Approved private search requires Arli-only Foundation mode with Web research Off."});
         const requestTimeoutMs=selected.provider==="arli"?(selected.arliTimeoutSeconds??300)*1000:120000;
         try{foundationPlan(store.db,conversationId,{enabled:!!foundationLoader,provider:selected.provider,mode});}catch(e){return json(res,e.status??409,{error:e.message});}
         if(!models.available(selected.provider))return json(res,429,{error:"NAS cloud request budget reached. Try again later or select another provider."});
         busy=true;lastInteractionAt=Date.now();
         const controller=new AbortController(),signal=controller.signal;
         activeChat={id:randomUUID(),controller};
-        let user,heartbeat;const trace=turnTrace(mode);
+        let user,heartbeat,privateSearchGate;const trace=turnTrace(mode);
         try {
         // Only drain learning when it shares the foreground provider.
         await trace.measure("memory-yield",()=>interruptMemory(signal,selected.provider));
@@ -462,8 +472,12 @@ export function makeServer({store,config,key,musicCatalogFile="/data/music-libra
           // Comments do not enter the message text or invoke any model.
           res.flushHeaders();res.write(": connected\n\n");
           heartbeat=setInterval(()=>{if(!res.destroyed&&!res.writableEnded)res.write(": keepalive\n\n");},10000);
-          res.once("close",()=>clearInterval(heartbeat));
-          const {answer,memory,researched}=await executeNasTurn({store,conversationId,question,selected,mode,promptFile,requestModel,trace,signal,foundationLoader,dungeonFiles:models.inferenceProviderLock==="arli"?dungeonFiles:undefined,dungeonPropose:models.inferenceProviderLock==="arli"&&dungeonProposals?drafts=>dungeonProposals.stage(conversationId,drafts):undefined,runtime:{memoryMode:hindsight.config().mode,memoryBackend:hindsight.backend?.()??"legacy"},publicAgent:research.engine()==="native",search,read:(url,opts)=>knowledge.cachedRead(url,opts),knowledge,dungeonSearch:models.inferenceProviderLock==="arli"&&hindsight.backend?.()==="local"?dungeonSearch:undefined,privateMemoryEngine:models.inferenceProviderLock==="arli"&&hindsight.backend?.()==="local"&&hindsight.config().mode==="hindsight"?args=>hindsight.context(args):undefined,memoryEngine:hindsight.config().mode==="hindsight"?args=>hindsight.context(args):undefined,retrievalStrategy:hindsight.config().retrievalStrategy,
+          res.once("close",()=>{clearInterval(heartbeat);privateSearchGate?.close();});
+          if(body.privateSearch===true){
+            privateSearchGate=createPrivateSearchGate({search,secretCheck:auditSecretCheck,validate:q=>validateAgentQuery(q,privateIdentityFacts(store.listMemories(2000))),signal,onPending:request=>{if(res.destroyed||res.writableEnded)throw Error("Approval channel closed");sse(res,"private-search",{request});}});
+            activeChat.privateSearchGate=privateSearchGate;
+          }
+          const {answer,memory,researched}=await executeNasTurn({store,conversationId,question,selected,mode,promptFile,requestModel,trace,signal,foundationLoader,privateSearch:privateSearchGate?.request,dungeonFiles:models.inferenceProviderLock==="arli"?dungeonFiles:undefined,dungeonPropose:models.inferenceProviderLock==="arli"&&dungeonProposals?drafts=>dungeonProposals.stage(conversationId,drafts):undefined,runtime:{memoryMode:hindsight.config().mode,memoryBackend:hindsight.backend?.()??"legacy"},publicAgent:research.engine()==="native",search,read:(url,opts)=>knowledge.cachedRead(url,opts),knowledge,dungeonSearch:models.inferenceProviderLock==="arli"&&hindsight.backend?.()==="local"?dungeonSearch:undefined,privateMemoryEngine:models.inferenceProviderLock==="arli"&&hindsight.backend?.()==="local"&&hindsight.config().mode==="hindsight"?args=>hindsight.context(args):undefined,memoryEngine:hindsight.config().mode==="hindsight"?args=>hindsight.context(args):undefined,retrievalStrategy:hindsight.config().retrievalStrategy,
             canRequest:(slots=1)=>models.available(selected.provider,slots),reserve:()=>models.reserve(selected.provider),
             streamNative:body.streamNative===true&&selected.nativeStreaming!==false&&["arli","nvidia","groq","cerebras","custom"].includes(selected.provider),onPreview:part=>sse(res,"preview",{text:part}),onDelta:part=>sse(res,"delta",{text:part}),activity:event=>{try{store.learning.recordSearch(conversationId,user.id,event);}catch{console.error("Could not record NAS research activity");}}});
           signal.throwIfAborted();
@@ -482,7 +496,7 @@ export function makeServer({store,config,key,musicCatalogFile="/data/music-libra
           if (!res.headersSent) json(res,signal.aborted?409:500,{error:signal.aborted?"Reply stopped.":"Could not prepare the conversation"});
           else sse(res,"error",{error:signal.aborted?"Reply stopped.":(upstreamStatus===429||error?.status===429)?"Provider quota reached (HTTP 429). No automatic retry.":errorCode==="output-limit"?"Model exhausted its completion budget (including hidden reasoning) before returning usable prose. Try a higher Arli completion budget in Models & providers → Budgets, or a different model.":errorCode==="request-timeout"?"The model did not finish within "+requestTimeoutMs/1000+" seconds. Adjust the Arli request timeout in Models & providers → Budgets or retry with a different model.":"Cloud reply failed ("+selected.provider+(upstreamStatus?" HTTP "+upstreamStatus:"")+"). "+(errorCode?"Reason: "+errorCode+". ":"")+"Check the selected model and provider quota."});
         } finally {
-          clearInterval(heartbeat);lastInteractionAt=Date.now();activeChat=null;busy=false;
+          privateSearchGate?.close();clearInterval(heartbeat);lastInteractionAt=Date.now();activeChat=null;busy=false;
           res.end();
         }
         return;

@@ -36,7 +36,8 @@ export type UpdateAction="check"|"install"|"switch-stable"|"switch-preview";
 export type UpdateRecord={channel?:UpdateChannel;phase:UpdatePhase;installed:string|null;available:string|null;at:number};
 export type NasUpdateStatus={build:NasBuild;pending:UpdateAction|null;host:(UpdateRecord&{checkedAt:number|null;lastBackup:number|null;history:UpdateRecord[]})|null};
 export type NasOperations={busy:boolean;memoryEngine?:"sqlite"|"hindsight";hindsightBackend?:"legacy"|"local";memoryBusy?:boolean;activeChat?:{id:string;stopping:boolean}|null};
-export type NasStatus=NasModels&NasOperations&{build?:NasBuild};
+export type NasStatus=NasModels&NasOperations&{build?:NasBuild;privateSearchAvailable?:boolean};
+export type PrivateSearchApproval={id:string;digest:string;query:string;destination:string;expiresAt:number};
 export type FailureDiagnostic={kind:string;httpStatus?:number|null;code?:string|null;elapsedMs?:number;timeoutMs?:number;headersMs?:number;firstOutputMs?:number;inputChars?:number|null;attempt?:number;quotaHeaders?:Record<string,string>};
 export type LearningEvent={id:number;conversationId:string|null;assistantId:string|null;kind:"outcome"|"failed"|"queued"|"skipped"|"recall"|"search"|"deferred";createdAt:number;payload:{saved?:number;reviewQueued?:number;entries?:{description:string;status:string;kind:string}[];stage?:string;diagnostic?:FailureDiagnostic;provider?:string;requestedModel?:string;validated?:number;proposed?:number;reason?:string;lines?:string[];title?:string;detail?:string}};
 export type ImportCategory="facts"|"interests"|"character"|"summaries"|"messages";
@@ -134,7 +135,8 @@ export class NasClient {
   resolveLearning(id:number,action:"accept"|"dismiss"){return this.json("learning/review",{method:"POST",body:JSON.stringify({id,action})});}
   library(){return this.json<LibrarySnapshot>("library");}
   memoryAction<T=unknown>(action:string,args:object){return this.json<T>("library",{method:"POST",body:JSON.stringify({action,args})});}
-  async chat(id:string,text:string,onDelta:(text:string)=>void,attempt?:{messageId:string;expectedLastMessageId?:string|null},onPreview?:(text:string)=>void,signal?:AbortSignal):Promise<NasMessage>{
+  decidePrivateSearch(request:PrivateSearchApproval,approve:boolean){return this.json<{ok:boolean}>("chat/private-search/decision",{method:"POST",body:JSON.stringify({id:request.id,digest:request.digest,approve}),signal:AbortSignal.timeout(8000)});}
+  async chat(id:string,text:string,onDelta:(text:string)=>void,attempt?:{messageId:string;expectedLastMessageId?:string|null;privateSearch?:boolean},onPreview?:(text:string)=>void,signal?:AbortSignal,onPrivateSearch?:(request:PrivateSearchApproval|null)=>void):Promise<NasMessage>{
     const response=await this.request("chat",{method:"POST",body:JSON.stringify({conversationId:id,text,...attempt,streamNative:!!onPreview}),signal});
     if(!response.body)throw new Error("No response stream");
     const reader=response.body.getReader(),decoder=new TextDecoder();
@@ -146,6 +148,7 @@ export class NasClient {
       const data=JSON.parse(payload);
       if(kind==="delta"&&typeof data.text==="string")onDelta(data.text);
       if(kind==="preview"&&typeof data.text==="string")onPreview?.(data.text);
+      if(kind==="private-search")onPrivateSearch?.(data.request as PrivateSearchApproval|null);
       if(kind==="error")throw new Error(data.error||"Model failed");
       if(kind==="done")complete=data.message as NasMessage;
     }
