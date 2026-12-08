@@ -93,3 +93,29 @@ test("ordinary project question can use whole notes without explicitly requestin
     assert.equal(result.answer,"The editorial queue.");assert.equal(reads,1);assert.equal(calls,2);
   }finally{store.db.close();}
 });
+
+test("human filenames are stable, case-insensitive collision-safe and preserve legacy pending drafts",()=>{
+  const store=openStore(":memory:"),dir=mkdtempSync(join(tmpdir(),"mikan-filenames-"));
+  try{
+    const chat=store.newConversation();markFoundationChat(store.db,chat.id);
+    const service=createDungeonProposals({db:store.db,outputRoot:dir});
+    const first=service.stage(chat.id,[{title:"Mikan — Working Style",reason:"Requested",markdown:"# Working style"}]).proposals[0];
+    assert.equal(first.filename,"Mikan - Working Style.md");
+    const second=service.stage(chat.id,[{title:"mikan - working style",reason:"Another draft",markdown:"# Alternative"}]).proposals[0];
+    assert.match(second.filename,/^mikan - working style \([a-f0-9]{8}\)\.md$/);
+    writeFileSync(join(dir,"Canon.md"),"manual content");
+    const third=service.stage(chat.id,[{title:"canon",reason:"Requested",markdown:"# Canon"}]).proposals[0];
+    assert.match(third.filename,/^canon \([a-f0-9]{8}\)\.md$/);
+    const reserved=service.stage(chat.id,[{title:"CON",reason:"Requested",markdown:"# Note"}]).proposals[0];
+    assert.equal(reserved.filename,"Note - CON.md");
+    // A pending row staged on the previous version can still be approved.
+    const legacy="mikan-mikan-working-style-"+first.id+".md";
+    store.db.prepare("UPDATE nas_dungeon_proposals SET filename=? WHERE id=?").run(legacy,first.id);
+    const item=service.list().items.find(x=>x.id===first.id);
+    service.review({id:item.id,digest:item.digest,action:"approve",confirm:true});
+    assert.equal(readFileSync(join(dir,legacy),"utf8"),item.markdown);
+    const other=service.list().items.find(x=>x.id===third.id);
+    service.review({id:other.id,digest:other.digest,action:"approve",confirm:true});
+    assert.equal(readFileSync(join(dir,"Canon.md"),"utf8"),"manual content");
+  }finally{store.db.close();rmSync(dir,{recursive:true,force:true});}
+});
