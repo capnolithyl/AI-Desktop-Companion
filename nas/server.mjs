@@ -88,12 +88,15 @@ export function makeServer({store,config,key,musicCatalogFile="/data/music-libra
   const operations=()=>({memoryEngine:hindsight.config().mode,hindsightBackend:hindsight.backend?.()??"legacy",busy:foregroundUnavailable(),memoryBusy:store.learning.isRunning()||!!memoryTask,activeChat:activeChat?{id:activeChat.id,stopping:activeChat.controller.signal.aborted}:null});
   const requestModel=async(args,source="chat")=>{
     if(models.inferenceProviderLock&&args.config.provider!==models.inferenceProviderLock)throw Object.assign(Error("NAS inference is locked to Arli"),{status:409});
+    const timeoutMs=source==="chat"&&args.config.provider==="arli"?(args.config.arliTimeoutSeconds??300)*1000:120000;
     const startedAt=Date.now();let usage=null,failed=true,headersMs=null,firstOutputMs=null,actualModel=null,streamed=null,responseMetadata=null;
     try{
-      const result=await generate({...args,system:redactCredentials(args.system),history:args.history.map(m=>({...m,content:typeof m.content==="string"?redactCredentials(m.content):m.content,...(m.tool_calls?{tool_calls:m.tool_calls.map(c=>({...c,function:{...c.function,arguments:redactCredentials(c.function.arguments)}}))}:{})})),onUsage:value=>{usage=value;args.onUsage?.(value);},onModel:value=>{actualModel=value;args.onModel?.(value);},onFirstOutput:()=>{firstOutputMs??=Date.now()-startedAt;},onTransport:value=>{streamed=value;},onResponse:response=>{headersMs??=Date.now()-startedAt;responseMetadata=response;models.observe(args.config.provider,response);}});
+      const result=await generate({...args,timeoutMs,system:redactCredentials(args.system),history:args.history.map(m=>({...m,content:typeof m.content==="string"?redactCredentials(m.content):m.content,...(m.tool_calls?{tool_calls:m.tool_calls.map(c=>({...c,function:{...c.function,arguments:redactCredentials(c.function.arguments)}}))}:{})})),onUsage:value=>{usage=value;args.onUsage?.(value);},onModel:value=>{actualModel=value;args.onModel?.(value);},onFirstOutput:()=>{firstOutputMs??=Date.now()-startedAt;},onTransport:value=>{streamed=value;},onResponse:response=>{headersMs??=Date.now()-startedAt;responseMetadata=response;models.observe(args.config.provider,response);}});
       failed=false;return result;
-    }catch(error){if(error?.upstreamStatus===429){models.cooldown(args.config.provider);error.quota=models.quota(args.config.provider);}if(source==="memory"){
-      const d=failureDiagnostic(error,{elapsedMs:Date.now()-startedAt,timeoutMs:120000,headersMs,firstOutputMs,signal:args.signal});
+    }catch(error){
+      if(!args.signal?.aborted&&error?.name==="TimeoutError")error=Object.assign(Error("Provider request timed out"),{code:"request-timeout"});
+      if(error?.upstreamStatus===429){models.cooldown(args.config.provider);error.quota=models.quota(args.config.provider);}if(source==="memory"){
+      const d=failureDiagnostic(error,{elapsedMs:Date.now()-startedAt,timeoutMs,headersMs,firstOutputMs,signal:args.signal});
       if(responseMetadata?.headers)d.quotaHeaders=responseMetadata.headers;
       error.memoryDiagnostic=d;
     }throw error;}
@@ -429,7 +432,15 @@ export function makeServer({store,config,key,musicCatalogFile="/data/music-libra
               return json(res,409,{error:"Conversation changed. Reopen the chat before sending again."});
           }
         }
+        // Keep recent failed attempts even after a successful retry. The
+        // records contain only existing diagnostic metadata, never prompts.
+        const failedAttempt=retryUser?.inference?.outcome==="failed"?retryUser.inference:null;
+        const previousAttempts=failedAttempt?[
+          ...(Array.isArray(failedAttempt.previousAttempts)?failedAttempt.previousAttempts:[]),
+          Object.fromEntries(Object.entries(failedAttempt).filter(([name])=>["provider","requestedModel","actualModel","outcome","upstreamStatus","errorCode","timing","failedAt","requestTimeoutMs"].includes(name)))
+        ].slice(-10):[];
         const selected=models.active(),mode=research.get();
+        const requestTimeoutMs=selected.provider==="arli"?(selected.arliTimeoutSeconds??300)*1000:120000;
         try{foundationPlan(store.db,conversationId,{enabled:!!foundationLoader,provider:selected.provider,mode});}catch(e){return json(res,e.status??409,{error:e.message});}
         if(!models.available(selected.provider))return json(res,429,{error:"NAS cloud request budget reached. Try again later or select another provider."});
         busy=true;lastInteractionAt=Date.now();
@@ -456,20 +467,20 @@ export function makeServer({store,config,key,musicCatalogFile="/data/music-libra
             canRequest:(slots=1)=>models.available(selected.provider,slots),reserve:()=>models.reserve(selected.provider),
             streamNative:body.streamNative===true&&selected.nativeStreaming!==false&&["arli","nvidia","groq","cerebras","custom"].includes(selected.provider),onPreview:part=>sse(res,"preview",{text:part}),onDelta:part=>sse(res,"delta",{text:part}),activity:event=>{try{store.learning.recordSearch(conversationId,user.id,event);}catch{console.error("Could not record NAS research activity");}}});
           signal.throwIfAborted();
-          const saved=store.append(conversationId,"assistant",answer,{provider:selected.provider,requestedModel:selected.model,actualModel:trace.actualModel(),outcome:"completed",memoryEngine:researched.foundationUsed?(memory.engine??"foundation-only"):hindsight.config().mode,timing:trace.snapshot(),...(researched.dungeonUsed?{dungeonUsed:true}:{}),...(researched.foundationUsed?{foundationUsed:true}:{}),...(researched.task?{researchTask:researched.task}:{}),...(researched.agentEvidence?.length?{agentEvidence:researched.agentEvidence}:{}),...(researched.sources.length?{sources:researched.sources.map(({content,...source})=>source)}:{})});
+          const saved=store.append(conversationId,"assistant",answer,{provider:selected.provider,requestedModel:selected.model,actualModel:trace.actualModel(),outcome:"completed",requestTimeoutMs,...(previousAttempts.length?{previousAttempts}:{}),...(researched.truncated?{truncated:true}:{}),memoryEngine:researched.foundationUsed?(memory.engine??"foundation-only"):hindsight.config().mode,timing:trace.snapshot(),...(researched.dungeonUsed?{dungeonUsed:true}:{}),...(researched.foundationUsed?{foundationUsed:true}:{}),...(researched.task?{researchTask:researched.task}:{}),...(researched.agentEvidence?.length?{agentEvidence:researched.agentEvidence}:{}),...(researched.sources.length?{sources:researched.sources.map(({content,...source})=>source)}:{})});
           if(retryUser?.inference?.outcome==="failed")store.recordInference(user.id,null);
           store.library.markRecalled(memory.ids);
           try{store.learning.recordRecall(conversationId,saved.id,memory.auditLines);}catch{console.error('Could not record NAS memory recall activity');}
-          try{if(isFoundationChat(store.db,conversationId)||researched.local||researched.dungeonUsed||store.messages(conversationId,80).some(m=>m.inference?.dungeonUsed===true||m.inference?.sources?.some(s=>s.kind==="notion"||s.kind==="cached-web")))store.learning.recordKnowledgeSkip(conversationId,saved.id);else {const useHindsight=hindsight.config().mode==="hindsight";if(useHindsight){const prefs=hindsight.config();hindsight.enqueue(user,conversationId,prefs.capture);if(prefs.captureCharacter&&eligibleTurn(user.content,saved.content,{user:false,character:true}).character)hindsight.enqueue(saved,conversationId,true,"mikan-experimental-character");}else store.learning.enqueue(user,saved,conversationId,prior?.role==="assistant"?prior.content:"");}}catch{console.error("Could not queue NAS memory extraction");}
+          try{if(researched.truncated||isFoundationChat(store.db,conversationId)||researched.local||researched.dungeonUsed||store.messages(conversationId,80).some(m=>m.inference?.dungeonUsed===true||m.inference?.sources?.some(s=>s.kind==="notion"||s.kind==="cached-web")))store.learning.recordKnowledgeSkip(conversationId,saved.id);else {const useHindsight=hindsight.config().mode==="hindsight";if(useHindsight){const prefs=hindsight.config();hindsight.enqueue(user,conversationId,prefs.capture);if(prefs.captureCharacter&&eligibleTurn(user.content,saved.content,{user:false,character:true}).character)hindsight.enqueue(saved,conversationId,true,"mikan-experimental-character");}else store.learning.enqueue(user,saved,conversationId,prior?.role==="assistant"?prior.content:"");}}catch{console.error("Could not queue NAS memory extraction");}
           sse(res,"done",{message:saved});
         } catch(error) {
           // Do not leak upstream response bodies or credentials to the browser.
           const upstreamStatus=Number.isInteger(error?.upstreamStatus)?error.upstreamStatus:null;
           const errorCode=signal.aborted?"cancelled":typeof error?.code==="string"&&/^[a-zA-Z0-9_-]{1,64}$/.test(error.code)?error.code:null;
-          if(user)store.recordInference(user.id,{provider:selected.provider,requestedModel:selected.model,actualModel:trace.actualModel(),outcome:"failed",upstreamStatus,...(errorCode?{errorCode}:{}),timing:trace.snapshot()});
+          if(user)store.recordInference(user.id,{provider:selected.provider,requestedModel:selected.model,actualModel:trace.actualModel(),outcome:"failed",upstreamStatus,failedAt:Date.now(),requestTimeoutMs,...(previousAttempts.length?{previousAttempts}:{}),...(errorCode?{errorCode}:{}),timing:trace.snapshot()});
           console.error("NAS cloud chat failed:",selected.provider,selected.model,upstreamStatus??(typeof error?.code==="string"&&/^[a-zA-Z0-9_-]{1,64}$/.test(error.code)?error.code:"request/stream error"));
           if (!res.headersSent) json(res,signal.aborted?409:500,{error:signal.aborted?"Reply stopped.":"Could not prepare the conversation"});
-          else sse(res,"error",{error:signal.aborted?"Reply stopped.":(upstreamStatus===429||error?.status===429)?"Provider quota reached (HTTP 429). No automatic retry.":"Cloud reply failed ("+selected.provider+(upstreamStatus?" HTTP "+upstreamStatus:"")+"). "+(errorCode?"Reason: "+errorCode+". ":"")+"Check the selected model and provider quota."});
+          else sse(res,"error",{error:signal.aborted?"Reply stopped.":(upstreamStatus===429||error?.status===429)?"Provider quota reached (HTTP 429). No automatic retry.":errorCode==="output-limit"?"Model exhausted its completion budget (including hidden reasoning) before returning usable prose. Try a higher Arli completion budget in Models & providers → Budgets, or a different model.":errorCode==="request-timeout"?"The model did not finish within "+requestTimeoutMs/1000+" seconds. Adjust the Arli request timeout in Models & providers → Budgets or retry with a different model.":"Cloud reply failed ("+selected.provider+(upstreamStatus?" HTTP "+upstreamStatus:"")+"). "+(errorCode?"Reason: "+errorCode+". ":"")+"Check the selected model and provider quota."});
         } finally {
           clearInterval(heartbeat);lastInteractionAt=Date.now();activeChat=null;busy=false;
           res.end();

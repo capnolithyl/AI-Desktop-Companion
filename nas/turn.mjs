@@ -71,7 +71,7 @@ export async function executeNasTurn({store,conversationId,question,selected,mod
     const system=companionSystem(profile,memory,"off",now,foundation)+"\n\n"+runtimeAwareness({...runtime,selected,mode:"off",foundation:true});
     const answer=await trace.measure("answer",()=>{
       signal?.throwIfAborted();reserve();
-      return requestModel({config:selected,metricStage:"answer",system,history,signal,maxTokens:4096,onModel:v=>trace.model(v),onUsage:v=>trace.usage("answer",v),onDelta:part=>{if(part)trace.firstText();onDelta(part);}});
+      return requestModel({config:selected,metricStage:"answer",system,history,signal,maxTokens:selected.arliCompletionTokens??16384,onModel:v=>trace.model(v),onUsage:v=>trace.usage("answer",v),onDelta:part=>{if(part)trace.firstText();onDelta(part);}});
     });
     return {answer,memory,researched:{sources:[],local:true,foundationUsed:true,note:"",evidence:""}};
   }

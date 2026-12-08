@@ -138,7 +138,7 @@ export async function companionTurn({store,conversationId,question,history,rawHi
   const awareness=runtimeAwareness({...runtime,selected,mode:webAllowed?mode:"off",foundation:privateChat,dungeonKind:canUseFiles?"whole":canUseDungeon?"indexed":"none",tools:tools.map(t=>t.function.name)});
   const system=companionSystem(profile,memory,webAllowed?mode:"off",now,foundation)+"\n\n"+awareness+(canUseFiles?"\n\nUse read_dungeon for documented projects or infrastructure, not conversational memory. Proactively use it when the owner asks a substantive question about a named project, service, design, decision, or plan that may be documented, even if they never mention Obsidian, notes, or the Dungeon. For example, a question about the next step in Runagaldr or Beholder disaster recovery calls for the relevant current notes before advising. Do not search for ordinary banter, self-contained questions, or runtime facts already supplied. Each returned note is complete; collection coverage is reported separately. Prefer one concise project name or specific title; include only essential distinguishing terms. For documented projects use Dungeon first; personal/character recall only if a missing personal fact genuinely matters. For infrastructure failures assess all affected services, dependencies and recovery risks, not just your own application. A prior assistant summary is not the original note; reread for missing specifics. Current host runtime facts override older architecture notes, including historical indexer status. Never narrate retrieval details unless a material gap affects the answer.":canUseDungeon?"\n\nDungeon is a private reference library, separate from conversational memory. Search it when useful, distinguish documented facts from personal recall, and never claim to have read a whole note from extracted excerpts. Current owner corrections override stale notes. Public web operations are blocked once Dungeon is used in a conversation; use a fresh chat for public research.":"");
   const maxCalls=privateChat?4:mode==="strict"?10:7;
-  let modelCalls=0,toolCount=0,local=false,answer="";
+  let modelCalls=0,toolCount=0,local=false,answer="",truncated=false;
   const streaming=streamNative&&!!onPreview;
   let preview="",lastPreviewAt=0;
   const clearPreview=()=>{if(preview){preview="";onPreview?.("");trace.resetFirstText();}lastPreviewAt=0;};
@@ -155,7 +155,7 @@ export async function companionTurn({store,conversationId,question,history,rawHi
   const available=(slots=1)=>modelCalls+slots<=maxCalls&&canRequest(slots);
   const generate=(stage,args)=>trace.measure(stage,()=>{
     signal?.throwIfAborted();reserve();modelCalls++;
-    return requestModel({...args,config:selected,signal,metricStage:stage,agentStream:streaming, onAgentText:publishPreview,onAgentTools:clearPreview,agentThinking:true,agentEffort:effortFor(selected),maxTokens:4096,temperature:0.65,onModel:v=>trace.model(v),onUsage:v=>trace.usage(stage,v)});
+    return requestModel({...args,config:selected,signal,metricStage:stage,agentStream:streaming, onAgentText:publishPreview,onAgentTools:clearPreview,agentThinking:true,agentEffort:effortFor(selected),maxTokens:selected.provider==="arli"?(selected.arliCompletionTokens??16384):4096,allowPartialAgent:selected.provider==="arli",temperature:0.65,onModel:v=>trace.model(v),onUsage:v=>trace.usage(stage,v)});
   });
   const prior=rawHistory.filter(m=>m.role==="assistant").reverse().flatMap(m=>(m.inference?.sources??[]).filter(s=>["notion","cached-web"].includes(s.kind))).slice(0,12);
   const previousEvidence=webAllowed?rawHistory.filter(m=>m.role==="assistant").at(-1)?.inference?.agentEvidence??[]:[];
@@ -187,6 +187,14 @@ export async function companionTurn({store,conversationId,question,history,rawHi
       if(!answer||/^\s*(?:\{[\s\n]*"(?:tool|arguments|function|tool_calls)"|<(?:tool_call|function_call)>)/i.test(answer)){
         activity({title:"Invalid model answer",detail:answer?"Tool syntax returned as prose":"Empty final answer",lines:[]});
         throw Object.assign(Error("Model did not return conversational prose"),{code:"invalid-agent-answer"});
+      }
+      if(result.truncated===true){
+        // Only prose with no assembled tool calls is recoverable. Never
+        // execute, complete, or persist partially generated tool arguments.
+        if(/^[<{]/.test(answer))throw Object.assign(Error("Incomplete structured output"),{code:"output-limit"});
+        truncated=true;
+        answer+="\n\n*Response cut short by the model's completion limit. This answer may be incomplete.*";
+        activity({title:"Companion answer truncated",detail:"Completion limit reached; partial prose retained",lines:[]});
       }
       break;
     }
@@ -318,5 +326,5 @@ export async function companionTurn({store,conversationId,question,history,rawHi
   // Model output is plain dialogue. Source metadata remains in diagnostics.
   trace.firstText();if(streaming)onPreview(answer);else onDelta(answer);
   activity({title:"Companion answer",detail:modelCalls+" model calls; "+toolCount+" tool requests",lines:[]});
-  return {answer,memory:{...memory,...(recalledEngine!==undefined?{engine:recalledEngine}:{}),ids:[...ids],auditLines:[...new Set(auditLines)].slice(0,32)},researched:{sources:sources.map(s=>({...metadata(s),content:s.content})),local:local||privateChat,dungeonUsed,...(privateChat?{foundationUsed:true}:{}),note:"",evidence:"",agentEvidence:publicSources.slice(0,4)}};
+  return {answer,memory:{...memory,...(recalledEngine!==undefined?{engine:recalledEngine}:{}),ids:[...ids],auditLines:[...new Set(auditLines)].slice(0,32)},researched:{sources:sources.map(s=>({...metadata(s),content:s.content})),local:local||privateChat,dungeonUsed,...(truncated?{truncated:true}:{}),...(privateChat?{foundationUsed:true}:{}),note:"",evidence:"",agentEvidence:publicSources.slice(0,4)}};
 }

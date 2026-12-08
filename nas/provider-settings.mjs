@@ -6,6 +6,7 @@ export const PROVIDERS=["nvidia","openrouter","gemini","groq","cerebras","arli",
 export const DEFAULT_MODELS={nvidia:NVIDIA_MODELS[0],openrouter:"openrouter/free",gemini:"gemini-2.5-flash",groq:"openai/gpt-oss-120b",cerebras:"gpt-oss-120b",arli:"Qwen3.8-27B",custom:""};
 const KEY_NAMES={nvidia:"NVIDIA_API_KEY",openrouter:"OPENROUTER_API_KEY",gemini:"GEMINI_API_KEY",groq:"GROQ_API_KEY",cerebras:"CEREBRAS_API_KEY",arli:"ARLIAI_API_KEY"};
 const invalid=(message,status=400)=>Object.assign(new Error(message),{status});
+const ARLI_COMPLETION_OPTIONS=[4096,8192,16384,32768],ARLI_TIMEOUT_OPTIONS=[120,180,300,600];
 const GROQ_MODELS=["openai/gpt-oss-120b","openai/gpt-oss-20b"];
 const modelValid=(provider,model)=>typeof model==="string"&&model.length<=120&&/^[\w./:-]{2,120}$/.test(model)&&
   (provider!=="openrouter"||model==="openrouter/free"||model.endsWith(":free"))&&
@@ -19,7 +20,7 @@ export function providerSettings({initial,env={},file="",db,now=Date.now,fetchIm
   if(!PROVIDERS.includes(initialProvider))throw Error("Unsupported MIKAN_PROVIDER");
   const defaults={...DEFAULT_MODELS,[initialProvider]:initial?.model??env.MIKAN_MODEL??DEFAULT_MODELS[initialProvider]};
   const inherited=Object.fromEntries(PROVIDERS.map(p=>[p,p==="custom"?"":initial?.provider===p?initial.key:env[KEY_NAMES[p]]||""]));
-  let saved={provider:initialProvider,models:defaults,keys:{},efforts:{groq:"medium",cerebras:"medium",nvidia:"auto"},cerebrasTier:"trial",historyChars:32000,nativeStreaming:true,customBaseUrl:"",customNativeTools:true,customCatalog:[]};
+  let saved={provider:initialProvider,models:defaults,keys:{},efforts:{groq:"medium",cerebras:"medium",nvidia:"auto"},cerebrasTier:"trial",historyChars:32000,nativeStreaming:true,arliCompletionTokens:16384,arliTimeoutSeconds:300,customBaseUrl:"",customNativeTools:true,customCatalog:[]};
   if(file){
     try{
       const disk=JSON.parse(readFileSync(file,"utf8"));
@@ -37,6 +38,8 @@ export function providerSettings({initial,env={},file="",db,now=Date.now,fetchIm
       if(["trial","paid"].includes(disk.cerebrasTier))saved.cerebrasTier=disk.cerebrasTier;
       if([16000,32000,64000].includes(disk.historyChars))saved.historyChars=disk.historyChars;
       if(typeof disk.nativeStreaming==="boolean")saved.nativeStreaming=disk.nativeStreaming;
+      if(ARLI_COMPLETION_OPTIONS.includes(disk.arliCompletionTokens))saved.arliCompletionTokens=disk.arliCompletionTokens;
+      if(ARLI_TIMEOUT_OPTIONS.includes(disk.arliTimeoutSeconds))saved.arliTimeoutSeconds=disk.arliTimeoutSeconds;
     }catch(e){if(e.code!=="ENOENT")throw Error("Could not read NAS provider settings");}
   }
   const credential=(p,s=saved)=>s.keys[p]||inherited[p]||"";
@@ -93,7 +96,7 @@ export function providerSettings({initial,env={},file="",db,now=Date.now,fetchIm
   const effectiveProvider=()=>inferenceProviderLock??saved.provider;
   function view(){
     const provider=effectiveProvider();
-    return {inferenceProviderLock,provider,model:saved.models[provider],historyChars:saved.historyChars,nativeStreaming:saved.nativeStreaming,cerebrasTier:saved.cerebrasTier,reasoningEffort:effortOptions(provider,saved.models[provider]).includes(saved.efforts[provider])?saved.efforts[provider]:null,reasoningOptions:effortOptions(provider,saved.models[provider]),
+    return {inferenceProviderLock,provider,model:saved.models[provider],historyChars:saved.historyChars,nativeStreaming:saved.nativeStreaming,arliCompletionTokens:saved.arliCompletionTokens,arliTimeoutSeconds:saved.arliTimeoutSeconds,cerebrasTier:saved.cerebrasTier,reasoningEffort:effortOptions(provider,saved.models[provider]).includes(saved.efforts[provider])?saved.efforts[provider]:null,reasoningOptions:effortOptions(provider,saved.models[provider]),
       providers:PROVIDERS.map(provider=>({provider,model:saved.models[provider],models:models(provider),configured:configured(provider),credentialSource:saved.keys[provider]?"nas":configured(provider)?"environment":"missing",imageInput:"unsupported",nativeTools:"unverified",...(provider==="custom"?{baseUrl:saved.customBaseUrl,customNativeTools:saved.customNativeTools}:{})}))};
   }
   function active(){const p=effectiveProvider();return configFor(p,saved.models[p]);}
@@ -101,7 +104,7 @@ export function providerSettings({initial,env={},file="",db,now=Date.now,fetchIm
     if(!PROVIDERS.includes(p)||!models(p).includes(model))throw invalid("Select an approved configured model");
     if(!configured(p))throw invalid("Configure the selected provider API key in Models & providers.",503);
     if(!modelValid(p,model))throw invalid("Select an approved cloud model.",400);
-    return {provider:p,model,key:credential(p),historyChars:saved.historyChars,nativeStreaming:saved.nativeStreaming,...(p==="custom"?{baseUrl:saved.customBaseUrl,customNativeTools:saved.customNativeTools}:{}),...(effortOptions(p,model).includes(saved.efforts[p])?{reasoningEffort:saved.efforts[p]}:{})};
+    return {provider:p,model,key:credential(p),historyChars:saved.historyChars,nativeStreaming:saved.nativeStreaming,...(p==="arli"?{arliCompletionTokens:saved.arliCompletionTokens,arliTimeoutSeconds:saved.arliTimeoutSeconds}:{}),...(p==="custom"?{baseUrl:saved.customBaseUrl,customNativeTools:saved.customNativeTools}:{}),...(effortOptions(p,model).includes(saved.efforts[p])?{reasoningEffort:saved.efforts[p]}:{})};
   }
   function save(patch){
     const p=patch?.provider;
@@ -143,6 +146,14 @@ export function providerSettings({initial,env={},file="",db,now=Date.now,fetchIm
     if(p==="custom"&&next.keys.custom&&!next.customBaseUrl)throw invalid("Save a trusted HTTPS API base URL with your API key");
     if(p==="custom"&&next.keys.custom&&(next.customBaseUrl.includes(next.keys.custom)||next.models.custom.includes(next.keys.custom)))throw invalid("Do not put the API key in the base URL or model ID");
     if(patch.nativeStreaming!==undefined){if(typeof patch.nativeStreaming!=="boolean")throw invalid("Invalid streaming setting");next.nativeStreaming=patch.nativeStreaming;}
+    if(patch.arliCompletionTokens!==undefined){
+      if(p!=="arli"||!ARLI_COMPLETION_OPTIONS.includes(patch.arliCompletionTokens))throw invalid("Invalid Arli completion budget");
+      next.arliCompletionTokens=patch.arliCompletionTokens;
+    }
+    if(patch.arliTimeoutSeconds!==undefined){
+      if(p!=="arli"||!ARLI_TIMEOUT_OPTIONS.includes(patch.arliTimeoutSeconds))throw invalid("Invalid Arli request timeout");
+      next.arliTimeoutSeconds=patch.arliTimeoutSeconds;
+    }
     if(patch.historyChars!==undefined){
       if(![16000,32000,64000].includes(patch.historyChars))throw invalid("Invalid history budget");
       next.historyChars=patch.historyChars;
