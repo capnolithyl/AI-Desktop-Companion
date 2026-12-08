@@ -20,6 +20,7 @@ import {NasLearningReviews} from "./NasLearningReviews";
 import {NasUpdates} from "./NasUpdates";
 import {NasResearch} from "./NasResearch";
 import {NasKnowledge} from "./NasKnowledge";
+import {NasDungeonProposals} from "./NasDungeonProposals";
 import {NasBrainLab} from "./NasBrainLab";
 import {NasHindsight} from "./NasHindsight";
 import {MemorySection,MemoryDisclosure,MemoryToggle} from "./NasMemoryUI";
@@ -35,7 +36,7 @@ const portrait=new URL("../../assets/iki/mikan-chat-avatar.webp",import.meta.url
 const referencePortrait=new URL("../../assets/iki/mikan-reference.png",import.meta.url).href;
 const KEY="mikan-nas-key";
 const CLIENT_BUILD=__MIKAN_NAS_BUILD__;
-type Page="control"|"chat"|"personality"|"appearance"|"memory"|"history"|"capabilities"|"models"|"performance"|"research"|"knowledge"|"brain-lab"|"hindsight"|"updates"|"log";
+type Page="control"|"chat"|"personality"|"appearance"|"memory"|"history"|"capabilities"|"models"|"performance"|"research"|"knowledge"|"dungeon-proposals"|"brain-lab"|"hindsight"|"updates"|"log";
 const tabs=[
   {id:"personality",label:"Personality",icon:WandSparkles},
   {id:"appearance",label:"Character",icon:Shirt},
@@ -46,11 +47,12 @@ const tabs=[
   {id:"performance",label:"Inference performance",icon:History},
   {id:"research",label:"Web research",icon:Globe},
   {id:"knowledge",label:"Knowledge & Notion",icon:BookOpen},
+  {id:"dungeon-proposals",label:"Dungeon proposals",icon:BookOpen},
   {id:"brain-lab",label:"Brain Lab",icon:Brain},
   {id:"hindsight",label:"Memory engine & dreaming",icon:Brain},
   {id:"updates",label:"Software Updates",icon:RefreshCw}
 ] as const;
-const controlDescriptions:Record<typeof tabs[number]["id"],string>={personality:"Presets, traits & communication",appearance:"Outfits, avatar & background",memory:"Browse and manage memories",history:"Continue earlier conversations",capabilities:"Available features & connections",models:"Models, API keys & token usage",performance:"Latency & reliability",research:"Search and reading tools",knowledge:"Reference documents & cache","brain-lab":"Evaluate models & memory",hindsight:"Memory capture & reflection",updates:"Builds, channels & backups"};
+const controlDescriptions:Record<typeof tabs[number]["id"],string>={personality:"Presets, traits & communication",appearance:"Outfits, avatar & background",memory:"Browse and manage memories",history:"Continue earlier conversations",capabilities:"Available features & connections",models:"Models, API keys & token usage",performance:"Latency & reliability",research:"Search and reading tools",knowledge:"Reference documents & cache","dungeon-proposals":"Review private Markdown drafts","brain-lab":"Evaluate models & memory",hindsight:"Memory capture & reflection",updates:"Builds, channels & backups"};
 function downloadProfile(profile:CompanionProfile){
   const url=URL.createObjectURL(new Blob([JSON.stringify(exportCompanionProfile(profile),null,2)],{type:"application/json"}));
   const a=document.createElement("a");a.href=url;a.download="mikan-companion-profile.json";document.body.appendChild(a);a.click();a.remove();window.setTimeout(()=>URL.revokeObjectURL(url),1000);
@@ -460,7 +462,7 @@ export function NasApp(){
         {page==="control"&&<div className="nas-mobile-control-home">
           <div className="nas-mobile-control-hero"><img src={portrait} alt=""/><div><small>YOUR COMPANION</small><h2>Make Mikan yours ♡</h2><p>Everything you need, right at your fingertips.</p></div><Sparkles size={24} aria-hidden="true"/></div>
           <div className="nas-mobile-control-group"><h3>Companion</h3>{tabs.filter(t=>["personality","appearance","memory","history"].includes(t.id)).map(({id,label,icon:Icon})=><button key={id} type="button" onClick={()=>openPage(id)}><span className="nas-mobile-control-icon"><Icon size={22}/></span><span>{id==="appearance"?"Wardrobe & appearance":label}<small>{controlDescriptions[id]}</small></span><span aria-hidden="true">›</span></button>)}</div>
-          <div className="nas-mobile-control-group"><h3>Brain & tools</h3>{tabs.filter(t=>["models","performance","research","knowledge","brain-lab","hindsight"].includes(t.id)).map(({id,label,icon:Icon})=><button key={id} type="button" onClick={()=>openPage(id)}><span className="nas-mobile-control-icon"><Icon size={22}/></span><span>{label}<small>{controlDescriptions[id]}</small></span><span aria-hidden="true">›</span></button>)}<button type="button" onClick={()=>openPage("log")}><span className="nas-mobile-control-icon"><History size={22}/></span><span>Current conversation log<small>Messages, timing & export</small></span><span aria-hidden="true">›</span></button></div>
+          <div className="nas-mobile-control-group"><h3>Brain & tools</h3>{tabs.filter(t=>["models","performance","research","knowledge","dungeon-proposals","brain-lab","hindsight"].includes(t.id)).map(({id,label,icon:Icon})=><button key={id} type="button" onClick={()=>openPage(id)}><span className="nas-mobile-control-icon"><Icon size={22}/></span><span>{label}<small>{controlDescriptions[id]}</small></span><span aria-hidden="true">›</span></button>)}<button type="button" onClick={()=>openPage("log")}><span className="nas-mobile-control-icon"><History size={22}/></span><span>Current conversation log<small>Messages, timing & export</small></span><span aria-hidden="true">›</span></button></div>
           <div className="nas-mobile-control-group"><h3>System</h3>{tabs.filter(t=>["updates","capabilities"].includes(t.id)).map(({id,label,icon:Icon})=><button key={id} type="button" onClick={()=>openPage(id)}><span className="nas-mobile-control-icon"><Icon size={22}/></span><span>{label}<small>{controlDescriptions[id]}</small></span><span aria-hidden="true">›</span></button>)}<button type="button" onClick={()=>void copyVersion()}><span className="nas-mobile-control-icon">{versionCopied?<Check size={22}/>:<Copy size={22}/>}</span><span>Copy build identity<small>v{CLIENT_BUILD.version} · {CLIENT_BUILD.commit.slice(0,8)}</small></span><span aria-hidden="true">›</span></button><button type="button" onClick={lock}><span className="nas-mobile-control-icon"><Lock size={22}/></span><span>Lock Mikan</span><span aria-hidden="true">›</span></button></div>
         </div>}
         {page==="personality"&&<>
@@ -501,6 +503,7 @@ export function NasApp(){
         {page==="performance"&&status?.providers&&<NasPerformance models={status} client={client} onChanged={applyModels} busy={busy||switching||status.busy}/>}
         {page==="brain-lab"&&status?.providers&&<NasBrainLab client={client} models={status} busy={busy||!!status.busy||!!status.memoryBusy}/>}
         {page==="hindsight"&&<NasHindsight client={client} onSaved={async()=>{setStatus(await client.status());await refreshLibrary();}}/>}
+        {page==="dungeon-proposals"&&<NasDungeonProposals client={client} busy={busy||!!status?.busy||!!status?.memoryBusy}/>}
         {page==="knowledge"&&<NasKnowledge client={client} busy={busy||!!status?.busy||!!status?.memoryBusy}/>}
         {page==="research"&&<NasResearch client={client} busy={busy||!!status?.busy||!!status?.memoryBusy}/>}
         {page==="updates"&&<NasUpdates client={client}/>}

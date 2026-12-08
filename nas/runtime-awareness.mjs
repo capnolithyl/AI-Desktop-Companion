@@ -4,7 +4,7 @@ const safeId=value=>typeof value==="string"&&/^[\w./:-]{1,160}$/.test(value)?val
 export function runtimeAwareness({selected,mode,tools=[],foundation=false,dungeonKind="none",memoryBackend="unknown",memoryMode="unknown",legacy=false}={}){
   const provider=safeId(selected?.provider);
   const model=typeof selected?.key==="string"&&selected.key&&String(selected.model).includes(selected.key)?"unknown":safeId(selected?.model);
-  const names=tools.filter(n=>["recall_memory","search_dungeon","read_dungeon","find_knowledge","read_knowledge","search_web","read_webpage"].includes(n));
+  const names=tools.filter(n=>["recall_memory","search_dungeon","read_dungeon","propose_dungeon_notes","find_knowledge","read_knowledge","search_web","read_webpage"].includes(n));
   return [
     "CURRENT RUNTIME (host-supplied facts for THIS turn; supersedes historical architecture notes and earlier model/provider claims):",
     "Application: Mikan NAS, running in Docker on Beholder (Synology NAS); not the Windows desktop application.",

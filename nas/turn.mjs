@@ -46,7 +46,7 @@ export function turnTrace(mode){
     snapshot:()=>({mode,totalMs:elapsed(),firstTextMs,stages:[...stages],...(inference.length?{inference:[...inference]}:{}),modelCalls:stages.filter(s=>["planner","knowledge-planner","answer","manuscript-repair","research-repair","research-recovery","agent","agent-answer"].includes(s.stage)).length})};
 }
 // Shared executor: caller owns authentication, admission, persistence and quota.
-export async function executeNasTurn({store,conversationId,question,selected,mode,promptFile="",requestModel,reserve,canRequest,search,read,trace=turnTrace(mode),onDelta=()=>{},activity=()=>{},signal,knowledge,publicAgent=process.env.MIKAN_PUBLIC_AGENT==="1",agentDiagnostics=false,now=new Date(),memoryEngine,dungeonSearch,retrievalStrategy="automatic",onPreview,streamNative=false,foundationLoader,privateMemoryEngine,dungeonFiles,runtime={}}){
+export async function executeNasTurn({store,conversationId,question,selected,mode,promptFile="",requestModel,reserve,canRequest,search,read,trace=turnTrace(mode),onDelta=()=>{},activity=()=>{},signal,knowledge,publicAgent=process.env.MIKAN_PUBLIC_AGENT==="1",agentDiagnostics=false,now=new Date(),memoryEngine,dungeonSearch,retrievalStrategy="automatic",onPreview,streamNative=false,foundationLoader,privateMemoryEngine,dungeonFiles,dungeonPropose,runtime={}}){
   signal?.throwIfAborted();
   if(foundationPlan(store.db,conversationId,{enabled:!!foundationLoader,provider:selected.provider,mode})){
     const foundation=await trace.measure("foundation-context",()=>foundationLoader());
@@ -62,11 +62,11 @@ export async function executeNasTurn({store,conversationId,question,selected,mod
     const ownerHistory=history.filter(m=>m.role==="user").slice(-2).map(m=>({role:"user",content:m.content.slice(0,400)}));
     const localMemory=typeof privateMemoryEngine==="function"?args=>privateMemoryEngine({...args,question:ownerQuery,history:ownerHistory}):undefined;
     const localDungeon=typeof dungeonSearch==="function"?(_query,signal)=>dungeonSearch(ownerQuery,signal):undefined;
-    const privateTools=!!(localMemory||localDungeon||dungeonFiles);
-    activity({title:"Private Foundation",detail:"2 approved notes; "+foundation.bytes+" body bytes; Arli only; "+(privateTools?"local read-only recall available":"tools disabled"),lines:[]});
+    const privateTools=!!(localMemory||localDungeon||dungeonFiles||dungeonPropose);
+    activity({title:"Private Foundation",detail:"2 approved notes; "+foundation.bytes+" body bytes; Arli only; "+(privateTools?"local read-only recall available":"tools disabled")+(dungeonPropose?"; private draft review available":""),lines:[]});
     if(privateTools){
       return companionTurn({store,conversationId,question,history,rawHistory,memory,profile,selected,mode:"off",foundation,
-        memoryEngine:localMemory,dungeonSearch:localDungeon,dungeonFiles,requestModel,reserve,canRequest,trace,onDelta,activity,signal,now,onPreview,streamNative,runtime});
+        memoryEngine:localMemory,dungeonSearch:localDungeon,dungeonFiles,dungeonPropose,requestModel,reserve,canRequest,trace,onDelta,activity,signal,now,onPreview,streamNative,runtime});
     }
     const system=companionSystem(profile,memory,"off",now,foundation)+"\n\n"+runtimeAwareness({...runtime,selected,mode:"off",foundation:true});
     const answer=await trace.measure("answer",()=>{
