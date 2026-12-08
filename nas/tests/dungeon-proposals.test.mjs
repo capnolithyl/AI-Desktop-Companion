@@ -7,6 +7,8 @@ import {openStore} from "../storage.mjs";
 import {markFoundationChat} from "../foundation.mjs";
 import {createDungeonProposals} from "../dungeon-proposals.mjs";
 import {executeNasTurn} from "../turn.mjs";
+import {makeServer} from "../server.mjs";
+import {providerSettings} from "../provider-settings.mjs";
 
 test("drafts cannot write before exact owner approval; private only; never overwrite",()=>{
   const store=openStore(":memory:"),dir=mkdtempSync(join(tmpdir(),"mikan-proposals-"));
@@ -53,4 +55,41 @@ test("private agent can stage a requested draft but cannot approve or publish it
     }});
     assert.equal(result.answer,"Draft awaiting review.");assert.equal(service.list().items[0].status,"pending");assert.deepEqual(readdirSync(dir),[]);
   }finally{store.db.close();rmSync(dir,{recursive:true,force:true});}
+});
+
+test("proposal API requires bearer auth and explicit digest approval",async()=>{
+  const store=openStore(":memory:"),dir=mkdtempSync(join(tmpdir(),"mikan-proposals-api-"));
+  const key="01234567890123456789012345678901";
+  const config={provider:"arli",model:"test",key:"synthetic-test-key"};
+  const models=providerSettings({initial:config,env:{MIKAN_INFERENCE_PROVIDER_LOCK:"arli"},db:store.db});
+  const service=createDungeonProposals({db:store.db,outputRoot:dir});
+  const chat=store.newConversation();markFoundationChat(store.db,chat.id);
+  service.stage(chat.id,[{title:"Test",reason:"Requested",markdown:"# Note"}]);
+  const item=service.list().items[0];
+  const server=makeServer({store,key,config,models,dungeonProposals:service,foundationLoader:()=>({guardian:"G",keeper:"K",bytes:2})});
+  await new Promise(resolve=>server.listen(0,"127.0.0.1",resolve));
+  const url="http://127.0.0.1:"+server.address().port+"/api/dungeon-proposals";
+  const headers={Authorization:"Bearer "+key,"Content-Type":"application/json"};
+  const post=body=>fetch(url,{method:"POST",headers,body:JSON.stringify(body)});
+  try{
+    assert.equal((await fetch(url)).status,401);
+    assert.equal((await fetch(url,{headers})).status,200);
+    assert.equal((await post({id:item.id,digest:item.digest,action:"approve"})).status,400);
+    assert.deepEqual(readdirSync(dir),[]);
+    assert.equal((await post({id:item.id,digest:item.digest,action:"approve",confirm:true})).status,200);
+    assert.equal(readFileSync(join(dir,item.filename),"utf8"),item.markdown);
+  }finally{await new Promise(resolve=>server.close(resolve));store.db.close();rmSync(dir,{recursive:true,force:true});}
+});
+test("ordinary project question can use whole notes without explicitly requesting vault access",async()=>{
+  const store=openStore(":memory:");
+  try{
+    const chat=store.newConversation(),question="What should we tackle next on Runagaldr?";
+    store.append(chat.id,"user",question);
+    let calls=0,reads=0;
+    const result=await executeNasTurn({store,conversationId:chat.id,question,mode:"off",selected:{provider:"arli",model:"test",historyChars:32000},foundationLoader:()=>({guardian:"G",keeper:"K",bytes:2}),reserve:()=>{},canRequest:()=>true,
+      dungeonFiles:(query,signal,scope)=>{reads++;assert.equal(query,"Runagaldr");assert.equal(scope.all,false);return {notes:[{path:"Shared/Runagaldr.md",content:"# Next step\nEditorial queue"}],returnedFiles:1,omittedFiles:0,unavailableFiles:0};},
+      requestModel:async p=>{calls++;assert.match(p.system,/even if they never mention Obsidian/);if(calls===1)return {content:"",toolCalls:[{id:"read",type:"function",function:{name:"read_dungeon",arguments:JSON.stringify({query:"Runagaldr",scope:"relevant"})}}]};assert.match(JSON.stringify(p.history),/Editorial queue/);return {content:"The editorial queue.",toolCalls:[]};}
+    });
+    assert.equal(result.answer,"The editorial queue.");assert.equal(reads,1);assert.equal(calls,2);
+  }finally{store.db.close();}
 });

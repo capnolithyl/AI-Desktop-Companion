@@ -63,7 +63,7 @@ export async function executeNasTurn({store,conversationId,question,selected,mod
     const localMemory=typeof privateMemoryEngine==="function"?args=>privateMemoryEngine({...args,question:ownerQuery,history:ownerHistory}):undefined;
     const localDungeon=typeof dungeonSearch==="function"?(_query,signal)=>dungeonSearch(ownerQuery,signal):undefined;
     const privateTools=!!(localMemory||localDungeon||dungeonFiles||dungeonPropose);
-    activity({title:"Private Foundation",detail:"2 approved notes; "+foundation.bytes+" body bytes; Arli only; "+(privateTools?"local recall available":"tools disabled")+(dungeonPropose?"; private draft review available":""),lines:[]});
+    activity({title:"Private Foundation",detail:"2 approved notes; "+foundation.bytes+" body bytes; Arli only; "+(privateTools?"local read-only recall available":"tools disabled")+(dungeonPropose?"; private draft review available":""),lines:[]});
     if(privateTools){
       return companionTurn({store,conversationId,question,history,rawHistory,memory,profile,selected,mode:"off",foundation,
         memoryEngine:localMemory,dungeonSearch:localDungeon,dungeonFiles,dungeonPropose,requestModel,reserve,canRequest,trace,onDelta,activity,signal,now,onPreview,streamNative,runtime});
