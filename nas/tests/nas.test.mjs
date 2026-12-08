@@ -1,3 +1,4 @@
+import "./music-library.test.mjs";
 import "../../src/memory-retrieval.test.mjs";
 import "../../src/memory-budget.test.mjs";
 import "../../src/session-memory.test.mjs";
