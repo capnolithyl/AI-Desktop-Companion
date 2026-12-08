@@ -63,6 +63,8 @@ export type BrainReport=BrainSummary&{cases:{id:string;label:string;number:numbe
 export type KnowledgePage={id:string;title:string;url:string;characters:number;syncedAt?:number;fetchedAt?:number;chunkCount?:number;lastEdited?:string};
 export type KnowledgeStatus={connected:boolean;allowNotionCloud:boolean;cacheWeb:boolean;allPages:boolean;selected:string[];available:{id:string;title:string;kind:string;url:string}[];job:{state:string;done:number;title:string;error:string|null};pages:KnowledgePage[];webPages:KnowledgePage[]};
 export type KnowledgeDocument={title:string;url:string;content:string;relatedPages?:{title:string;url:string}[];missingRelatedPages?:number};
+export type DungeonProposal={id:string;conversationId:string;title:string;reason:string;markdown:string;filename:string;digest:string;status:"pending"|"approved"|"rejected";createdAt:number;resolvedAt:number|null};
+export type DungeonProposalStatus={enabled:boolean;canPublish:boolean;destination?:string;items:DungeonProposal[]};
 export class NasRequestError extends Error {
   constructor(message:string,readonly status:number){super(message);}
 }
@@ -97,6 +99,9 @@ export class NasClient {
   brainReport(id:string){return this.json<BrainReport>("brain-lab/report/"+encodeURIComponent(id));}
   startBrain(config:{retrievalStrategy?:"automatic"|"on-demand";provider:CloudProvider;model:string;mode:ResearchMode;scenarioIds:string[];repetitions:number;publicAgent?:boolean;memoryEngine?:"sqlite"|"hindsight"|"fixed"|"none"}){return this.json<{id:string}>("brain-lab/start",{method:"POST",body:JSON.stringify(config),signal:AbortSignal.timeout(15000)});}
   stopBrain(){return this.json<{running:boolean}>("brain-lab/stop",{method:"POST",body:"{}",signal:AbortSignal.timeout(15000)});}
+  dungeonProposals(){return this.json<DungeonProposalStatus>("dungeon-proposals");}
+  reviewDungeonProposal(item:DungeonProposal,action:"approve"|"reject"){return this.json<DungeonProposalStatus>("dungeon-proposals",{method:"POST",body:JSON.stringify({id:item.id,digest:item.digest,action,confirm:true})});}
+  dismissDungeonProposal(id:string){return this.json<DungeonProposalStatus>("dungeon-proposals",{method:"POST",body:JSON.stringify({id,action:"dismiss"})});}
   knowledge(){return this.json<KnowledgeStatus>("knowledge");}
   knowledgeAction(action:string,args:object={}){return this.json<KnowledgeStatus>("knowledge",{method:"POST",body:JSON.stringify({action,...args})});}
   knowledgeDocument(kind:"notion"|"web",id:string){return this.json<KnowledgeDocument>("knowledge/document?"+new URLSearchParams({kind,id}));}
