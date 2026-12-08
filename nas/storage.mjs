@@ -66,18 +66,19 @@ export function openStore(path) {
        (SELECT id,role,content,created_at,metadata_json,rowid AS insertion_order FROM messages WHERE conversation_id=?
         ORDER BY created_at DESC,rowid DESC LIMIT ?) ORDER BY created_at ASC,insertion_order ASC`)
       .all(id, limit).map(({metadata_json,...message})=>{
-        try{const inference=JSON.parse(metadata_json)?.nasInference;return inference?{...message,inference}:message;}catch{return message;}
+        try{const metadata=JSON.parse(metadata_json),inference=metadata?.nasInference;return {...message,...(inference?{inference}:{}),...(message.role==="user"&&metadata?.nasPrivateSearchOffered===true?{privateSearchOffered:true}:{})};}catch{return message;}
       });
   }
   function recordInference(id,inference){
-    db.prepare("UPDATE messages SET metadata_json=? WHERE id=?").run(JSON.stringify({nasInference:inference}),id);
+    db.prepare("UPDATE messages SET metadata_json=json_set(CASE WHEN json_valid(metadata_json) THEN metadata_json ELSE '{}' END,'$.nasInference',json(?)) WHERE id=?").run(JSON.stringify(inference),id);
   }
-  function append(id, role, content, inference=null, messageId=randomUUID()) {
+  function append(id, role, content, inference=null, messageId=randomUUID(), {privateSearchOffered=false}={}) {
     if (!exists(id)) throw new Error("Conversation not found");
-    const message = { id:messageId, role, content, createdAt:Date.now() };
+    const offered=role==="user"&&privateSearchOffered===true;
+    const message = { id:messageId, role, content, createdAt:Date.now(), ...(offered?{privateSearchOffered:true}:{}) };
     db.prepare(`INSERT INTO messages
       (id,conversation_id,role,content,created_at,metadata_json) VALUES(?,?,?,?,?,?)`)
-      .run(message.id,id,role,content,message.createdAt,JSON.stringify(inference?{nasInference:inference}:{}));
+      .run(message.id,id,role,content,message.createdAt,JSON.stringify({...(inference?{nasInference:inference}:{}),...(offered?{nasPrivateSearchOffered:true}:{})}));
     db.prepare(`UPDATE conversations SET title=CASE WHEN title='New conversation' AND ?='user'
       THEN substr(?,1,70) ELSE title END,updated_at=? WHERE id=?`)
       .run(role,content,Math.floor(Date.now()/1000),id);
