@@ -1,4 +1,5 @@
 import {modelChoiceKey} from "./nas-model-catalog";
+import {retryChatAttempt,type ChatAttempt} from "./nas-chat-attempt";
 import {NasModelPicker} from "./NasModelPicker";
 import {useState,useRef,useEffect,useMemo,type FormEvent,type ChangeEvent,type CSSProperties} from "react";
 import {ArrowLeft,Cat,Brain,Shirt,WandSparkles,Settings2,PawPrint,Sparkles,History,UserRound,Download,Upload,Plug2,Lock,LoaderCircle,Check,Copy,X,AlertTriangle,RefreshCw,Cpu,Globe,BookOpen,Square} from "lucide-react";
@@ -58,7 +59,6 @@ function downloadProfile(profile:CompanionProfile){
   const a=document.createElement("a");a.href=url;a.download="mikan-companion-profile.json";document.body.appendChild(a);a.click();a.remove();window.setTimeout(()=>URL.revokeObjectURL(url),1000);
 }
 function openLink(href:string){try{const url=new URL(href);if(["https:","http:"].includes(url.protocol))window.open(url.href,"_blank","noopener,noreferrer");}catch{/* Reject invalid URLs. */}}
-type ChatAttempt={conversationId:string;messageId:string;text:string;expectedLastMessageId?:string|null;privateSearch?:boolean};
 function newMessageId(){return Array.from(crypto.getRandomValues(new Uint8Array(16)),byte=>byte.toString(16).padStart(2,"0")).join("");}
 async function copyMessageText(text:string){
   if(navigator.clipboard?.writeText){
@@ -438,7 +438,7 @@ export function NasApp(){
   const lastMessage=messages.at(-1);
   const canStop=!!status?.activeChat||!!chatAbort.current;
   const stopButton=<button type="button" className="secondary-action" disabled={stopping||status?.activeChat?.stopping} onClick={()=>void stopCurrent()}><Square size={15}/> {stopping||status?.activeChat?.stopping?"Stopping…":"Stop reply"}</button>;
-  const retryAttempt=!busy&&active?(failedAttempt?.conversationId===active?failedAttempt:lastMessage?.role==="user"?{conversationId:active,messageId:lastMessage.id,text:lastMessage.content}:null):null;
+  const retryAttempt=retryChatAttempt(active,busy,failedAttempt,lastMessage);
   return <main className={"companion nas-app "+(page==="chat"?"default-layout-active":"settings-mode settings-standalone")+(mobile?" nas-mobile":"")}
     style={{"--mikan-font":"Segoe UI, system-ui, sans-serif"} as CSSProperties}>
     {page==="chat"?<Shell view={mobileView} onViewChange={openMobileView} sidebarVersion={<button type="button" className={"nas-build-label"+(versionMismatch?" mismatch":"")} onClick={()=>void copyVersion()} title="Copy browser and backend build identity" aria-label="Copy NAS version"><span>v{CLIENT_BUILD.version}<small>{CLIENT_BUILD.commit.slice(0,8)}{versionMismatch?" · build mismatch":""}</small></span>{versionCopied?<Check size={14}/>:<Copy size={14}/>}</button>} avatar={avatar} avatarBackground={profile.avatarBackground} onAvatarContextMenu={event=>{event.preventDefault();setMenu({x:event.clientX,y:event.clientY});}}
