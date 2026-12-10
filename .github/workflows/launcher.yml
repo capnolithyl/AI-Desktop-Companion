@@ -45,6 +45,8 @@ jobs:
           mkdir -p /tmp/mikan-page-tests
           javac -d /tmp/mikan-page-tests launcher/app/src/main/java/dev/capnolithyl/mikan/launcher/HomePageRules.java launcher/tests/HomePageRulesTest.java
           java -cp /tmp/mikan-page-tests dev.capnolithyl.mikan.launcher.HomePageRulesTest
+          javac -d /tmp/mikan-artwork-tests launcher/app/src/main/java/dev/capnolithyl/mikan/launcher/HouseArtworkProfile.java launcher/tests/HouseArtworkProfileTest.java
+          java -cp /tmp/mikan-artwork-tests dev.capnolithyl.mikan.launcher.HouseArtworkProfileTest
       - name: Test home slot model
         run: |
           mkdir -p /tmp/mikan-home-tests

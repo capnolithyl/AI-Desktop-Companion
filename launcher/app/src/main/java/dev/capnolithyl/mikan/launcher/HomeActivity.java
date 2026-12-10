@@ -526,11 +526,11 @@ public class HomeActivity extends Activity {
     private String artworkHomeStatus(){
         Drawable art=houseScenes().art(0);String blocker=artworkHomeBlocker(art);
         android.content.res.Configuration c=getResources().getConfiguration();
-        String size=art==null?"No image":art.getIntrinsicWidth()+" × "+art.getIntrinsicHeight();
+        String size=art==null?"No image":art.getIntrinsicWidth()+" × "+art.getIntrinsicHeight()+(HouseArtworkProfile.isTall(art.getIntrinsicWidth(),art.getIntrinsicHeight())?" · 9:20 full-height profile":" · original profile");
         String detail=size+" · "+sceneApps(0).size()+"/8 shortcuts · "+c.screenWidthDp+" dp · font "+Math.round(c.fontScale*100)+"%";
         return (blocker==null?"Ready: artwork renderer on Home.":"Previous renderer: "+blocker)+"\n"+detail;
     }
-    /** Overlay the approved blank 9:16 Home artwork, with no generated panel backgrounds. */
+    /** Overlay either approved blank Home artwork, with no generated panel backgrounds. */
     private void renderArtworkHome(LinearLayout header){
         ArtworkHomeLayout scene=new ArtworkHomeLayout(this,houseArtwork,header);
         root.removeAllViews();root.addView(scene,new FrameLayout.LayoutParams(-1,-1));homeViewport=root;

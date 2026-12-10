@@ -21,12 +21,13 @@ import java.util.List;
  * All anchors are measured on the approved 864x1536 blank Home illustration.
  * Uniform contain scaling applies to both art and anchors. */
 final class ArtworkHomeLayout extends ViewGroup {
-    private static final int REF_W=864,REF_H=1536;
+    private static final int REF_W=864;
     private final ImageView image;
     private final View header;
     private final Paint marginPaint=new Paint(Paint.FILTER_BITMAP_FLAG);
     private final Bitmap headerTexture;
-    private final View edgeFade;
+    private final View edgeFade,bottomFade;
+    private final boolean tall;
     private final RectF textureBounds=new RectF();
     private Shader topScrim,bottomScrim;
     private int previousHeight=-1,previousArtY=-1,previousArtBottom=-1;
@@ -39,13 +40,18 @@ final class ArtworkHomeLayout extends ViewGroup {
     }
     ArtworkHomeLayout(Context c,Drawable art,View header){
         super(c);this.header=header;imageW=Math.max(1,art.getIntrinsicWidth());imageH=Math.max(1,art.getIntrinsicHeight());setBackgroundColor(0xff261913);
+        tall=HouseArtworkProfile.isTall(imageW,imageH);
         setWillNotDraw(false);
         image=new ImageView(c);image.setImageDrawable(art);image.setScaleType(ImageView.ScaleType.FIT_XY);
         image.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);addView(image,new LayoutParams(-1,-1));
-        headerTexture=blurredTop(art);
+        headerTexture=tall?null:blurredTop(art);
         edgeFade=new View(c);edgeFade.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
-        edgeFade.setBackground(new GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM,new int[]{0x4424160e,0x0024160e}));
-        addView(edgeFade,new LayoutParams(-1,-2));addView(header,new LayoutParams(-1,-2));
+        edgeFade.setBackground(new GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM,tall?new int[]{0xb924160e,0x7624160e,0x0024160e}:new int[]{0x4424160e,0x0024160e}));
+        addView(edgeFade,new LayoutParams(-1,-2));
+        bottomFade=new View(c);bottomFade.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
+        bottomFade.setBackground(new GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM,new int[]{0x0024160e,0xa024160e}));
+        bottomFade.setVisibility(tall?VISIBLE:GONE);addView(bottomFade,new LayoutParams(-1,-2));
+        addView(header,new LayoutParams(-1,-2));
     }
     /** One tiny, blurred sample of the room's top edge. Mirroring that sample
      * into the unused chrome extends the same artwork without moving anchors,
@@ -85,19 +91,22 @@ final class ArtworkHomeLayout extends ViewGroup {
     }
     private int dp(float v){return Math.round(v*getResources().getDisplayMetrics().density);}
     private int x(int x){return Math.round(x*artW/(float)REF_W);}
-    private int y(int y){return Math.round(y*artH/(float)REF_H);}
+    private int y(int y){return Math.round(HouseArtworkProfile.y(y,tall)*artH);}
     private void exact(View v,int w,int h){v.measure(MeasureSpec.makeMeasureSpec(Math.max(0,w),MeasureSpec.EXACTLY),MeasureSpec.makeMeasureSpec(Math.max(0,h),MeasureSpec.EXACTLY));}
     @Override protected void onMeasure(int ws,int hs){
         int w=MeasureSpec.getSize(ws),h=MeasureSpec.getSize(hs);
         int safeW=Math.max(0,w-insetL-insetR),safeH=Math.max(0,h-insetT-insetB);
         headerH=Math.min(dp(44),safeH);
         exact(header,Math.max(0,safeW-dp(20)),headerH);
-        int available=Math.max(0,safeH-headerH);
+        // Extended art reserves its own decorative space for system bars and
+        // launcher header, so the image can occupy the entire window height.
+        int available=tall?h:Math.max(0,safeH-headerH);
         float scale=Math.min(safeW/(float)imageW,available/(float)imageH);
         artW=Math.round(imageW*scale);artH=Math.round(imageH*scale);
-        artX=insetL+(safeW-artW)/2;artY=insetT+headerH+(available-artH)/2;
+        artX=insetL+(safeW-artW)/2;artY=tall?(h-artH)/2:insetT+headerH+(available-artH)/2;
         exact(image,artW,artH);
-        exact(edgeFade,artW,Math.min(artH,dp(26)));
+        exact(edgeFade,artW,Math.min(artH,tall?Math.max(0,insetT+headerH+dp(24)-artY):dp(26)));
+        if(tall)exact(bottomFade,artW,Math.min(artH,Math.max(dp(32),insetB+dp(20))));
         for(Anchor a:anchors)if(a.view.getVisibility()!=GONE)exact(a.view,x(a.x2)-x(a.x1),y(a.y2)-y(a.y1));
         setMeasuredDimension(w,h);
     }
@@ -125,6 +134,7 @@ final class ArtworkHomeLayout extends ViewGroup {
     @Override protected void onLayout(boolean changed,int l,int t,int r,int b){
         image.layout(artX,artY,artX+artW,artY+artH);
         edgeFade.layout(artX,artY,artX+artW,artY+edgeFade.getMeasuredHeight());
+        if(tall)bottomFade.layout(artX,artY+artH-bottomFade.getMeasuredHeight(),artX+artW,artY+artH);
         header.layout(insetL+dp(10),insetT,insetL+dp(10)+header.getMeasuredWidth(),insetT+headerH);
         for(Anchor a:anchors)if(a.view.getVisibility()!=GONE)a.view.layout(artX+x(a.x1),artY+y(a.y1),artX+x(a.x2),artY+y(a.y2));
     }

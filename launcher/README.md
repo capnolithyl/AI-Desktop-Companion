@@ -1,5 +1,9 @@
 # Mikan Launcher
 
+## v1.8.7 — full-height Home artwork
+
+Import the approved 9:20 extension (841×1870) through Appearance > Room artwork > Home after updating. Artwork-aligned Home automatically selects the extended coordinate profile for approximately 9:20 images, draws the scene across the window behind the header/system bars where supported, and maps existing live controls into their illustrated surfaces. The older 9:16 image still uses the original profile. Appearance shows the profile. No asset bundle or manual layout migration. Mapping is calibrated to these specific images; device fit and system bars remain to verify. Geometry test added to CI.
+
 ## v1.8.6 — concept-matched clock plaque
 
 Replaces the artwork Home clock's stacked labels with a dedicated live inscription renderer: larger serif numerals, baseline-aligned AM/PM, fine golden rule, lower date, restrained tilt and warm shading. Scales with the artwork, fits long strings, respects system time format and locale, retains tap-to-clock and accessibility description. Classic and other controls unchanged. v1.8.5 CI passed and device appearance observed; new build/device verification pending.

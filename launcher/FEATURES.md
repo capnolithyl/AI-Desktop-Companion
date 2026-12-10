@@ -1,6 +1,6 @@
 # Mikan Launcher — living feature reference
 
-**Source baseline:** v1.8.6 (versionCode 92), concept-matched clock plaque, 2026-12-10.
+**Source baseline:** v1.8.7 (versionCode 93), full-height artwork profile, 2026-12-10.
 **Development:** [PR #117](https://github.com/capnolithyl/AI-Desktop-Companion/pull/117), branch `feature/mikan-launcher-v01`. Check current branch and Gradle version before changing this document.
 **Purpose:** a free, personal, offline-first Android launcher inspired by the Mikan OS home-screen mockup. Separate from Pocket Mikan, desktop Mikan and the NAS. This document tracks the launcher only.
 
@@ -39,6 +39,10 @@ v1.8.4 APK CI passed; owner screenshot confirms serif typography and smaller amb
 ## v1.8.6 — concept-matched clock plaque
 
 v1.8.5 APK CI passed; owner screenshot confirms tilted lettering and blurred top chrome but clock still differs from concept. New HouseClockPlaque custom View draws live time directly in 270×140 reference coordinates, with much larger serif digits, AM/PM on the main baseline, a thin warm gold divider, lower centered date, 1.5° clockwise tilt and subtle ivory-to-honey painted shading. Fits longer time/date strings within measured plaque width; respects Android 12/24h and locale, refreshes on existing clock tick, preserves clock app tap and accessible time/date description. No new fonts, textures, permissions, animation, settings or network. Scene and all other anchors unchanged except small plaque anchor adjustment; Classic clock untouched. Fixed art-relative text sizes do not follow accessibility font scale; Classic alternative remains available. Build and owner checks of visual fit, 12/24h, long localized date and tap pending.
+
+## v1.8.7 — full-height Home artwork
+
+v1.8.6 APK CI passed and owner screenshot approves clock plaque appearance. The new generated blank Home extension is 841×1870 (approximately 9:20), with minor redraw drift. ArtworkHomeLayout auto-selects a calibrated extended profile for image height/width 2.16–2.29, maps existing 864×1536 anchors through a shared normalized vertical offset (190 upper, 180 lower, interpolated) and fits the entire extended art to the window without reserving separate header space. Actual artwork is visible behind header and system bars where Android permits; static translucent top/bottom scrims protect icon readability. Original 9:16 art retains its previous layout/blurred margins. Appearance diagnostics show the selected profile. No manual widget rearrangement, new settings, permissions, network, or asset bundling. Profile is calibrated for the specific approved images, not arbitrary tall artwork; exact alignment and device/system bar behavior need verification. Geometry unit test added to launcher CI; new build pending. Keep original art for rollback; import new extension only after installing this build.
 
 ## 1. Home, navigation and apps
 
