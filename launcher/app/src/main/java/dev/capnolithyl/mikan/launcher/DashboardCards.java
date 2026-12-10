@@ -443,13 +443,14 @@ final class DashboardCards {
             for(Event e:events){
                 LinearLayout row=vertical();
                 String timing=e.allDay?"All day":time.format(new Date(e.begin))+" – "+time.format(new Date(e.end));
-                TextView date=label(eventDate(e)+(artwork?" · "+timing:""),10,artwork?ink:PEACH,true);row.addView(date);if(!artwork)gap(row,2);
+                TextView date=label(eventDate(e)+(artwork?" · "+timing:""),10,artwork?ink:PEACH,true);if(!artwork){row.addView(date);gap(row,2);}
                 TextView title=label((artwork?"":"•  ")+(prefs.getBoolean("agendaTitles",true)?e.title:"Calendar event"),12,artwork?ink:CREAM,true);title.setMaxLines(2);title.setEllipsize(TextUtils.TruncateAt.END);row.addView(title);
                 TextView when=label(timing,10,artwork?0xff77502e:MUTED,false);
                 if(artwork){
                     date.setTypeface(Typeface.create("serif",Typeface.ITALIC));title.setTypeface(Typeface.create("serif",Typeface.BOLD));
                     for(TextView v:new TextView[]{date,title}){v.setIncludeFontPadding(false);v.setSingleLine(true);v.setEllipsize(TextUtils.TruncateAt.END);v.setGravity(Gravity.BOTTOM);v.setPadding(0,0,0,0);}
-                    row.setContentDescription(date.getText()+". "+title.getText());
+                    row.addView(date);
+                    row.setContentDescription(title.getText()+". "+date.getText());
                 }else{row.addView(when);gap(row,7);}
                 dates.add(date);titles.add(title);times.add(when);rows.add(row);addView(row,new LinearLayout.LayoutParams(-1,-2));
                 if(!fixedGrid&&rows.size()==2)break;
@@ -458,7 +459,7 @@ final class DashboardCards {
         }
         // Workshop reference artwork: nine measured horizontal rules (832 x 1849).
         // Header uses the first; four entries use two rules each. Text baselines
-        // sit just above the rules; the last title stays left of the castle.
+        // sit just above the rules; the final date/time line stays left of the castle.
         private final int[] workshopRules={949,993,1036,1077,1119,1161,1204,1247,1289};
         private int workshopOffset(int line,int height){
             return Math.round((workshopRules[line]-907)*height/383f);
@@ -492,9 +493,9 @@ final class DashboardCards {
                 ruledHeight(row,end-start);
                 TextView date=dates.get(i),title=titles.get(i);
                 int reserve=i==3?Math.round(inner*.22f):0;
-                LinearLayout.LayoutParams titleParams=(LinearLayout.LayoutParams)title.getLayoutParams();titleParams.rightMargin=reserve;
-                fitRuledText(date,inner,middle-start,9,8);
-                fitRuledText(title,Math.max(1,inner-reserve),end-middle,11,9);
+                LinearLayout.LayoutParams dateParams=(LinearLayout.LayoutParams)date.getLayoutParams();dateParams.rightMargin=reserve;
+                fitRuledText(title,inner,middle-start,11,9);
+                fitRuledText(date,Math.max(1,inner-reserve),end-middle,9,8);
             }
             super.onMeasure(widthSpec,heightSpec);
         }

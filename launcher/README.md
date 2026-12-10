@@ -1,8 +1,12 @@
 # Mikan Launcher
 
+## v1.11.2 — Workshop calendar reading order
+
+Owner feedback: v1.11.1 ruled spacing is improved, but the lighter date above each bold event makes grouping ambiguous. Workshop-only event title now appears first in bold serif, with italic date/time underneath. Existing nine ruled baselines, four-entry capacity, fitting/ellipsis, and title privacy remain; final date line reserves the castle safe area instead of the title. Accessibility description follows visual reading order. Classic calendar and all other rooms are unchanged. No new art, settings, permissions or data access. New CI and device validation pending.
+
 ## v1.11.1 — ruled Workshop calendar
 
-Workshop-only calendar uses nine measured artwork rules, with a heading and two lines per event (date/time together, title below). Up to four complete upcoming entries, single-line text fitted down to compact sizes, ellipsis for exceptionally long names, full titles retained in accessibility text; final title has a narrower safe area to avoid the castle. The existing calendar tap/long-press, title privacy, data and permissions are unchanged. No new artwork/settings; Classic and other rooms unchanged. New CI and device baseline/legibility validation pending.
+Workshop-only calendar uses nine measured artwork rules, with a heading and two lines per event (date/time together, title below). Up to four complete upcoming entries, single-line text fitted down to compact sizes, ellipsis for exceptionally long names, full titles retained in accessibility text; final title has a narrower safe area to avoid the castle. The existing calendar tap/long-press, title privacy, data and permissions are unchanged. No new artwork/settings; Classic and other rooms unchanged. CI run 48647837192 passed; owner screenshot confirms four events aligned to parchment ruling. Owner requested clearer event grouping.
 
 ## v1.11.0 — illustrated Workshop room
 
