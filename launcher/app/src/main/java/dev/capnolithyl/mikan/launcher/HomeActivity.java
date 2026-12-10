@@ -124,7 +124,8 @@ public class HomeActivity extends Activity {
     private int pageDragAxis;
     private boolean pageStartInViewport,pageStartCanScrollUp,pageStartCanScrollDown,pageStartWidgetScroll;
     private ScrollView homeScroll;
-    private FrameLayout homeViewport;
+    private FrameLayout homeViewport,motionViewport;
+    private View motionContent;
     private final HomePageMotion pageMotion=new HomePageMotion();
     private final Runnable progressTick=new Runnable(){public void run(){if(music!=null)music.updatePosition();handler.postDelayed(this,1000);}};
     private final Runnable tick=new Runnable(){ public void run(){ updateClock(); refreshSystemStats(); handler.postDelayed(this,15000); } };
@@ -281,7 +282,7 @@ public class HomeActivity extends Activity {
         Drawable scene=sceneAllowed&&prefs.getBoolean("houseMode",false)?houseScenes().art(homePage):null;
         houseSceneActive=scene!=null;houseArtwork=scene;artworkHomeActive=false;
         final int top=compactHome?5:10,bottom=compactHome?4:10;
-        driveVisible=false;resetPageGesture();pageMotion.finish();homeScroll=null;homeViewport=null;
+        driveVisible=false;resetPageGesture();pageMotion.finish();homeScroll=null;homeViewport=null;motionViewport=null;motionContent=null;
         nativeWidgets.detach();tasks.detach();briefing.detach();contacts.detach();feast.detach();cinema.detach();beholder.detach();chatGpt.detach();
         closeQuickSearch();mixedScroll=null;mixedGrid=null;results=null;drawerAdapter=null;drawerIndex=null;drawerSortButton=null;drawerCategoryButton=null;systemStats=null;deviceBattery=null;deviceMemory=null;deviceCharge=null;handler.removeCallbacks(statsRefresh);
         badgeViews.clear();music=null;mikanCard=null;workDashboard=null;clock=null;artworkClock=null;date=null;greeting=null;ampm=null;dashboard.detach();
@@ -485,7 +486,18 @@ public class HomeActivity extends Activity {
         footer.addView(nav);gap(footer,compactSpacing?1:4);}
         footer.addView(dock);gap(footer,compactSpacing?3:7);
         if(editingMixed)footer.addView(action("Manage pages & apps",this::openPageManager),new LinearLayout.LayoutParams(-1,dp(50)));else footer.addView(searchBar(),new LinearLayout.LayoutParams(-1,dp(50)));
+        configureClassicMotion();
         updateClock();perf.record("home view build",buildStarted);queueExtras();
+    }
+    /** Keep classic-only navigation unchanged. In a mixed House session use a
+     * full-window face for legacy rooms too, avoiding stretched snapshots when
+     * travelling between an illustrated room and a not-yet-illustrated page. */
+    private void configureClassicMotion(){
+        if(!editingMixed&&prefs.getBoolean("houseMode",false)){
+            FrameLayout stage=new FrameLayout(this);stage.setClipChildren(true);
+            while(root.getChildCount()>0){View child=root.getChildAt(0);android.view.ViewGroup.LayoutParams lp=child.getLayoutParams();root.removeViewAt(0);stage.addView(child,lp);}
+            root.addView(stage,new FrameLayout.LayoutParams(-1,-1));motionViewport=root;motionContent=stage;
+        }else{motionViewport=homeViewport;motionContent=homeScroll;}
     }
     /** First independent scene composition. Classic remains the source of page
      * membership, not coordinates. Unsupported combinations keep their old renderer. */
@@ -558,6 +570,7 @@ public class HomeActivity extends Activity {
     private ArtworkHomeLayout installArtworkScene(LinearLayout header,boolean briefingRoom){
         ArtworkHomeLayout scene=new ArtworkHomeLayout(this,houseArtwork,header,briefingRoom);
         root.removeAllViews();root.addView(scene,new FrameLayout.LayoutParams(-1,-1));homeViewport=root;
+        motionViewport=scene.motionViewport();motionContent=scene.motionContent();
         root.setOnApplyWindowInsetsListener((v,insets)->{
             if(Build.VERSION.SDK_INT>=30){
                 android.graphics.Insets b=insets.getInsets(WindowInsets.Type.systemBars()|WindowInsets.Type.displayCutout());
@@ -2157,7 +2170,7 @@ public class HomeActivity extends Activity {
     private void goToPage(int target,int travelX,int travelY){
         int next=Math.max(0,Math.min(pageCount()-1,target));
         if(next==homePage){resetPageGesture();pageMotion.finish();return;}
-        boolean animate=!editingMixed&&!editingHome&&!drawer&&!settings&&android.animation.ValueAnimator.areAnimatorsEnabled()&&homeScroll!=null&&homeViewport!=null&&homeViewport.getWidth()>0;
+        boolean animate=!editingMixed&&!editingHome&&!drawer&&!settings&&android.animation.ValueAnimator.areAnimatorsEnabled()&&motionContent!=null&&motionViewport!=null&&motionViewport.getWidth()>0;
         int direction=next>homePage?1:-1;boolean vertical=false;
         if(Math.abs(travelX)+Math.abs(travelY)==1){
             vertical=travelY!=0;direction=vertical?travelY:travelX;
@@ -2166,14 +2179,14 @@ public class HomeActivity extends Activity {
             int dx=to%HomePageMap.SIDE-from%HomePageMap.SIDE,dy=to/HomePageMap.SIDE-from/HomePageMap.SIDE;
             vertical=Math.abs(dy)>Math.abs(dx);direction=(vertical?dy:dx)>0?1:-1;
         }
-        HomePageMotion.Snapshot old=animate?pageMotion.capture(homeScroll):null;
+        HomePageMotion.Snapshot old=animate?pageMotion.capture(motionContent):null;
         homePage=next;mixedScrollY=0;showHome();
-        if(animate&&homeScroll!=null&&homeViewport!=null)pageMotion.slide(homeViewport,homeScroll,old,direction,vertical,prefs.getBoolean("cubeHomeMotion",true));
+        if(animate&&motionContent!=null&&motionViewport!=null)pageMotion.slide(motionViewport,motionContent,old,direction,vertical,prefs.getBoolean("cubeHomeMotion",true));
         else if(old!=null)old.release();
     }
     private void resetPageGesture(){
         pageDragging=false;pageGestureBlocked=false;seekGesture=false;pageDragAxis=0;pageStartInViewport=false;pageStartCanScrollUp=false;pageStartCanScrollDown=false;pageStartWidgetScroll=false;
-        HomePageMotion.reset(homeScroll);
+        HomePageMotion.reset(motionContent);
     }
     private void cancelPageTouch(MotionEvent event){
         MotionEvent cancel=MotionEvent.obtain(event);cancel.setAction(MotionEvent.ACTION_CANCEL);
@@ -2373,7 +2386,7 @@ public class HomeActivity extends Activity {
         }
         if(action==MotionEvent.ACTION_POINTER_DOWN){
             boolean wasDragging=pageDragging;pageDragging=false;pageGestureBlocked=true;
-            if(wasDragging){seekGesture=true;if(homeScroll!=null)pageMotion.snapBack(homeScroll);return true;}
+            if(wasDragging){seekGesture=true;if(motionContent!=null)pageMotion.snapBack(motionContent);return true;}
         }
         float dx=event.getX()-touchX,dy=event.getY()-touchY;
         int slop=android.view.ViewConfiguration.get(this).getScaledTouchSlop();
@@ -2391,11 +2404,11 @@ public class HomeActivity extends Activity {
                 else if(pageCount()>1&&HomePageRules.horizontal(dx,dy,slop)){pageDragAxis=1;pageDragging=true;cancelPageTouch(event);}
             }
             if(pageDragging){
-                if(homeScroll!=null&&android.animation.ValueAnimator.areAnimatorsEnabled()){
+                if(motionContent!=null&&motionViewport!=null&&android.animation.ValueAnimator.areAnimatorsEnabled()){
                     boolean vertical=pageDragAxis==2;float delta=vertical?dy:dx;int step=delta<0?1:-1;
                     boolean available=pageNeighbor(vertical?0:step,vertical?step:0)>=0;
-                    float offset=HomePageRules.dragOffset(delta,vertical?homeViewport.getHeight():homeViewport.getWidth(),available);
-                    HomePageMotion.drag(homeScroll,offset,vertical,prefs.getBoolean("cubeHomeMotion",true));
+                    float offset=HomePageRules.dragOffset(delta,vertical?motionViewport.getHeight():motionViewport.getWidth(),available);
+                    HomePageMotion.drag(motionContent,offset,vertical,prefs.getBoolean("cubeHomeMotion",true));
                 }
                 return true;
             }
@@ -2407,7 +2420,7 @@ public class HomeActivity extends Activity {
             int direction=HomePageRules.targetDirection(vertical?dy:dx,size,dp(48));
             int target=direction==0?-1:pageNeighbor(vertical?0:direction,vertical?direction:0);
             if(action==MotionEvent.ACTION_UP&&target>=0)goToPage(target,vertical?0:direction,vertical?direction:0);
-            else if(homeScroll!=null)pageMotion.snapBack(homeScroll);
+            else if(motionContent!=null)pageMotion.snapBack(motionContent);
             pageDragAxis=0;
             return true;
         }

@@ -1,5 +1,9 @@
 # Mikan Launcher
 
+## v1.9.4 — illustrated room cube transitions
+
+Restores the existing cube/slide effect for illustrated rooms using a dedicated full-window motion layer; header and shared dock stay fixed between illustrated rooms. Not-yet-illustrated pages in immersive mode rotate as full-window legacy faces so transitions use matching dimensions. Classic-only mode keeps its original content-only motion. Existing cube preference, reduced-motion behavior, swipe and map navigation retained. v1.9.3 CI passed and Briefing appearance approved; new build/device checks pending.
+
 ## v1.9.3 — compact Briefing and expression portrait
 
 Smaller journal greeting and higher summaries; flexible blank space keeps the encouragement near the bottom without imposing a scroll range. Artwork-only scroll bodies intercept gestures only for actual overflow. Restores the existing dynamic expression portrait on the work clipboard. Home, shared footer, Classic and work actions unchanged. v1.9.2 CI passed; new build/device checks pending.

@@ -14,6 +14,7 @@ import android.graphics.drawable.GradientDrawable;
 import android.view.View;
 import android.view.ViewGroup;
 import android.widget.ImageView;
+import android.widget.FrameLayout;
 import java.util.ArrayList;
 import java.util.List;
 
@@ -23,6 +24,8 @@ import java.util.List;
 final class ArtworkHomeLayout extends ViewGroup {
     private static final int REF_W=864;
     private final ImageView image;
+    private final FrameLayout roomViewport;
+    private final SceneLayer roomLayer;
     private final View header;
     private HouseFooter footer;private int footerLeft,footerTop;
     private final Paint marginPaint=new Paint(Paint.FILTER_BITMAP_FLAG);
@@ -43,16 +46,18 @@ final class ArtworkHomeLayout extends ViewGroup {
     ArtworkHomeLayout(Context c,Drawable art,View header,boolean briefingRoom){
         super(c);this.briefingRoom=briefingRoom;this.header=header;imageW=Math.max(1,art.getIntrinsicWidth());imageH=Math.max(1,art.getIntrinsicHeight());setBackgroundColor(0xff261913);
         tall=HouseArtworkProfile.isTall(imageW,imageH);
-        setWillNotDraw(false);
+        roomViewport=new FrameLayout(c);roomViewport.setClipChildren(true);roomViewport.setClipToPadding(true);
+        roomLayer=new SceneLayer(c);roomViewport.addView(roomLayer,new FrameLayout.LayoutParams(-1,-1));
+        addView(roomViewport,new LayoutParams(-1,-1));
         image=new ImageView(c);image.setImageDrawable(art);image.setScaleType(ImageView.ScaleType.FIT_XY);
-        image.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);addView(image,new LayoutParams(-1,-1));
+        image.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);roomLayer.addView(image,new LayoutParams(-1,-1));
         headerTexture=tall?null:blurredTop(art);
         edgeFade=new View(c);edgeFade.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
         edgeFade.setBackground(new GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM,tall?new int[]{0xb924160e,0x7624160e,0x0024160e}:new int[]{0x4424160e,0x0024160e}));
-        addView(edgeFade,new LayoutParams(-1,-2));
+        roomLayer.addView(edgeFade,new LayoutParams(-1,-2));
         bottomFade=new View(c);bottomFade.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
         bottomFade.setBackground(new GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM,new int[]{0x0024160e,0xa024160e}));
-        bottomFade.setVisibility(tall?VISIBLE:GONE);addView(bottomFade,new LayoutParams(-1,-2));
+        bottomFade.setVisibility(tall?VISIBLE:GONE);roomLayer.addView(bottomFade,new LayoutParams(-1,-2));
         addView(header,new LayoutParams(-1,-2));
     }
     /** One tiny, blurred sample of the room's top edge. Mirroring that sample
@@ -88,12 +93,14 @@ final class ArtworkHomeLayout extends ViewGroup {
         if(l==insetL&&t==insetT&&r==insetR&&b==insetB)return;
         insetL=l;insetT=t;insetR=r;insetB=b;requestLayout();
     }
+    FrameLayout motionViewport(){return roomViewport;}
+    View motionContent(){return roomLayer;}
     void sharedFooter(HouseFooter view){footer=view;addView(view,new LayoutParams(-2,-2));}
     void anchor(View v,int x1,int y1,int x2,int y2){
-        anchors.add(new Anchor(v,x1,y1,x2,y2,false));addView(v,new LayoutParams(-2,-2));
+        anchors.add(new Anchor(v,x1,y1,x2,y2,false));roomLayer.addView(v,new LayoutParams(-2,-2));
     }
     void anchorWrap(View v,int x1,int y1,int x2,int y2){
-        anchors.add(new Anchor(v,x1,y1,x2,y2,true));addView(v,new LayoutParams(-2,-2));
+        anchors.add(new Anchor(v,x1,y1,x2,y2,true));roomLayer.addView(v,new LayoutParams(-2,-2));
     }
     private int dp(float v){return Math.round(v*getResources().getDisplayMetrics().density);}
     private int x(int x){return Math.round(x*artW/(briefingRoom?832f:REF_W));}
@@ -110,14 +117,7 @@ final class ArtworkHomeLayout extends ViewGroup {
         float scale=Math.min(safeW/(float)imageW,available/(float)imageH);
         artW=Math.round(imageW*scale);artH=Math.round(imageH*scale);
         artX=insetL+(safeW-artW)/2;artY=tall?(h-artH)/2:insetT+headerH+(available-artH)/2;
-        exact(image,artW,artH);
-        exact(edgeFade,artW,Math.min(artH,tall?Math.max(0,insetT+headerH+dp(24)-artY):dp(26)));
-        if(tall)exact(bottomFade,artW,Math.min(artH,Math.max(dp(32),insetB+dp(20))));
-        for(Anchor a:anchors)if(a.view.getVisibility()!=GONE){
-            int aw=Math.max(0,x(a.x2)-x(a.x1)),ah=Math.max(0,y(a.y2)-y(a.y1));
-            if(a.wrap)a.view.measure(MeasureSpec.makeMeasureSpec(aw,MeasureSpec.EXACTLY),MeasureSpec.makeMeasureSpec(ah,MeasureSpec.AT_MOST));
-            else exact(a.view,aw,ah);
-        }
+        exact(roomViewport,w,h);
         if(footer!=null){
             int fw=Math.max(0,safeW-dp(32));
             int fh=Math.min(Math.round(fw*HouseFooter.HEIGHT/(float)HouseFooter.WIDTH),Math.max(0,safeH-headerH));
@@ -126,10 +126,9 @@ final class ArtworkHomeLayout extends ViewGroup {
         }
         setMeasuredDimension(w,h);
     }
-    @Override protected void onDraw(Canvas canvas){
-        super.onDraw(canvas);
+    private void drawRoom(Canvas canvas,int width,int height){
         if(artH<=0)return;
-        int bottom=artY+artH,height=getHeight();
+        int bottom=artY+artH;
         if(previousHeight!=height||previousArtY!=artY||previousArtBottom!=bottom){
             previousHeight=height;previousArtY=artY;previousArtBottom=bottom;
             topScrim=new LinearGradient(0,0,0,Math.max(1,artY),
@@ -139,22 +138,43 @@ final class ArtworkHomeLayout extends ViewGroup {
         }
         if(artY>0){
             if(headerTexture!=null){
-                textureBounds.set(0,0,getWidth(),artY);
+                textureBounds.set(0,0,width,artY);
                 canvas.save();canvas.translate(0,artY);canvas.scale(1,-1);
                 canvas.drawBitmap(headerTexture,null,textureBounds,marginPaint);canvas.restore();
             }
-            marginPaint.setShader(topScrim);canvas.drawRect(0,0,getWidth(),artY,marginPaint);marginPaint.setShader(null);
+            marginPaint.setShader(topScrim);canvas.drawRect(0,0,width,artY,marginPaint);marginPaint.setShader(null);
         }
-        marginPaint.setShader(bottomScrim);canvas.drawRect(0,bottom,getWidth(),height,marginPaint);marginPaint.setShader(null);
+        marginPaint.setShader(bottomScrim);canvas.drawRect(0,bottom,width,height,marginPaint);marginPaint.setShader(null);
     }
     @Override protected void onLayout(boolean changed,int l,int t,int r,int b){
-        image.layout(artX,artY,artX+artW,artY+artH);
-        edgeFade.layout(artX,artY,artX+artW,artY+edgeFade.getMeasuredHeight());
-        if(tall)bottomFade.layout(artX,artY+artH-bottomFade.getMeasuredHeight(),artX+artW,artY+artH);
+        roomViewport.layout(0,0,r-l,b-t);
         header.layout(insetL+dp(10),insetT,insetL+dp(10)+header.getMeasuredWidth(),insetT+headerH);
-        for(Anchor a:anchors)if(a.view.getVisibility()!=GONE){
-            int top=artY+y(a.y1);a.view.layout(artX+x(a.x1),top,artX+x(a.x2),top+a.view.getMeasuredHeight());
-        }
         if(footer!=null)footer.layout(footerLeft,footerTop,footerLeft+footer.getMeasuredWidth(),footerTop+footer.getMeasuredHeight());
+    }
+    /** Background and its anchored controls form one cube face. Fixed chrome
+     * remains a sibling above the animation viewport, not part of the snapshot. */
+    private final class SceneLayer extends ViewGroup {
+        SceneLayer(Context c){super(c);setWillNotDraw(false);setBackgroundColor(0xff261913);}
+        @Override protected void onMeasure(int ws,int hs){
+            int w=MeasureSpec.getSize(ws),h=MeasureSpec.getSize(hs);
+            exact(image,artW,artH);
+            exact(edgeFade,artW,Math.min(artH,tall?Math.max(0,insetT+headerH+dp(24)-artY):dp(26)));
+            if(tall)exact(bottomFade,artW,Math.min(artH,Math.max(dp(32),insetB+dp(20))));
+            for(Anchor a:anchors)if(a.view.getVisibility()!=GONE){
+                int aw=Math.max(0,x(a.x2)-x(a.x1)),ah=Math.max(0,y(a.y2)-y(a.y1));
+                if(a.wrap)a.view.measure(MeasureSpec.makeMeasureSpec(aw,MeasureSpec.EXACTLY),MeasureSpec.makeMeasureSpec(ah,MeasureSpec.AT_MOST));
+                else exact(a.view,aw,ah);
+            }
+            setMeasuredDimension(w,h);
+        }
+        @Override protected void onDraw(Canvas c){super.onDraw(c);drawRoom(c,getWidth(),getHeight());}
+        @Override protected void onLayout(boolean changed,int l,int t,int r,int b){
+            image.layout(artX,artY,artX+artW,artY+artH);
+            edgeFade.layout(artX,artY,artX+artW,artY+edgeFade.getMeasuredHeight());
+            if(tall)bottomFade.layout(artX,artY+artH-bottomFade.getMeasuredHeight(),artX+artW,artY+artH);
+            for(Anchor a:anchors)if(a.view.getVisibility()!=GONE){
+                int top=artY+y(a.y1);a.view.layout(artX+x(a.x1),top,artX+x(a.x2),top+a.view.getMeasuredHeight());
+            }
+        }
     }
 }

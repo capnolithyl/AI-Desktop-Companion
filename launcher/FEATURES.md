@@ -1,6 +1,6 @@
 # Mikan Launcher — living feature reference
 
-**Source baseline:** v1.9.3 (versionCode 98), compact Briefing and expression portrait, 2026-12-10.
+**Source baseline:** v1.9.4 (versionCode 99), illustrated room cube transitions, 2026-12-10.
 **Development:** [PR #117](https://github.com/capnolithyl/AI-Desktop-Companion/pull/117), branch `feature/mikan-launcher-v01`. Check current branch and Gradle version before changing this document.
 **Purpose:** a free, personal, offline-first Android launcher inspired by the Mikan OS home-screen mockup. Separate from Pocket Mikan, desktop Mikan and the NAS. This document tracks the launcher only.
 
@@ -63,6 +63,10 @@ v1.9.1 APK CI passed; owner screenshots confirm footer-free art and stable share
 ## v1.9.3 — compact Briefing and expression portrait
 
 v1.9.2 APK CI passed; owner screenshot confirms engraved board alignment and centered journal heading. Owner requests smaller greeting, higher summary rows, no redundant scrolling, and restored portrait. Journal greeting reduced 14→12sp and its band 70→55 reference units; HouseRuledLayout supports a flexible decorative spacer that consumes only available viewport slack on the exact-height pass and zero on natural measurement, keeping encouragement near bottom without forcing overflow. Artwork-only WidgetBody disables overscroll and touch interception when content fits, retains real overflow scrolling; board action band shortened 5 reference units for rounding slack. Work header restores existing bundled ExpressionArt portrait (53dp, dynamic work/holiday expression), title 15sp and compact gear to fit; no new image or permission. Home/shared footer/Classic unaffected. Longer text and large fonts may still scroll. CI and device no-scroll/portrait/tap/swipe verification pending.
+
+## v1.9.4 — illustrated room cube transitions
+
+v1.9.3 APK CI passed; owner screenshot approves Briefing appearance and restored portrait; no-scroll and work actions not explicitly verified. Owner reports cube rotation absent in illustrated rooms. Root cause: drag, capture and completion were gated on the legacy homeScroll, which artwork pages intentionally omit. ArtworkHomeLayout now groups room image, scrims and anchored controls into a full-window motion face within a clipped FrameLayout; header and shared HouseFooter stay stationary siblings above it. HomeActivity selects a motion viewport/content independently of scroll/gesture ownership and reuses HomePageMotion for horizontal/vertical drag, cancel/snapback, page selector and completed transitions, existing cube setting and system animation preference. In immersive mode, not-yet-illustrated pages use a full-window face as well to avoid stretching snapshots between renderers; their legacy header/dock rotate with that face. Classic-only mode retains its original content-only effect. Existing bounded transient snapshot and no old widget hosts retained; no new settings, data, permissions, dependencies or artwork changes. CI and device swipe/map/cancel/mixed-room and control verification pending.
 
 ## 1. Home, navigation and apps
 
