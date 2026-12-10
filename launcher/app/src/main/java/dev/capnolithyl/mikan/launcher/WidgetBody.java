@@ -7,6 +7,7 @@ import java.util.*;
 
 /** Shared fixed-chrome / flexible scroll body for multi-view native panels. */
 final class WidgetBody extends ScrollView {
+    private boolean artwork;
     private WidgetBody(Context c){super(c);setFillViewport(true);setVerticalScrollBarEnabled(true);setNestedScrollingEnabled(false);}
     private void reserveParent(boolean reserve){
         // Only reserve ancestors; this ScrollView must still intercept row swipes.
@@ -22,6 +23,14 @@ final class WidgetBody extends ScrollView {
         try{return super.dispatchTouchEvent(event);}
         finally{if(action==MotionEvent.ACTION_UP||action==MotionEvent.ACTION_CANCEL)reserveParent(false);}
     }
+    @Override public boolean onInterceptTouchEvent(MotionEvent event){
+        if(artwork&&!hasOverflow())return false;
+        return super.onInterceptTouchEvent(event);
+    }
+    @Override public boolean onTouchEvent(MotionEvent event){
+        if(artwork&&!hasOverflow())return false;
+        return super.onTouchEvent(event);
+    }
     private int dp(int n){return Math.round(n*getResources().getDisplayMetrics().density);}
     @Override protected void onMeasure(int w,int h){
         // Section layouts and the grid's natural pass must never expand to the full list.
@@ -32,6 +41,11 @@ final class WidgetBody extends ScrollView {
     static View contain(View content){
         WidgetBody scroll=new WidgetBody(content.getContext());
         scroll.addView(content,new FrameLayout.LayoutParams(LayoutParams.MATCH_PARENT,LayoutParams.WRAP_CONTENT));
+        return scroll;
+    }
+    static View containArtwork(View content){
+        WidgetBody scroll=(WidgetBody)contain(content);scroll.artwork=true;
+        scroll.setOverScrollMode(View.OVER_SCROLL_IF_CONTENT_SCROLLS);
         return scroll;
     }
     static WidgetBody bodyOf(LinearLayout card){

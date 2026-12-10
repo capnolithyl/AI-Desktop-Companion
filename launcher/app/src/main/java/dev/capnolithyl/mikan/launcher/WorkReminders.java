@@ -163,10 +163,10 @@ final class WorkReminders {
         Dashboard(Activity a){this(a,false);}
         Dashboard(Activity a,boolean illustrated){
             super(a);activity=a;this.illustrated=illustrated;artwork=new ExpressionArt(a);setOrientation(VERTICAL);setBackground(illustrated?null:MikanTheme.panel(a,18));setClipToOutline(!illustrated);
-            body=illustrated?new HouseRuledLayout(a,518,137,87,99,72):col(a);
+            body=illustrated?new HouseRuledLayout(a,518,137,87,99,67):col(a);
             // Internal scroll is only a fallback when the allocated rectangle is
             // too small for accessible controls. fillViewport distributes extra height.
-            addView(WidgetBody.contain(body),new LinearLayout.LayoutParams(-1,-1));refresh();
+            addView(illustrated?WidgetBody.containArtwork(body):WidgetBody.contain(body),new LinearLayout.LayoutParams(-1,-1));refresh();
         }
         @Override protected void onMeasure(int w,int h){
             float density=getResources().getDisplayMetrics().density;
@@ -206,7 +206,10 @@ final class WorkReminders {
         }
         private void fitIllustrated(){
             body.setPadding(dp(activity,2),0,dp(activity,2),0);
-            titleView.setTextSize(17);titleView.setIncludeFontPadding(false);
+            titleView.setTextSize(15);titleView.setIncludeFontPadding(false);
+            LinearLayout.LayoutParams portrait=(LinearLayout.LayoutParams)portraitView.getLayoutParams();
+            portrait.width=dp(activity,53);portrait.height=dp(activity,53);portrait.rightMargin=dp(activity,8);portraitView.setLayoutParams(portrait);
+            LinearLayout.LayoutParams gear=(LinearLayout.LayoutParams)gearView.getLayoutParams();gear.width=dp(activity,36);gearView.setLayoutParams(gear);
             hintView.setTextSize(11);hintView.setMaxLines(2);hintView.setIncludeFontPadding(false);
             for(TextView v:names){v.setTextSize(12);v.setMaxLines(2);v.setIncludeFontPadding(false);}
             for(TextView v:states){v.setTextSize(10);v.setIncludeFontPadding(false);}
@@ -255,7 +258,7 @@ final class WorkReminders {
             LinearLayout head=new LinearLayout(activity);header=head;head.setGravity(Gravity.CENTER_VERTICAL);
             ImageView pic=new ImageView(activity);portraitView=pic;pic.setScaleType(ImageView.ScaleType.CENTER_CROP);
             MikanHoliday holiday=festive?MikanHoliday.on(date):null;pic.setImageDrawable(artwork.get(exp,holiday!=null&&urgent<0?holiday.asset:null));
-            pic.setBackground(shape(activity,0xff49342b,0,8));pic.setClipToOutline(true);head.addView(pic,new LinearLayout.LayoutParams(dp(activity,39),dp(activity,39)));if(illustrated)pic.setVisibility(View.GONE);
+            pic.setBackground(shape(activity,illustrated?0xff684020:0xff49342b,0,illustrated?5:8));pic.setClipToOutline(true);head.addView(pic,new LinearLayout.LayoutParams(dp(activity,39),dp(activity,39)));if(illustrated){pic.setContentDescription("Mikan's work reminder expression");if(pic.getDrawable()==null)pic.setVisibility(View.GONE);}
             LinearLayout copy=col(activity);copy.setPadding(dp(activity,illustrated?0:7),0,dp(activity,3),0);
             TextView title=text(activity,"Work reminders",14);titleView=title;title.setTypeface(null,android.graphics.Typeface.BOLD);title.setMaxLines(1);copy.addView(title);
             TextView hint=text(activity,message,12);hintView=hint;hint.setTextColor(0xffe1bda9);hint.setMaxLines(2);hint.setEllipsize(TextUtils.TruncateAt.END);if(illustrated){HouseType.sign(title);title.setTypeface(android.graphics.Typeface.create("serif",android.graphics.Typeface.BOLD));HouseType.detail(hint);hint.setTextColor(HouseType.HONEY);}copy.addView(hint);

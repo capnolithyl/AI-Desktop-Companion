@@ -1,6 +1,6 @@
 # Mikan Launcher — living feature reference
 
-**Source baseline:** v1.9.2 (versionCode 97), ruled Briefing typography, 2026-12-10.
+**Source baseline:** v1.9.3 (versionCode 98), compact Briefing and expression portrait, 2026-12-10.
 **Development:** [PR #117](https://github.com/capnolithyl/AI-Desktop-Companion/pull/117), branch `feature/mikan-launcher-v01`. Check current branch and Gradle version before changing this document.
 **Purpose:** a free, personal, offline-first Android launcher inspired by the Mikan OS home-screen mockup. Separate from Pocket Mikan, desktop Mikan and the NAS. This document tracks the launcher only.
 
@@ -59,6 +59,10 @@ v1.9.0 APK CI passed and owner screenshot confirms Briefing render with all dail
 ## v1.9.2 — ruled Briefing typography
 
 v1.9.1 APK CI passed; owner screenshots confirm footer-free art and stable shared dock across Home and Briefing, and request closer mockup styling. New HouseRuledLayout sizes native content in measured artwork-relative bands, with natural child height as minimum and existing WidgetBody overflow scrolling. Clipboard header/clock-in/clock-out/actions use distinct measured bands (137/87/99/72 of reference art), avoiding engraved line through clock-in when text fits; warmer painted serif heading and shift labels, amber gradient action buttons, stronger primary Paylocity. Journal anchor starts higher, centered paw/title/date group with italic date, greeting and four tappable summary bands aligned to parchment ruling, centered italic encouragement. No duplicate character portrait; Home and shared footer unchanged. Existing state, actions, refresh, permissions and data retained. Longer localized strings and larger fonts may push bands past ruling; scrolling retained rather than clipping. Source committed; new CI and phone visual/interaction validation pending.
+
+## v1.9.3 — compact Briefing and expression portrait
+
+v1.9.2 APK CI passed; owner screenshot confirms engraved board alignment and centered journal heading. Owner requests smaller greeting, higher summary rows, no redundant scrolling, and restored portrait. Journal greeting reduced 14→12sp and its band 70→55 reference units; HouseRuledLayout supports a flexible decorative spacer that consumes only available viewport slack on the exact-height pass and zero on natural measurement, keeping encouragement near bottom without forcing overflow. Artwork-only WidgetBody disables overscroll and touch interception when content fits, retains real overflow scrolling; board action band shortened 5 reference units for rounding slack. Work header restores existing bundled ExpressionArt portrait (53dp, dynamic work/holiday expression), title 15sp and compact gear to fit; no new image or permission. Home/shared footer/Classic unaffected. Longer text and large fonts may still scroll. CI and device no-scroll/portrait/tap/swipe verification pending.
 
 ## 1. Home, navigation and apps
 

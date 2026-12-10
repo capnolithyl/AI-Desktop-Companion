@@ -1,5 +1,9 @@
 # Mikan Launcher
 
+## v1.9.3 — compact Briefing and expression portrait
+
+Smaller journal greeting and higher summaries; flexible blank space keeps the encouragement near the bottom without imposing a scroll range. Artwork-only scroll bodies intercept gestures only for actual overflow. Restores the existing dynamic expression portrait on the work clipboard. Home, shared footer, Classic and work actions unchanged. v1.9.2 CI passed; new build/device checks pending.
+
 ## v1.9.2 — ruled Briefing typography
 
 Refines the illustrated clipboard and journal against the mockup: measured content bands rather than equal-weight rows, painted serif board lettering, amber action buttons, centered paw/title and italic date, parchment-aligned summaries and centered encouragement. Reuses all native actions and existing overflow scroll; large text may depart from the ruling to stay readable. Home, shared dock and Classic unchanged. v1.9.1 CI passed and owner confirmed stable footer across both rooms; new build/device checks pending.

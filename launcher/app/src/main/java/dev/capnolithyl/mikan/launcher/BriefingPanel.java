@@ -33,7 +33,7 @@ final class BriefingPanel {
     View artworkView(){return build(true);}
     private View build(boolean journal){
         this.journal=journal;
-        LinearLayout card=journal?new HouseRuledLayout(activity,559,70,70,54,55,57,59,58,54):vertical();card.setPadding(dp(journal?0:14),dp(journal?0:12),dp(journal?0:14),dp(journal?0:12));card.setBackground(journal?null:MikanTheme.panel(activity,23));
+        LinearLayout card=journal?new HouseRuledLayout(activity,559,70,55,54,55,57,59,-1,54):vertical();card.setPadding(dp(journal?0:14),dp(journal?0:12),dp(journal?0:14),dp(journal?0:12));card.setBackground(journal?null:MikanTheme.panel(activity,23));
         LinearLayout header=new LinearLayout(activity);header.setGravity(Gravity.CENTER_VERTICAL);
         LinearLayout title=vertical();TextView heading=text("MIKAN'S DAILY BRIEFING",journal?12:11,PEACH,true);title.addView(heading);
         date=text("",journal?11:13,MUTED,false);title.addView(date);
@@ -45,7 +45,7 @@ final class BriefingPanel {
             date.setTypeface(Typeface.create("serif",Typeface.ITALIC));header.addView(title,new LinearLayout.LayoutParams(-2,-2));
         }else{header.addView(title,new LinearLayout.LayoutParams(0,-2,1));header.addView(paw,new LinearLayout.LayoutParams(dp(28),dp(28)));}
         card.addView(header);
-        greeting=text("",journal?14:18,CREAM,true);greeting.setPadding(dp(journal?8:0),dp(journal?0:10),dp(journal?8:0),dp(journal?0:10));if(journal)greeting.setGravity(Gravity.CENTER_VERTICAL);card.addView(greeting);
+        greeting=text("",journal?12:18,CREAM,true);greeting.setPadding(dp(journal?8:0),dp(journal?0:10),dp(journal?8:0),dp(journal?0:10));if(journal)greeting.setGravity(Gravity.CENTER_VERTICAL);card.addView(greeting);
         weather=row(card,MikanMark.WEATHER,"Weather",dashboard::openBriefingWeather);
         calendar=row(card,MikanMark.CALENDAR,"Calendar",dashboard::openBriefingCalendar);
         taskText=row(card,MikanMark.WIDGET,"Tasks",tasks::manage);
@@ -62,7 +62,7 @@ final class BriefingPanel {
         card.addView(encouragement);
         if(!journal)WidgetBody.wrap(card,1,1,0,true);
         dashboard.showBriefing();if(LauncherNotifications.allowed(activity)&&LauncherNotifications.briefingEnabled(prefs))LauncherNotifications.refreshIfConnected();
-        refresh();return journal?WidgetBody.contain(card):card;
+        refresh();return journal?WidgetBody.containArtwork(card):card;
     }
     private int dp(float value){return Math.round(value*activity.getResources().getDisplayMetrics().density);}
     private LinearLayout vertical(){LinearLayout l=new LinearLayout(activity);l.setOrientation(LinearLayout.VERTICAL);return l;}
