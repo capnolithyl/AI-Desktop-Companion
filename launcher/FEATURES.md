@@ -1,6 +1,6 @@
 # Mikan Launcher — living feature reference
 
-**Source baseline:** v1.8.3 (versionCode 89), artwork renderer activation fix, 2026-12-10.
+**Source baseline:** v1.8.4 (versionCode 90), artwork Home typography and lantern lights, 2026-12-10.
 **Development:** [PR #117](https://github.com/capnolithyl/AI-Desktop-Companion/pull/117), branch `feature/mikan-launcher-v01`. Check current branch and Gradle version before changing this document.
 **Purpose:** a free, personal, offline-first Android launcher inspired by the Mikan OS home-screen mockup. Separate from Pocket Mikan, desktop Mikan and the NAS. This document tracks the launcher only.
 
@@ -27,6 +27,10 @@ v1.8.1 CI succeeded and owner screenshot confirms asymmetric layout; owner rejec
 ## v1.8.3 — artwork activation and diagnostics
 
 v1.8.2 APK CI passed; owner screenshots show all three toggles enabled but prior scenic renderer visible. Exact device blocker unknown; inspected eligibility had redundant <=110% font and 9:16 tolerance checks. Artwork mode now uses one explicit eligibility method independent of prior scenic renderer's font/width gate, accepts portrait image dimensions (actual aspect used for contain scaling), no font scale activation cutoff, requires portrait >=320dp, first-page Mikan, <=8 shortcuts, 3–5 dock slots, and no unsupported built-in/native widgets. Appearance reports readiness or specific fallback reason and image dimensions, shortcut count, screen dp and font scale. High font scales may clip compact controls and remain a visual/accessibility validation concern; Classic always available. No data, permissions or image migration. CI and device activation verification pending.
+
+## v1.8.4 — illustrated Home polish
+
+v1.8.3 launcher CI passed; owner screenshot confirms aligned clock/weather, eight shelf shortcuts, music and dock/search rendering on phone and approves visual direction. New artwork-only font roles use built-in serif for clock/date/weather temperature/page selector/song title and quiet sans for supporting copy, ivory/honey palette, subtle shadow and smaller shelf labels. Active notification dots become small static amber radial-gradient lights, including dock shortcuts; existing notification access, folder handling, refresh and visibility unchanged. Artwork music scrubber has a smaller thumb and softer metadata. Warm gradient in unused top/bottom margins; artwork scale/anchors unchanged. No new fonts, assets, animations, settings, permissions or network requests. Classic renderer untouched. Build and device polish/accessibility/interaction verification pending; full-bleed phone-specific art, alternate room compositions and fine anchor alignment remain future work.
 
 ## 1. Home, navigation and apps
 

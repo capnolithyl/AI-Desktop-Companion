@@ -545,9 +545,9 @@ public class HomeActivity extends Activity {
         if(combined||widgetHere("clockPage",1)){
             LinearLayout time=vertical();time.setGravity(Gravity.CENTER);
             LinearLayout line=horizontal();line.setGravity(Gravity.CENTER);time.addView(line);
-            compactClock=true;clock=text("",31,CREAM,false);clock.setTypeface(Typeface.create("serif",Typeface.NORMAL));clock.setIncludeFontPadding(false);clock.setSingleLine(true);line.addView(clock);
-            ampm=text("",10,CREAM,false);ampm.setPadding(dp(3),0,0,0);line.addView(ampm);
-            date=text("",12,CREAM,false);date.setGravity(Gravity.CENTER);date.setSingleLine(true);time.addView(date);
+            compactClock=true;clock=text("",31,HouseType.IVORY,false);HouseType.display(clock);clock.setIncludeFontPadding(false);clock.setSingleLine(true);line.addView(clock);
+            ampm=text("",9,HouseType.HONEY,false);HouseType.detail(ampm);ampm.setPadding(dp(4),0,0,0);line.addView(ampm);
+            date=text("",12,HouseType.IVORY,false);HouseType.display(date);date.setLetterSpacing(.025f);date.setGravity(Gravity.CENTER);date.setSingleLine(true);time.addView(date);
             widgetLink(time,"Open clock app",()->openWidgetApp("clock"));scene.anchor(time,100,155,365,282);
         }
         if(combined||widgetHere("weatherPage",1))scene.anchor(dashboard.artworkWeatherView(),608,184,807,330);
@@ -569,7 +569,7 @@ public class HomeActivity extends Activity {
             if(show)refreshMikanRemark(MikanRemarks.notificationHintsEnabled(prefs)&&LauncherNotifications.allowed(this));
         });character.setOnLongClickListener(v->{openMikan();return true;});
         scene.anchor(character,8,350,415,1005);scene.anchor(bubble,475,905,824,1120);
-        TextView nav=text(pageNames().navigationLabel(homePage,pageCount()),13,PEACH,true);nav.setGravity(Gravity.CENTER);nav.setSingleLine(true);
+        TextView nav=text(pageNames().navigationLabel(homePage,pageCount()),13,HouseType.HONEY,false);HouseType.display(nav);nav.setLetterSpacing(.035f);nav.setGravity(Gravity.CENTER);nav.setSingleLine(true);
         nav.setContentDescription("Choose home page. "+pageLabel(homePage));nav.setFocusable(true);
         nav.setOnClickListener(v->{if(spatialPages())openSpatialMap(false);else{int count=pageCount();String[] names=new String[count];for(int i=0;i<count;i++)names[i]=pageLabel(i);new AlertDialog.Builder(this).setTitle("Go to page").setSingleChoiceItems(names,homePage,(d,i)->{d.dismiss();goToPage(i);}).setNegativeButton("Cancel",null).show();}});
         nav.setOnLongClickListener(v->{if(spatialPages())openSpatialMap(true);else openHomeEditor();return true;});scene.anchor(nav,272,1190,592,1272);
@@ -714,7 +714,7 @@ public class HomeActivity extends Activity {
     private View searchBar(){
         LinearLayout bar=horizontal();bar.setBackground(houseSceneActive?MikanTheme.houseInset(this,20):MikanTheme.panel(this,26));bar.setPadding(dp(4),0,dp(4),0);
         bar.addView(markButton(MikanMark.SEARCH,"Search installed apps",this::openAppSearch),new LinearLayout.LayoutParams(dp(42),-1));
-        TextView hint=text("Find an app...",13,MUTED,false);hint.setGravity(Gravity.CENTER_VERTICAL);hint.setSingleLine(true);hint.setEllipsize(android.text.TextUtils.TruncateAt.END);hint.setOnClickListener(v->openAppSearch());bar.addView(hint,new LinearLayout.LayoutParams(0,-1,1));
+        TextView hint=text("Find an app...",artworkHomeActive?12:13,artworkHomeActive?HouseType.HONEY:MUTED,false);if(artworkHomeActive)HouseType.detail(hint);hint.setGravity(Gravity.CENTER_VERTICAL);hint.setSingleLine(true);hint.setEllipsize(android.text.TextUtils.TruncateAt.END);hint.setOnClickListener(v->openAppSearch());bar.addView(hint,new LinearLayout.LayoutParams(0,-1,1));
         bar.addView(markButton(MikanMark.GLOBE,"Search web",()->webSearchDialog("")),new LinearLayout.LayoutParams(dp(42),-1));
         bar.addView(markButton(MikanMark.MIC,"Voice web search",this::voiceSearch),new LinearLayout.LayoutParams(dp(42),-1));
         return bar;
@@ -854,9 +854,9 @@ public class HomeActivity extends Activity {
         LinearLayout cell=vertical();cell.setGravity(Gravity.CENTER);cell.setPadding(dp(2),dp(scenic?1:3),dp(2),dp(scenic?1:3));
         ImageView icon=new ImageView(this);icon.setImageDrawable(themedIcon(app));icon.setScaleType(ImageView.ScaleType.FIT_CENTER);int inset=dp(prefs.getBoolean("themed",true)?5:7);icon.setPadding(inset,inset,inset,inset);icon.setBackground(artwork?null:MikanTheme.tile(this));icon.setClipToOutline(!artwork);if(artwork)icon.setPadding(0,0,0,0);
         FrameLayout iconFrame=new FrameLayout(this);iconFrame.addView(icon,new FrameLayout.LayoutParams(-1,-1));
-        TextView dot=text("•",18,PEACH,true);dot.setGravity(Gravity.CENTER);dot.setBackground(shape(0xff50332b,20,false));dot.setVisibility(View.GONE);FrameLayout.LayoutParams bp=new FrameLayout.LayoutParams(dp(16),dp(16),Gravity.TOP|Gravity.RIGHT);iconFrame.addView(dot,bp);badgeViews.put(dot,app.key());
+        TextView dot=text(artwork?"":"•",18,PEACH,true);dot.setGravity(Gravity.CENTER);dot.setBackground(artwork?new HouseNotificationLight():shape(0xff50332b,20,false));dot.setVisibility(View.GONE);dot.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);FrameLayout.LayoutParams bp=new FrameLayout.LayoutParams(dp(artwork?11:16),dp(artwork?11:16),Gravity.TOP|Gravity.RIGHT);if(artwork){bp.topMargin=-dp(2);bp.rightMargin=-dp(2);iconFrame.setClipChildren(false);iconFrame.setClipToPadding(false);cell.setClipChildren(false);cell.setClipToPadding(false);}iconFrame.addView(dot,bp);badgeViews.put(dot,app.key());
         int size=prefs.getInt("iconSize",50);int maxSize=(getResources().getConfiguration().screenWidthDp-48)/Math.max(prefs.getInt("columns",4),prefs.getInt("dockCount",5));size=artwork?(label?27:33):scenic?40:Math.max(32,Math.min(size,maxSize));cell.addView(iconFrame,new LinearLayout.LayoutParams(dp(size),dp(size)));
-        if(label){TextView name=text(app.label,artwork?9:scenic?10:11,CREAM,false);name.setGravity(Gravity.TOP|Gravity.CENTER_HORIZONTAL);name.setIncludeFontPadding(false);name.setMaxLines(scenic?1:2);name.setMinLines(scenic?1:2);if(scenic)name.setShadowLayer(dp(2),0,dp(1),0xff1b100e);name.setEllipsize(android.text.TextUtils.TruncateAt.END);LinearLayout.LayoutParams p=new LinearLayout.LayoutParams(-1,-2);p.topMargin=dp(artwork?1:3);cell.addView(name,p); }
+        if(label){TextView name=text(app.label,artwork?8:scenic?10:11,artwork?HouseType.IVORY:CREAM,false);if(artwork)HouseType.detail(name);name.setGravity(Gravity.TOP|Gravity.CENTER_HORIZONTAL);name.setIncludeFontPadding(false);name.setMaxLines(scenic?1:2);name.setMinLines(scenic?1:2);if(scenic)name.setShadowLayer(dp(2),0,dp(1),0xff1b100e);name.setEllipsize(android.text.TextUtils.TruncateAt.END);LinearLayout.LayoutParams p=new LinearLayout.LayoutParams(-1,-2);p.topMargin=dp(artwork?1:3);cell.addView(name,p); }
         cell.setContentDescription(app.label);cell.setOnClickListener(v->launch(app));cell.setOnLongClickListener(v->{if(!drawer&&!settings&&favorites.contains(app.key()))showHomeShortcutMenu(v,app,label);else appOptions(app);return true;});
         if(!drawer&&!prefs.contains("homeSlotsV1"))cell.setOnDragListener((v,event)->{if(event.getAction()==android.view.DragEvent.ACTION_DRAG_STARTED)return event.getLocalState() instanceof String;
             if(event.getAction()==android.view.DragEvent.ACTION_DRAG_ENTERED)v.setAlpha(.55f);

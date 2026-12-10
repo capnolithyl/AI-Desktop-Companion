@@ -1,5 +1,9 @@
 # Mikan Launcher
 
+## v1.8.4 — illustrated Home polish
+
+Artwork-aligned Home gets smaller amber lantern-style notification lights, serif display typography, warm ivory/honey text, subtler shelf labels and media metadata, a smaller seek thumb and warm margins. Uses built-in system fonts and static drawing; no additional assets or permissions. Existing room coordinates, controls, settings and Classic appearance are retained. v1.8.3 CI passed and owner confirmed alignment visually; new build/device validation pending.
+
 ## v1.8.3 — activation fix
 
 Appearance now reports readiness or the precise reason Artwork-aligned Home cannot activate, plus image dimensions, shortcut count, width dp and font scale. Removed redundant font-scale and strict 9:16 eligibility checks; contain scaling uses the actual portrait artwork aspect. Compatible first-page scene, portrait >=320dp, eight or fewer shortcuts and 3–5 dock slots required. Existing artwork and switches retained. Large text may not fit illustrated slots; previous modes remain available. Build/device confirmation pending.

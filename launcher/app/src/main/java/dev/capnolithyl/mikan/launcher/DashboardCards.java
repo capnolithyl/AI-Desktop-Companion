@@ -143,10 +143,10 @@ final class DashboardCards {
         artworkWeather=true;weatherRoot=vertical();weatherRoot.setGravity(Gravity.CENTER);weatherRoot.setPadding(0,0,0,0);
         LinearLayout row=horizontal();row.setGravity(Gravity.CENTER);weatherRoot.addView(row);
         weatherGlyph=new WeatherGlyph(activity);row.addView(weatherGlyph,new LinearLayout.LayoutParams(dp(23),dp(25)));
-        weatherTemp=label("Weather",19,CREAM,true);weatherTemp.setSingleLine(true);row.addView(weatherTemp);
-        weatherCondition=label("",10,CREAM,false);weatherCondition.setGravity(Gravity.CENTER);weatherCondition.setSingleLine(true);weatherRoot.addView(weatherCondition);
-        weatherRange=label("",9,CREAM,false);weatherRange.setGravity(Gravity.CENTER);weatherRange.setSingleLine(true);weatherRoot.addView(weatherRange);
-        weatherNote=label("",8,MUTED,false);weatherNote.setGravity(Gravity.CENTER);weatherNote.setSingleLine(true);weatherNote.setEllipsize(TextUtils.TruncateAt.END);weatherRoot.addView(weatherNote);
+        weatherTemp=label("Weather",19,HouseType.IVORY,false);HouseType.display(weatherTemp);weatherTemp.setSingleLine(true);row.addView(weatherTemp);
+        weatherCondition=label("",10,HouseType.IVORY,false);HouseType.detail(weatherCondition);weatherCondition.setGravity(Gravity.CENTER);weatherCondition.setSingleLine(true);weatherRoot.addView(weatherCondition);
+        weatherRange=label("",9,HouseType.HONEY,false);HouseType.detail(weatherRange);weatherRange.setGravity(Gravity.CENTER);weatherRange.setSingleLine(true);weatherRoot.addView(weatherRange);
+        weatherNote=label("",8,HouseType.HONEY,false);HouseType.detail(weatherNote);weatherNote.setGravity(Gravity.CENTER);weatherNote.setSingleLine(true);weatherNote.setEllipsize(TextUtils.TruncateAt.END);weatherRoot.addView(weatherNote);
         weatherRoot.setOnClickListener(v->{if(coordinates().isEmpty())chooseCity();else openWeather.run();});
         weatherRoot.setOnLongClickListener(v->{if(coordinates().isEmpty())chooseCity();else weatherOptions();return true;});
         weatherRoot.setFocusable(true);renderWeather();if(resumed)refreshWeather(false);return weatherRoot;

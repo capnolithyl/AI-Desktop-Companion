@@ -15,6 +15,7 @@ final class ArtworkHomeLayout extends ViewGroup {
     private static final int REF_W=864,REF_H=1536;
     private final ImageView image;
     private final View header;
+    private final android.graphics.Paint marginPaint=new android.graphics.Paint();
     private final int imageW,imageH;
     private final List<Anchor> anchors=new ArrayList<>();
     private int insetL,insetT,insetR,insetB,artX,artY,artW,artH,headerH;
@@ -24,6 +25,7 @@ final class ArtworkHomeLayout extends ViewGroup {
     }
     ArtworkHomeLayout(Context c,Drawable art,View header){
         super(c);this.header=header;imageW=Math.max(1,art.getIntrinsicWidth());imageH=Math.max(1,art.getIntrinsicHeight());setBackgroundColor(0xff261913);
+        setWillNotDraw(false);
         image=new ImageView(c);image.setImageDrawable(art);image.setScaleType(ImageView.ScaleType.FIT_XY);
         image.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);addView(image,new LayoutParams(-1,-1));addView(header,new LayoutParams(-1,-2));
     }
@@ -50,6 +52,14 @@ final class ArtworkHomeLayout extends ViewGroup {
         exact(image,artW,artH);
         for(Anchor a:anchors)if(a.view.getVisibility()!=GONE)exact(a.view,x(a.x2)-x(a.x1),y(a.y2)-y(a.y1));
         setMeasuredDimension(w,h);
+    }
+    @Override protected void onDraw(android.graphics.Canvas canvas){
+        super.onDraw(canvas);
+        if(artH<=0)return;
+        marginPaint.setShader(new android.graphics.LinearGradient(0,0,0,Math.max(1,artY),new int[]{0xff241710,0xff362218},null,android.graphics.Shader.TileMode.CLAMP));
+        canvas.drawRect(0,0,getWidth(),artY,marginPaint);
+        marginPaint.setShader(new android.graphics.LinearGradient(0,artY+artH,0,Math.max(artY+artH+1,getHeight()),new int[]{0xff362218,0xff241710},null,android.graphics.Shader.TileMode.CLAMP));
+        canvas.drawRect(0,artY+artH,getWidth(),getHeight(),marginPaint);marginPaint.setShader(null);
     }
     @Override protected void onLayout(boolean changed,int l,int t,int r,int b){
         image.layout(artX,artY,artX+artW,artY+artH);

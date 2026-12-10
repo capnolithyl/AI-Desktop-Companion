@@ -75,8 +75,8 @@ final class MusicPanel {
         LinearLayout copy=new LinearLayout(context);copy.setOrientation(LinearLayout.VERTICAL);
         if(portraitDrive){copy.setPadding(0,dp(12),0,0);copy.setGravity(Gravity.CENTER);row.addView(copy,new LinearLayout.LayoutParams(-1,-2));}
         else{copy.setPadding(dp(compact?6:10),0,0,0);row.addView(copy,new LinearLayout.LayoutParams(0,-2,1));}
-        title=label("Now playing",artworkMode?10:drive?20:compact?13:15,CREAM);title.setTypeface(Typeface.DEFAULT,Typeface.BOLD);title.setMaxLines(drive?2:1);title.setEllipsize(android.text.TextUtils.TruncateAt.END);if(portraitDrive)title.setGravity(Gravity.CENTER);copy.addView(title);
-        artist=label("",artworkMode?9:drive?15:compact?10:12,MUTED);artist.setMaxLines(artworkMode?1:2);if(artworkMode)artist.setEllipsize(android.text.TextUtils.TruncateAt.END);if(portraitDrive)artist.setGravity(Gravity.CENTER);copy.addView(artist);
+        title=label("Now playing",artworkMode?10:drive?20:compact?13:15,CREAM);title.setTypeface(Typeface.DEFAULT,Typeface.BOLD);if(artworkMode){HouseType.display(title);title.setTextColor(HouseType.IVORY);}title.setMaxLines(drive?2:1);title.setEllipsize(android.text.TextUtils.TruncateAt.END);if(portraitDrive)title.setGravity(Gravity.CENTER);copy.addView(title);
+        artist=label("",artworkMode?9:drive?15:compact?10:12,MUTED);artist.setMaxLines(artworkMode?1:2);if(artworkMode){HouseType.detail(artist);artist.setTextColor(HouseType.HONEY);artist.setEllipsize(android.text.TextUtils.TruncateAt.END);}if(portraitDrive)artist.setGravity(Gravity.CENTER);copy.addView(artist);
 
         root.addView(new View(context),drive?new LinearLayout.LayoutParams(1,dp(14)):new LinearLayout.LayoutParams(1,0,1));
         timeline=new LinearLayout(context);timeline.setGravity(Gravity.CENTER_VERTICAL);
@@ -84,8 +84,8 @@ final class MusicPanel {
         root.addView(timeline,new LinearLayout.LayoutParams(-1,dp(artworkMode?15:drive?36:compact?39:30)));
         elapsed=label("0:00",artworkMode?8:drive?12:10,MUTED);elapsed.setGravity(Gravity.CENTER);
         seek=new SeekBar(context);seek.setMax(STEPS);seek.setContentDescription("Playback position");seek.setPadding(dp(5),0,dp(5),0);
-        seek.setProgressTintList(ColorStateList.valueOf(PEACH));seek.setProgressBackgroundTintList(ColorStateList.valueOf(0xff72503f));seek.setThumbTintList(ColorStateList.valueOf(PEACH));
-        total=label("0:00",artworkMode?8:drive?12:10,MUTED);total.setGravity(Gravity.CENTER);
+        seek.setProgressTintList(ColorStateList.valueOf(PEACH));seek.setProgressBackgroundTintList(ColorStateList.valueOf(0xff72503f));seek.setThumbTintList(ColorStateList.valueOf(PEACH));if(artworkMode){android.graphics.drawable.GradientDrawable thumb=new android.graphics.drawable.GradientDrawable();thumb.setShape(android.graphics.drawable.GradientDrawable.OVAL);thumb.setColor(PEACH);thumb.setSize(dp(8),dp(8));seek.setThumb(thumb);seek.setThumbOffset(dp(4));}
+        total=label("0:00",artworkMode?8:drive?12:10,MUTED);total.setGravity(Gravity.CENTER);if(artworkMode){HouseType.detail(elapsed);HouseType.detail(total);elapsed.setTextColor(HouseType.HONEY);total.setTextColor(HouseType.HONEY);}
         if(drive){
             driveProgress=new ProgressBar(context,null,android.R.attr.progressBarStyleHorizontal);
             driveProgress.setMax(STEPS);driveProgress.setProgressTintList(ColorStateList.valueOf(PEACH));
