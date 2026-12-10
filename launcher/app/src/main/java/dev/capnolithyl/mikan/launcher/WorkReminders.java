@@ -163,7 +163,7 @@ final class WorkReminders {
         Dashboard(Activity a){this(a,false);}
         Dashboard(Activity a,boolean illustrated){
             super(a);activity=a;this.illustrated=illustrated;artwork=new ExpressionArt(a);setOrientation(VERTICAL);setBackground(illustrated?null:MikanTheme.panel(a,18));setClipToOutline(!illustrated);
-            body=col(a);
+            body=illustrated?new HouseRuledLayout(a,518,137,87,99,72):col(a);
             // Internal scroll is only a fallback when the allocated rectangle is
             // too small for accessible controls. fillViewport distributes extra height.
             addView(WidgetBody.contain(body),new LinearLayout.LayoutParams(-1,-1));refresh();
@@ -205,11 +205,12 @@ final class WorkReminders {
             footer.setPadding(0,dp(activity,t==0?1:6),0,0);
         }
         private void fitIllustrated(){
-            body.setPadding(dp(activity,2),dp(activity,1),dp(activity,2),dp(activity,1));
-            titleView.setTextSize(17);hintView.setTextSize(11);hintView.setMaxLines(2);
-            for(TextView v:names){v.setTextSize(12);v.setMaxLines(2);}
-            for(TextView v:states)v.setTextSize(10);
-            for(TextView v:buttons){v.setTextSize(11);v.setMinHeight(dp(activity,30));v.setPadding(dp(activity,3),dp(activity,3),dp(activity,3),dp(activity,3));}
+            body.setPadding(dp(activity,2),0,dp(activity,2),0);
+            titleView.setTextSize(17);titleView.setIncludeFontPadding(false);
+            hintView.setTextSize(11);hintView.setMaxLines(2);hintView.setIncludeFontPadding(false);
+            for(TextView v:names){v.setTextSize(12);v.setMaxLines(2);v.setIncludeFontPadding(false);}
+            for(TextView v:states){v.setTextSize(10);v.setIncludeFontPadding(false);}
+            for(TextView v:buttons){v.setTextSize(11);v.setMinHeight(dp(activity,29));v.setPadding(dp(activity,4),dp(activity,3),dp(activity,4),dp(activity,3));}
             gearView.setTextSize(18);
             for(LinearLayout row:shifts){
                 row.setPadding(0,dp(activity,2),0,dp(activity,2));
@@ -219,13 +220,19 @@ final class WorkReminders {
                     lp.width=dp(activity,"Skip".contentEquals(v.getText())?42:58);v.setLayoutParams(lp);
                 }
             }
-            header.setPadding(0,0,0,dp(activity,3));footer.setPadding(0,dp(activity,3),0,0);
+            header.setGravity(Gravity.CENTER_VERTICAL);header.setPadding(0,0,0,0);footer.setPadding(0,0,0,0);
         }
         private void row(LinearLayout parent,View child,int width,boolean weight){
             LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(width,LayoutParams.WRAP_CONTENT,weight?1:0);lp.setMargins(dp(activity,2),dp(activity,1),dp(activity,2),dp(activity,1));parent.addView(child,lp);
         }
+        private GradientDrawable boardButton(boolean primary){
+            GradientDrawable d=new GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM,
+                primary?new int[]{0xffa46131,0xff87471e,0xff713919}:new int[]{0xe06b4227,0xe04a2a19,0xe054301d});
+            d.setCornerRadius(dp(activity,9));d.setStroke(dp(activity,1),primary?0xbce5a05a:0x70d79958);
+            return d;
+        }
         private TextView compact(String s,Runnable run){
-            TextView b=button(activity,s,run);b.setTextSize(12);b.setMinHeight(dp(activity,36));b.setPadding(dp(activity,5),dp(activity,6),dp(activity,5),dp(activity,6));b.setMaxLines(1);b.setEllipsize(TextUtils.TruncateAt.END);if(illustrated){HouseType.detail(b);b.setTextColor(HouseType.IVORY);b.setBackground(shape(activity,0xd06b3b20,0x99d49a5d,7));}buttons.add(b);return b;
+            TextView b=button(activity,s,run);b.setTextSize(12);b.setMinHeight(dp(activity,36));b.setPadding(dp(activity,5),dp(activity,6),dp(activity,5),dp(activity,6));b.setMaxLines(1);b.setEllipsize(TextUtils.TruncateAt.END);if(illustrated){HouseType.detail(b);b.setTextColor(HouseType.IVORY);b.setBackground(boardButton(false));b.setTextColor(0xffffd39b);}buttons.add(b);return b;
         }
         void refresh(){
             SharedPreferences p=prefs(activity);LocalDate date=LocalDate.now();boolean on=enabled(activity),workday=day(p,date);
@@ -251,13 +258,13 @@ final class WorkReminders {
             pic.setBackground(shape(activity,0xff49342b,0,8));pic.setClipToOutline(true);head.addView(pic,new LinearLayout.LayoutParams(dp(activity,39),dp(activity,39)));if(illustrated)pic.setVisibility(View.GONE);
             LinearLayout copy=col(activity);copy.setPadding(dp(activity,illustrated?0:7),0,dp(activity,3),0);
             TextView title=text(activity,"Work reminders",14);titleView=title;title.setTypeface(null,android.graphics.Typeface.BOLD);title.setMaxLines(1);copy.addView(title);
-            TextView hint=text(activity,message,12);hintView=hint;hint.setTextColor(0xffe1bda9);hint.setMaxLines(2);hint.setEllipsize(TextUtils.TruncateAt.END);if(illustrated){HouseType.display(title);title.setTextColor(HouseType.IVORY);HouseType.detail(hint);hint.setTextColor(HouseType.HONEY);}copy.addView(hint);
+            TextView hint=text(activity,message,12);hintView=hint;hint.setTextColor(0xffe1bda9);hint.setMaxLines(2);hint.setEllipsize(TextUtils.TruncateAt.END);if(illustrated){HouseType.sign(title);title.setTypeface(android.graphics.Typeface.create("serif",android.graphics.Typeface.BOLD));HouseType.detail(hint);hint.setTextColor(HouseType.HONEY);}copy.addView(hint);
             head.addView(copy,new LinearLayout.LayoutParams(0,-2,1));
             TextView gear=compact("⚙",()->manage(activity));gearView=gear;gear.setContentDescription("Configure work reminders");head.addView(gear,new LinearLayout.LayoutParams(dp(activity,42),-2));body.addView(head);
             for(int k=0;k<2;k++){
                 final int kind=k;String state=status(p,k,date);
                 LinearLayout line=new LinearLayout(activity);shifts.add(line);line.setGravity(Gravity.CENTER_VERTICAL);
-                LinearLayout labels=col(activity);TextView name=text(activity,LABEL[k]+" · "+formatted(minute(p,k)),12);names.add(name);name.setMaxLines(1);name.setEllipsize(TextUtils.TruncateAt.END);if(illustrated){HouseType.display(name);name.setTextColor(HouseType.IVORY);}labels.addView(name);
+                LinearLayout labels=col(activity);TextView name=text(activity,LABEL[k]+" · "+formatted(minute(p,k)),12);names.add(name);name.setMaxLines(1);name.setEllipsize(TextUtils.TruncateAt.END);if(illustrated){HouseType.sign(name);name.setTypeface(android.graphics.Typeface.create("serif",android.graphics.Typeface.NORMAL));}labels.addView(name);
                 TextView info=text(activity,"done".equals(state)?"Confirmed ✓":"skipped".equals(state)?"Skipped":!on?"Off":!workday?"Day off":System.currentTimeMillis()>=due(date,minute(p,k))?"Reminder due":"Scheduled",11);
                 states.add(info);if(illustrated)HouseType.detail(info);info.setTextColor("done".equals(state)?0xffb6c99a:0xffe1bda9);labels.addView(info);row(line,labels,0,true);
                 if("pending".equals(state)){
@@ -267,7 +274,7 @@ final class WorkReminders {
                 body.addView(line,new LinearLayout.LayoutParams(-1,-2,1));
             }
             LinearLayout footer=new LinearLayout(activity);this.footer=footer;footer.setGravity(Gravity.CENTER_VERTICAL);
-            TextView open=compact("Open Paylocity",()->openPaylocity(activity));open.setBackground(shape(activity,0xff8b563b,0xffad754f,10));open.setTextColor(0xffffe9d5);row(footer,open,0,true);
+            TextView open=compact("Open Paylocity",()->openPaylocity(activity));open.setBackground(illustrated?boardButton(true):shape(activity,0xff8b563b,0xffad754f,10));open.setTextColor(0xffffe9d5);row(footer,open,0,true);
             TextView skip=compact(complete?"All done":"Skip today",()->{
                 for(int k=0;k<2;k++)if(pending(p,k,LocalDate.now()))mark(activity,k,"skipped");
                 refresh();

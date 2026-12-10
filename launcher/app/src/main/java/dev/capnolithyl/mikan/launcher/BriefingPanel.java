@@ -33,11 +33,19 @@ final class BriefingPanel {
     View artworkView(){return build(true);}
     private View build(boolean journal){
         this.journal=journal;
-        LinearLayout card=vertical();card.setPadding(dp(journal?2:14),dp(journal?1:12),dp(journal?2:14),dp(journal?1:12));card.setBackground(journal?null:MikanTheme.panel(activity,23));
+        LinearLayout card=journal?new HouseRuledLayout(activity,559,70,70,54,55,57,59,58,54):vertical();card.setPadding(dp(journal?0:14),dp(journal?0:12),dp(journal?0:14),dp(journal?0:12));card.setBackground(journal?null:MikanTheme.panel(activity,23));
         LinearLayout header=new LinearLayout(activity);header.setGravity(Gravity.CENTER_VERTICAL);
-        LinearLayout title=vertical();title.addView(text("MIKAN'S DAILY BRIEFING",journal?12:11,PEACH,true));date=text("",journal?10:13,MUTED,false);title.addView(date);header.addView(title,new LinearLayout.LayoutParams(0,-2,1));
-        ImageView paw=new ImageView(activity);paw.setImageDrawable(new MikanMark(MikanMark.PAW,journal?INK:PEACH));header.addView(paw,new LinearLayout.LayoutParams(dp(journal?20:28),dp(journal?20:28)));card.addView(header);
-        greeting=text("",journal?14:18,CREAM,true);greeting.setPadding(0,dp(journal?4:10),0,dp(journal?4:10));card.addView(greeting);
+        LinearLayout title=vertical();TextView heading=text("MIKAN'S DAILY BRIEFING",journal?12:11,PEACH,true);title.addView(heading);
+        date=text("",journal?11:13,MUTED,false);title.addView(date);
+        ImageView paw=new ImageView(activity);paw.setImageDrawable(new MikanMark(MikanMark.PAW,journal?INK:PEACH));
+        if(journal){
+            header.setGravity(Gravity.CENTER);
+            LinearLayout.LayoutParams stamp=new LinearLayout.LayoutParams(dp(23),dp(23));stamp.rightMargin=dp(9);header.addView(paw,stamp);
+            title.setGravity(Gravity.CENTER);heading.setGravity(Gravity.CENTER);date.setGravity(Gravity.CENTER);
+            date.setTypeface(Typeface.create("serif",Typeface.ITALIC));header.addView(title,new LinearLayout.LayoutParams(-2,-2));
+        }else{header.addView(title,new LinearLayout.LayoutParams(0,-2,1));header.addView(paw,new LinearLayout.LayoutParams(dp(28),dp(28)));}
+        card.addView(header);
+        greeting=text("",journal?14:18,CREAM,true);greeting.setPadding(dp(journal?8:0),dp(journal?0:10),dp(journal?8:0),dp(journal?0:10));if(journal)greeting.setGravity(Gravity.CENTER_VERTICAL);card.addView(greeting);
         weather=row(card,MikanMark.WEATHER,"Weather",dashboard::openBriefingWeather);
         calendar=row(card,MikanMark.CALENDAR,"Calendar",dashboard::openBriefingCalendar);
         taskText=row(card,MikanMark.WIDGET,"Tasks",tasks::manage);
@@ -46,7 +54,12 @@ final class BriefingPanel {
             else if(prefs.getBoolean("briefingNotify",true))new android.app.AlertDialog.Builder(activity).setTitle("Notifications")
                 .setMessage("Apps with active notifications only. Open your notification shade to see their contents.").setPositiveButton("Close",null).show();
         });
-        encouragement=text("",journal?10:12,PEACH,false);encouragement.setPadding(0,dp(journal?4:12),0,0);if(journal)encouragement.setTypeface(Typeface.create("serif",Typeface.ITALIC));card.addView(encouragement);
+        encouragement=text("",journal?10:12,PEACH,false);encouragement.setPadding(0,dp(journal?0:12),0,0);
+        if(journal){
+            card.addView(new View(activity),new LinearLayout.LayoutParams(-1,0));
+            encouragement.setTypeface(Typeface.create("serif",Typeface.ITALIC));encouragement.setGravity(Gravity.CENTER);
+        }
+        card.addView(encouragement);
         if(!journal)WidgetBody.wrap(card,1,1,0,true);
         dashboard.showBriefing();if(LauncherNotifications.allowed(activity)&&LauncherNotifications.briefingEnabled(prefs))LauncherNotifications.refreshIfConnected();
         refresh();return journal?WidgetBody.contain(card):card;
@@ -55,9 +68,9 @@ final class BriefingPanel {
     private LinearLayout vertical(){LinearLayout l=new LinearLayout(activity);l.setOrientation(LinearLayout.VERTICAL);return l;}
     private TextView text(String value,int size,int color,boolean bold){TextView v=new TextView(activity);v.setText(value);v.setTextSize(size);v.setTextColor(journal?(color==MUTED?FADED_INK:INK):color);v.setIncludeFontPadding(false);if(journal)v.setTypeface(Typeface.create(bold?"serif":"sans-serif",bold?Typeface.BOLD:Typeface.NORMAL));else if(bold)v.setTypeface(Typeface.DEFAULT,Typeface.BOLD);return v;}
     private TextView row(LinearLayout card,int glyph,String name,Runnable click){
-        LinearLayout row=new LinearLayout(activity);row.setGravity(Gravity.CENTER_VERTICAL);row.setMinimumHeight(dp(journal?30:48));row.setPadding(dp(3),dp(journal?2:7),dp(3),dp(journal?2:7));row.setBackground(MikanTheme.ripple(activity,12));row.setFocusable(true);row.setOnClickListener(v->click.run());
-        ImageView icon=new ImageView(activity);icon.setImageDrawable(new MikanMark(glyph,journal?INK:PEACH));icon.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);row.addView(icon,new LinearLayout.LayoutParams(dp(journal?17:21),dp(journal?17:21)));
-        LinearLayout copy=vertical();copy.setPadding(dp(journal?6:9),0,0,0);copy.addView(text(name,11,PEACH,true));TextView value=text("",journal?11:13,CREAM,false);value.setPadding(0,dp(journal?1:3),0,0);copy.addView(value);row.addView(copy,new LinearLayout.LayoutParams(0,-2,1));card.addView(row,new LinearLayout.LayoutParams(-1,-2,1));return value;
+        LinearLayout row=new LinearLayout(activity);row.setGravity(Gravity.CENTER_VERTICAL);row.setMinimumHeight(dp(journal?0:48));row.setPadding(dp(journal?5:3),dp(journal?0:7),dp(3),dp(journal?0:7));row.setBackground(MikanTheme.ripple(activity,12));row.setFocusable(true);row.setOnClickListener(v->click.run());
+        ImageView icon=new ImageView(activity);icon.setImageDrawable(new MikanMark(glyph,journal?INK:PEACH));icon.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);row.addView(icon,new LinearLayout.LayoutParams(dp(journal?20:21),dp(journal?20:21)));
+        LinearLayout copy=vertical();copy.setPadding(dp(journal?10:9),0,0,0);copy.addView(text(name,11,PEACH,true));TextView value=text("",journal?11:13,CREAM,false);value.setPadding(0,dp(journal?0:3),0,0);copy.addView(value);row.addView(copy,new LinearLayout.LayoutParams(0,-2,1));card.addView(row,new LinearLayout.LayoutParams(-1,-2,1));return value;
     }
     private void set(TextView view,String value){if(!value.contentEquals(view.getText()))view.setText(value);}
     void refresh(){

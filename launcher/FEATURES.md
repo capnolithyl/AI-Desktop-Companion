@@ -1,6 +1,6 @@
 # Mikan Launcher — living feature reference
 
-**Source baseline:** v1.9.1 (versionCode 96), shared illustrated footer, 2026-12-10.
+**Source baseline:** v1.9.2 (versionCode 97), ruled Briefing typography, 2026-12-10.
 **Development:** [PR #117](https://github.com/capnolithyl/AI-Desktop-Companion/pull/117), branch `feature/mikan-launcher-v01`. Check current branch and Gradle version before changing this document.
 **Purpose:** a free, personal, offline-first Android launcher inspired by the Mikan OS home-screen mockup. Separate from Pocket Mikan, desktop Mikan and the NAS. This document tracks the launcher only.
 
@@ -55,6 +55,10 @@ v1.8.8 APK CI passed; owner accepted Home and speech appearance and approved Bri
 ## v1.9.1 — shared illustrated footer
 
 v1.9.0 APK CI passed and owner screenshot confirms Briefing render with all daily rows and work controls visible. Owner prefers lower Briefing footer position and requests a launcher-owned footer rather than baking it into each room. New opt-in Appearance > Shared illustrated dock uses one HouseFooter ViewGroup with warm cocoa/gold gradient surfaces, icon sockets, page plaque and search surface. Geometry is relative to the safe viewport bottom (26dp gap), independent of room art size/profile. Reuses actual native page selector/map, pinned tiles and notification lights, search/web/voice and existing touch behavior. Applies to artwork-aligned Home and Briefing only, reusable for future rooms; Classic and legacy artwork footers retained when disabled. Requires replacing both local room images with footer-free versions before enabling (no asset bundling or auto inpainting). Toggle backed up; no new permissions/dependencies/network. Native materials approximate the former illustrated footer; precise look, placement and touch targets need device verification. Briefing clipboard/ledger typography alignment remains a separate polish task. Build pending.
+
+## v1.9.2 — ruled Briefing typography
+
+v1.9.1 APK CI passed; owner screenshots confirm footer-free art and stable shared dock across Home and Briefing, and request closer mockup styling. New HouseRuledLayout sizes native content in measured artwork-relative bands, with natural child height as minimum and existing WidgetBody overflow scrolling. Clipboard header/clock-in/clock-out/actions use distinct measured bands (137/87/99/72 of reference art), avoiding engraved line through clock-in when text fits; warmer painted serif heading and shift labels, amber gradient action buttons, stronger primary Paylocity. Journal anchor starts higher, centered paw/title/date group with italic date, greeting and four tappable summary bands aligned to parchment ruling, centered italic encouragement. No duplicate character portrait; Home and shared footer unchanged. Existing state, actions, refresh, permissions and data retained. Longer localized strings and larger fonts may push bands past ruling; scrolling retained rather than clipping. Source committed; new CI and phone visual/interaction validation pending.
 
 ## 1. Home, navigation and apps
 

@@ -571,7 +571,7 @@ public class HomeActivity extends Activity {
         ArtworkHomeLayout scene=installArtworkScene(header,true);
         workDashboard=WorkReminders.artworkWidget(this);
         scene.anchor(workDashboard,270,266,788,661);
-        scene.anchor(briefing.artworkView(),151,796,710,1252);
+        scene.anchor(briefing.artworkView(),151,775,710,1252);
         View character=new View(this);character.setFocusable(true);character.setContentDescription("Open Pocket Mikan or Mikan Web");
         character.setOnClickListener(v->openMikan());scene.anchor(character,8,305,254,745);
         renderArtworkFooter(scene,true);

@@ -1,5 +1,9 @@
 # Mikan Launcher
 
+## v1.9.2 — ruled Briefing typography
+
+Refines the illustrated clipboard and journal against the mockup: measured content bands rather than equal-weight rows, painted serif board lettering, amber action buttons, centered paw/title and italic date, parchment-aligned summaries and centered encouragement. Reuses all native actions and existing overflow scroll; large text may depart from the ruling to stay readable. Home, shared dock and Classic unchanged. v1.9.1 CI passed and owner confirmed stable footer across both rooms; new build/device checks pending.
+
 ## v1.9.1 — shared illustrated footer
 
 Replace Home and Briefing room artwork with the matching 9:20 versions that have no page plaque, dock or search housing, then enable Appearance > Shared illustrated dock. A single launcher-owned footer is positioned near the safe bottom edge on both artwork-aligned rooms, with matching cocoa/gold surfaces and live native controls. Original image-aligned footers remain available when the toggle is off. No changes to room anchors, Classic, pinned apps or data. Build and device appearance/interaction pending; briefing typography polish remains separate.
