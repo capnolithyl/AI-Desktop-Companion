@@ -1,6 +1,6 @@
 # Mikan Launcher — living feature reference
 
-**Source baseline:** v1.8.7 (versionCode 93), full-height artwork profile, 2026-12-10.
+**Source baseline:** v1.8.8 (versionCode 94), compact speech and companion shortcut, 2026-12-10.
 **Development:** [PR #117](https://github.com/capnolithyl/AI-Desktop-Companion/pull/117), branch `feature/mikan-launcher-v01`. Check current branch and Gradle version before changing this document.
 **Purpose:** a free, personal, offline-first Android launcher inspired by the Mikan OS home-screen mockup. Separate from Pocket Mikan, desktop Mikan and the NAS. This document tracks the launcher only.
 
@@ -43,6 +43,10 @@ v1.8.5 APK CI passed; owner screenshot confirms tilted lettering and blurred top
 ## v1.8.7 — full-height Home artwork
 
 v1.8.6 APK CI passed and owner screenshot approves clock plaque appearance. The new generated blank Home extension is 841×1870 (approximately 9:20), with minor redraw drift. ArtworkHomeLayout auto-selects a calibrated extended profile for image height/width 2.16–2.29, maps existing 864×1536 anchors through a shared normalized vertical offset (190 upper, 180 lower, interpolated) and fits the entire extended art to the window without reserving separate header space. Actual artwork is visible behind header and system bars where Android permits; static translucent top/bottom scrims protect icon readability. Original 9:16 art retains its previous layout/blurred margins. Appearance diagnostics show the selected profile. No manual widget rearrangement, new settings, permissions, network, or asset bundling. Profile is calibrated for the specific approved images, not arbitrary tall artwork; exact alignment and device/system bar behavior need verification. Geometry unit test added to launcher CI; new build pending. Keep original art for rollback; import new extension only after installing this build.
+
+## v1.8.8 — illustrated speech and companion access
+
+v1.8.7 APK CI passed and owner screenshot confirms full-height artwork alignment; owner approves Home appearance, reports clipped speech action and lost Pocket Mikan access. Artwork Home now retains tap-character remark toggle and hold-character companion launch, adds direct companion launch from cat mark/Mikan OS title (title hold still edits), and puts explicit Pocket Mikan or Mikan Web launch heading inside a smaller warm translucent speech bubble. The temporary bubble is anchored near Mikan's face over part of the shelves only while visible; wrap-content measurement within an artwork-relative height cap, two-line preview with dynamic fitting, separate existing remark action and source label, no detached heading. Guard null components when checking Pocket Mikan availability. Existing package launch/web fallback retained; no app changes or permissions. Classic and other anchors unchanged. Very large fonts may still require Classic; visual fit and actual Pocket Mikan launch on phone pending. New CI pending.
 
 ## 1. Home, navigation and apps
 

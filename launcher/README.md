@@ -1,5 +1,9 @@
 # Mikan Launcher
 
+## v1.8.8 — illustrated speech and companion access
+
+On artwork Home, tap Mikan OS or its cat icon to open Pocket Mikan (web fallback if unavailable), or hold the illustrated character. Tap the character to show/hide a compact warm speech bubble near her face, with an explicit companion link and separate actionable remark. Bubble wraps to content within its scene bounds; preview is limited to two lines. v1.8.7 CI and full-height visual approval recorded; new device launch/appearance checks pending. Classic remains unchanged.
+
 ## v1.8.7 — full-height Home artwork
 
 Import the approved 9:20 extension (841×1870) through Appearance > Room artwork > Home after updating. Artwork-aligned Home automatically selects the extended coordinate profile for approximately 9:20 images, draws the scene across the window behind the header/system bars where supported, and maps existing live controls into their illustrated surfaces. The older 9:16 image still uses the original profile. Appearance shows the profile. No asset bundle or manual layout migration. Mapping is calibrated to these specific images; device fit and system bars remain to verify. Geometry test added to CI.

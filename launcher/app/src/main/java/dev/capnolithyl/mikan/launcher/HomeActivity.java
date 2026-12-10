@@ -395,7 +395,12 @@ public class HomeActivity extends Activity {
             });header.addView(options,new LinearLayout.LayoutParams(dp(36),dp(44)));
             TextView done=text("Done",13,PEACH,true);done.setGravity(Gravity.CENTER);done.setBackground(MikanTheme.ripple(this,18));done.setOnClickListener(v->finishMixedEdit());header.addView(done,new LinearLayout.LayoutParams(dp(44),dp(44)));
         }else header.addView(markButton(MikanMark.GEAR,"Launcher settings",this::openSettings),new LinearLayout.LayoutParams(dp(44),dp(44)));
-        if(artworkHomeActive){renderArtworkHome(header);updateClock();perf.record("artwork home build",buildStarted);queueExtras();return;}
+        if(artworkHomeActive){
+            String companionLabel=pocketAvailable()?"Open Pocket Mikan":"Open Mikan Web";
+            mark.setOnClickListener(v->openMikan());mark.setFocusable(true);mark.setContentDescription(companionLabel);
+            brand.setOnClickListener(v->openMikan());brand.setFocusable(true);brand.setContentDescription(companionLabel+". Hold for Home editor.");
+            renderArtworkHome(header);updateClock();perf.record("artwork home build",buildStarted);queueExtras();return;
+        }
         page.addView(header);
         ScrollView scroll=mixed?new MixedHomeGrid.Viewport(this):new ScrollView(this);scroll.setFillViewport(false);scroll.setVerticalScrollBarEnabled(true);scroll.setScrollbarFadingEnabled(true);
         homeViewport=new FrameLayout(this);homeViewport.setClipChildren(true);homeViewport.setClipToPadding(true);
@@ -558,7 +563,7 @@ public class HomeActivity extends Activity {
             music=new MusicPanel(this,true,false,true);widgetLink(music.view(),"Open music app",()->openWidgetApp("music"));scene.anchor(music.view(),463,655,822,800);
         }
         // Mikan lives in the artwork; show her real, actionable remark only on demand.
-        mikanCard=createMikanCard();mikanCard.sceneBubble(this::openMikan);
+        mikanCard=createMikanCard();mikanCard.artworkBubble(this::openMikan,pocketAvailable());
         View bubble=mikanCard.view();bubble.setVisibility(View.GONE);
         View character=new View(this);character.setFocusable(true);character.setContentDescription("Mikan. Tap for a message, hold to open Mikan.");
         character.setOnClickListener(v->{
@@ -566,7 +571,9 @@ public class HomeActivity extends Activity {
             bubble.setVisibility(show?View.VISIBLE:View.GONE);
             if(show)refreshMikanRemark(MikanRemarks.notificationHintsEnabled(prefs)&&LauncherNotifications.allowed(this));
         });character.setOnLongClickListener(v->{openMikan();return true;});
-        scene.anchor(character,8,350,415,1005);scene.anchor(bubble,475,905,824,1120);
+        scene.anchor(character,8,350,415,1005);
+        // Temporary speech overlay near her face, above shelf controls only while open.
+        scene.anchorWrap(bubble,390,495,835,685);
         TextView nav=text(pageNames().navigationLabel(homePage,pageCount()),13,HouseType.HONEY,false);HouseType.display(nav);nav.setLetterSpacing(.035f);nav.setGravity(Gravity.CENTER);nav.setSingleLine(true);
         nav.setContentDescription("Choose home page. "+pageLabel(homePage));nav.setFocusable(true);
         nav.setOnClickListener(v->{if(spatialPages())openSpatialMap(false);else{int count=pageCount();String[] names=new String[count];for(int i=0;i<count;i++)names[i]=pageLabel(i);new AlertDialog.Builder(this).setTitle("Go to page").setSingleChoiceItems(names,homePage,(d,i)->{d.dismiss();goToPage(i);}).setNegativeButton("Cancel",null).show();}});
@@ -1590,7 +1597,7 @@ public class HomeActivity extends Activity {
         },"mikan-web-check").start();
     }
     private boolean pocketAvailable(){
-        for(App app:apps)if(POCKET_PACKAGE.equals(app.component.getPackageName()))return true;
+        for(App app:apps)if(app.component!=null&&POCKET_PACKAGE.equals(app.component.getPackageName()))return true;
         return false;
     }
     private void openMikan(){

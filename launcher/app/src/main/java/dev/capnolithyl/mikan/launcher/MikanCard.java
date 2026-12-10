@@ -35,13 +35,13 @@ final class MikanCard {
     private Drawable shownArtwork;
     private int artRevision;
     private MikanRemarks.Remark currentRemark;
-    private boolean bubbleTouch,sceneOnly;
+    private boolean bubbleTouch,sceneOnly,artworkOnly;
     private String fallback="";
     MikanCard(Context context,Drawable artwork,boolean transparent,String shortcutLabel,Runnable open,java.util.function.Consumer<MikanRemarks.Remark> onRemark,java.util.function.BiFunction<MikanExpression,String,Drawable> expressionArt){
         this.context=context;this.fallbackArtwork=artwork;this.expressionArt=expressionArt;
         root=new FrameLayout(context){
             @Override protected void onMeasure(int widthSpec,int heightSpec){
-                if(!sceneOnly)fitContent(widthSpec,heightSpec);
+                if(artworkOnly)fitArtwork(widthSpec,heightSpec);else if(!sceneOnly)fitContent(widthSpec,heightSpec);
                 super.onMeasure(widthSpec,heightSpec);
             }
         };root.setMinimumHeight(dp(172));root.setClipToOutline(true);
@@ -97,6 +97,30 @@ final class MikanCard {
         headingGap.getLayoutParams().height=dp(3);
         bubble.setPadding(dp(13),dp(6),dp(7),dp(6));
         heading.setOnClickListener(v->open.run());heading.setFocusable(true);heading.setContentDescription("Open Mikan");
+    }
+    void artworkBubble(Runnable open,boolean pocket){
+        sceneBubble(open);artworkOnly=true;
+        copy.removeView(heading);copy.removeView(headingGap);
+        bubble.addView(heading,0,new LinearLayout.LayoutParams(-1,-2));
+        name.setText(pocket?"Pocket Mikan ↗":"Mikan Web ↗");name.setTypeface(Typeface.create("serif",Typeface.NORMAL));
+        name.setTextColor(HouseType.HONEY);heading.setContentDescription(pocket?"Open Pocket Mikan":"Open Mikan Web");
+        View paw=heading.getChildAt(1);paw.setLayoutParams(new LinearLayout.LayoutParams(dp(13),dp(13)));
+        bubble.setBackground(new Bubble(context,true));bubble.setPadding(dp(16),dp(5),dp(8),dp(5));
+        greeting.setTextColor(HouseType.IVORY);subtitle.setTextColor(HouseType.IVORY);actionHint.setTextColor(HouseType.HONEY);
+        HouseType.display(greeting);HouseType.detail(subtitle);HouseType.detail(actionHint);
+        size(name,11);size(greeting,12);size(subtitle,11);size(actionHint,9);gapSize(messageGap,2);
+        subtitle.setMaxLines(2);
+    }
+    private void fitArtwork(int widthSpec,int heightSpec){
+        int width=View.MeasureSpec.getSize(widthSpec),height=View.MeasureSpec.getSize(heightSpec);
+        int inner=Math.max(1,width-bubble.getPaddingLeft()-bubble.getPaddingRight());
+        // Keep both explicit actions visible, even for long remarks or larger
+        // system fonts. Only the preview text may be ellipsized.
+        int chrome=bubble.getPaddingTop()+bubble.getPaddingBottom()+naturalHeight(heading,inner)
+            +naturalHeight(greeting,inner)+messageGap.getLayoutParams().height
+            +(actionHint.getVisibility()==View.GONE?0:naturalHeight(actionHint,inner));
+        int lines=Math.max(1,Math.min(2,(height-chrome)/Math.max(1,subtitle.getLineHeight())));
+        if(subtitle.getMaxLines()!=lines)subtitle.setMaxLines(lines);
     }
     void embed(){root.setBackground(null);root.setElevation(0);root.setClipToOutline(false);root.setMinimumHeight(0);}
     /** Fit the character and copy into the actual grid rectangle, not an
@@ -182,14 +206,16 @@ final class MikanCard {
     private static final class Bubble extends Drawable {
         private final Paint paint=new Paint(Paint.ANTI_ALIAS_FLAG);
         private final float density;
-        Bubble(Context c){density=c.getResources().getDisplayMetrics().density;}
+        private final boolean house;
+        Bubble(Context c){this(c,false);}
+        Bubble(Context c,boolean house){density=c.getResources().getDisplayMetrics().density;this.house=house;}
         @Override public void draw(Canvas canvas){
             float w=getBounds().width()/density,h=getBounds().height()/density;
             if(w<20||h<22)return;
             canvas.save();canvas.translate(getBounds().left,getBounds().top);canvas.scale(density,density);
-            float radius=Math.min(15,Math.min((w-9)/2,h/2)-1),tail=Math.min(h-8,Math.max(19,h*.68f));
+            float radius=Math.min(house?12:15,Math.min((w-9)/2,h/2)-1),tail=Math.min(h-8,Math.max(19,h*.68f));
             Path p=new Path();p.moveTo(9+radius,1);p.lineTo(w-radius-1,1);p.quadTo(w-1,1,w-1,1+radius);p.lineTo(w-1,h-radius-1);p.quadTo(w-1,h-1,w-radius-1,h-1);p.lineTo(9+radius,h-1);p.quadTo(9,h-1,9,h-radius-1);p.lineTo(9,tail+4);p.quadTo(4,tail+6,1,tail+2);p.quadTo(7,tail-2,9,tail-10);p.lineTo(9,1+radius);p.quadTo(9,1,9+radius,1);p.close();
-            paint.setStyle(Paint.Style.FILL);paint.setColor(0xff6b4838);canvas.drawPath(p,paint);paint.setStyle(Paint.Style.STROKE);paint.setStrokeWidth(1);paint.setColor(0xffb68158);canvas.drawPath(p,paint);
+            paint.setStyle(Paint.Style.FILL);paint.setColor(house?0xf240261a:0xff6b4838);canvas.drawPath(p,paint);paint.setStyle(Paint.Style.STROKE);paint.setStrokeWidth(1);paint.setColor(house?0xffd49a5d:0xffb68158);canvas.drawPath(p,paint);
             canvas.restore();
         }
         @Override public void setAlpha(int alpha){paint.setAlpha(alpha);invalidateSelf();}

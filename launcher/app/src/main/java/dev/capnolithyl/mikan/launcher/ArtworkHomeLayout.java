@@ -35,8 +35,8 @@ final class ArtworkHomeLayout extends ViewGroup {
     private final List<Anchor> anchors=new ArrayList<>();
     private int insetL,insetT,insetR,insetB,artX,artY,artW,artH,headerH;
     private static final class Anchor {
-        final View view;final int x1,y1,x2,y2;
-        Anchor(View v,int x1,int y1,int x2,int y2){view=v;this.x1=x1;this.y1=y1;this.x2=x2;this.y2=y2;}
+        final View view;final int x1,y1,x2,y2;final boolean wrap;
+        Anchor(View v,int x1,int y1,int x2,int y2,boolean wrap){view=v;this.x1=x1;this.y1=y1;this.x2=x2;this.y2=y2;this.wrap=wrap;}
     }
     ArtworkHomeLayout(Context c,Drawable art,View header){
         super(c);this.header=header;imageW=Math.max(1,art.getIntrinsicWidth());imageH=Math.max(1,art.getIntrinsicHeight());setBackgroundColor(0xff261913);
@@ -87,7 +87,10 @@ final class ArtworkHomeLayout extends ViewGroup {
         insetL=l;insetT=t;insetR=r;insetB=b;requestLayout();
     }
     void anchor(View v,int x1,int y1,int x2,int y2){
-        anchors.add(new Anchor(v,x1,y1,x2,y2));addView(v,new LayoutParams(-2,-2));
+        anchors.add(new Anchor(v,x1,y1,x2,y2,false));addView(v,new LayoutParams(-2,-2));
+    }
+    void anchorWrap(View v,int x1,int y1,int x2,int y2){
+        anchors.add(new Anchor(v,x1,y1,x2,y2,true));addView(v,new LayoutParams(-2,-2));
     }
     private int dp(float v){return Math.round(v*getResources().getDisplayMetrics().density);}
     private int x(int x){return Math.round(x*artW/(float)REF_W);}
@@ -107,7 +110,11 @@ final class ArtworkHomeLayout extends ViewGroup {
         exact(image,artW,artH);
         exact(edgeFade,artW,Math.min(artH,tall?Math.max(0,insetT+headerH+dp(24)-artY):dp(26)));
         if(tall)exact(bottomFade,artW,Math.min(artH,Math.max(dp(32),insetB+dp(20))));
-        for(Anchor a:anchors)if(a.view.getVisibility()!=GONE)exact(a.view,x(a.x2)-x(a.x1),y(a.y2)-y(a.y1));
+        for(Anchor a:anchors)if(a.view.getVisibility()!=GONE){
+            int aw=Math.max(0,x(a.x2)-x(a.x1)),ah=Math.max(0,y(a.y2)-y(a.y1));
+            if(a.wrap)a.view.measure(MeasureSpec.makeMeasureSpec(aw,MeasureSpec.EXACTLY),MeasureSpec.makeMeasureSpec(ah,MeasureSpec.AT_MOST));
+            else exact(a.view,aw,ah);
+        }
         setMeasuredDimension(w,h);
     }
     @Override protected void onDraw(Canvas canvas){
@@ -136,6 +143,8 @@ final class ArtworkHomeLayout extends ViewGroup {
         edgeFade.layout(artX,artY,artX+artW,artY+edgeFade.getMeasuredHeight());
         if(tall)bottomFade.layout(artX,artY+artH-bottomFade.getMeasuredHeight(),artX+artW,artY+artH);
         header.layout(insetL+dp(10),insetT,insetL+dp(10)+header.getMeasuredWidth(),insetT+headerH);
-        for(Anchor a:anchors)if(a.view.getVisibility()!=GONE)a.view.layout(artX+x(a.x1),artY+y(a.y1),artX+x(a.x2),artY+y(a.y2));
+        for(Anchor a:anchors)if(a.view.getVisibility()!=GONE){
+            int top=artY+y(a.y1);a.view.layout(artX+x(a.x1),top,artX+x(a.x2),top+a.view.getMeasuredHeight());
+        }
     }
 }
