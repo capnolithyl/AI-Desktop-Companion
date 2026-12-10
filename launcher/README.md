@@ -1,5 +1,9 @@
 # Mikan Launcher
 
+## v1.8.6 — concept-matched clock plaque
+
+Replaces the artwork Home clock's stacked labels with a dedicated live inscription renderer: larger serif numerals, baseline-aligned AM/PM, fine golden rule, lower date, restrained tilt and warm shading. Scales with the artwork, fits long strings, respects system time format and locale, retains tap-to-clock and accessibility description. Classic and other controls unchanged. v1.8.5 CI passed and device appearance observed; new build/device verification pending.
+
 ## v1.8.5 — painted clock and room chrome
 
 Artwork Home's clock inscription follows the wooden plaque with a subtle 3° clockwise tilt, warm ink and stronger shadow. The top margin extends a small blurred sample of the actual room artwork beneath a warm gradient, fading into the scene. No live blur or layout changes; Classic remains unaffected. v1.8.4 CI and owner visual confirmation recorded; new device and build checks pending.

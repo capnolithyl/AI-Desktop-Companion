@@ -61,6 +61,7 @@ public class HomeActivity extends Activity {
     private String drawerCategory="";
     private int[] drawerSections=new int[27];
     private TextView clock, date, greeting, systemStats;
+    private HouseClockPlaque artworkClock;
     private DeviceStats.Snapshot statsSnapshot;
     private TextView deviceBattery,deviceMemory;
     private ProgressBar deviceCharge;
@@ -283,7 +284,7 @@ public class HomeActivity extends Activity {
         driveVisible=false;resetPageGesture();pageMotion.finish();homeScroll=null;homeViewport=null;
         nativeWidgets.detach();tasks.detach();briefing.detach();contacts.detach();feast.detach();cinema.detach();beholder.detach();chatGpt.detach();
         closeQuickSearch();mixedScroll=null;mixedGrid=null;results=null;drawerAdapter=null;drawerIndex=null;drawerSortButton=null;drawerCategoryButton=null;systemStats=null;deviceBattery=null;deviceMemory=null;deviceCharge=null;handler.removeCallbacks(statsRefresh);
-        badgeViews.clear();music=null;mikanCard=null;workDashboard=null;clock=null;date=null;greeting=null;ampm=null;dashboard.detach();
+        badgeViews.clear();music=null;mikanCard=null;workDashboard=null;clock=null;artworkClock=null;date=null;greeting=null;ampm=null;dashboard.detach();
         root=new FrameLayout(this);root.setBackgroundColor(0xff191417);
         ImageView bg=new ImageView(this);bg.setScaleType(ImageView.ScaleType.CENTER_CROP);bg.setImageDrawable(houseSceneActive?scene:homeWallpaper());
         root.addView(bg,new FrameLayout.LayoutParams(-1,-1));
@@ -543,15 +544,9 @@ public class HomeActivity extends Activity {
         root.requestApplyInsets();
         boolean combined=combinedHere();
         if(combined||widgetHere("clockPage",1)){
-            LinearLayout time=vertical();time.setGravity(Gravity.CENTER);
-            LinearLayout line=horizontal();line.setGravity(Gravity.CENTER);time.addView(line);
-            compactClock=true;clock=text("",31,HouseType.IVORY,false);HouseType.sign(clock);clock.setIncludeFontPadding(false);clock.setSingleLine(true);line.addView(clock);
-            ampm=text("",9,HouseType.HONEY,false);HouseType.sign(ampm);ampm.setPadding(dp(4),0,0,0);line.addView(ampm);
-            date=text("",12,HouseType.IVORY,false);HouseType.sign(date);date.setLetterSpacing(.025f);date.setGravity(Gravity.CENTER);date.setSingleLine(true);time.addView(date);
-            // The painted sign slopes slightly down toward the right. Rotate the
-            // entire inscription together, leaving its original anchor intact.
-            time.setRotation(3f);
-            widgetLink(time,"Open clock app",()->openWidgetApp("clock"));scene.anchor(time,100,155,365,282);
+            artworkClock=new HouseClockPlaque(this);
+            widgetLink(artworkClock,"Open clock app",()->openWidgetApp("clock"));
+            scene.anchor(artworkClock,100,153,370,293);
         }
         if(combined||widgetHere("weatherPage",1))scene.anchor(dashboard.artworkWeatherView(),608,184,807,330);
         List<App> shortcuts=sceneApps();
@@ -846,7 +841,7 @@ public class HomeActivity extends Activity {
     private void updateClock(){
         if(drawer||settings)return;
         tasks.refreshDate();briefing.refresh();
-        Date now=new Date();if(clock!=null){boolean use24=android.text.format.DateFormat.is24HourFormat(this);clock.setText(compactClock?new java.text.SimpleDateFormat(use24?"HH:mm":"h:mm",Locale.getDefault()).format(now):android.text.format.DateFormat.getTimeFormat(this).format(now));if(ampm!=null){ampm.setText(use24?"":new java.text.SimpleDateFormat("a",Locale.getDefault()).format(now));ampm.setVisibility(use24?View.GONE:View.VISIBLE);}}
+        Date now=new Date();if(artworkClock!=null)artworkClock.update(now);if(clock!=null){boolean use24=android.text.format.DateFormat.is24HourFormat(this);clock.setText(compactClock?new java.text.SimpleDateFormat(use24?"HH:mm":"h:mm",Locale.getDefault()).format(now):android.text.format.DateFormat.getTimeFormat(this).format(now));if(ampm!=null){ampm.setText(use24?"":new java.text.SimpleDateFormat("a",Locale.getDefault()).format(now));ampm.setVisibility(use24?View.GONE:View.VISIBLE);}}
         if(date!=null)date.setText(new java.text.SimpleDateFormat("EEE, MMM d",Locale.getDefault()).format(now));
         int hour=Calendar.getInstance().get(Calendar.HOUR_OF_DAY);
         if(mikanCard!=null)mikanCard.updateGreeting(hour);

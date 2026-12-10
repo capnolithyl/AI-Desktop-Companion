@@ -1,6 +1,6 @@
 # Mikan Launcher — living feature reference
 
-**Source baseline:** v1.8.5 (versionCode 91), illustrated clock inscription and room chrome, 2026-12-10.
+**Source baseline:** v1.8.6 (versionCode 92), concept-matched clock plaque, 2026-12-10.
 **Development:** [PR #117](https://github.com/capnolithyl/AI-Desktop-Companion/pull/117), branch `feature/mikan-launcher-v01`. Check current branch and Gradle version before changing this document.
 **Purpose:** a free, personal, offline-first Android launcher inspired by the Mikan OS home-screen mockup. Separate from Pocket Mikan, desktop Mikan and the NAS. This document tracks the launcher only.
 
@@ -35,6 +35,10 @@ v1.8.3 launcher CI passed; owner screenshot confirms aligned clock/weather, eigh
 ## v1.8.5 — painted clock and room chrome
 
 v1.8.4 APK CI passed; owner screenshot confirms serif typography and smaller amber notification light on the Gmail dock icon, requests more integrated clock and top chrome. Artwork-aligned Home rotates the complete clock/date/AM-PM inscription 3 degrees clockwise to approximate the sign's slope; warmer painted ivory and a deeper soft shadow. Top chrome uses a tiny 96×32 bitmap sample of the imported room's upper edge, blurred by two separable box-filter passes on creation, mirrored into the unused top margin, then darkened by a cached warm gradient; a short fade bridges the artwork edge. Non-bitmap drawable fallback is gradient only. No live blur, extra full-size artwork, animation, new settings, permission or network. Existing contain transform, anchors, controls and Classic renderer remain intact. Angle is an artwork-specific estimate, no literal texture in the text to retain readability; bottom margin unchanged. CI and phone visual/tap verification pending.
+
+## v1.8.6 — concept-matched clock plaque
+
+v1.8.5 APK CI passed; owner screenshot confirms tilted lettering and blurred top chrome but clock still differs from concept. New HouseClockPlaque custom View draws live time directly in 270×140 reference coordinates, with much larger serif digits, AM/PM on the main baseline, a thin warm gold divider, lower centered date, 1.5° clockwise tilt and subtle ivory-to-honey painted shading. Fits longer time/date strings within measured plaque width; respects Android 12/24h and locale, refreshes on existing clock tick, preserves clock app tap and accessible time/date description. No new fonts, textures, permissions, animation, settings or network. Scene and all other anchors unchanged except small plaque anchor adjustment; Classic clock untouched. Fixed art-relative text sizes do not follow accessibility font scale; Classic alternative remains available. Build and owner checks of visual fit, 12/24h, long localized date and tap pending.
 
 ## 1. Home, navigation and apps
 
