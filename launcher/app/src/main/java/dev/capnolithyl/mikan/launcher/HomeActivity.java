@@ -612,15 +612,21 @@ public class HomeActivity extends Activity {
         TextView nav=text(pageNames().navigationLabel(homePage,pageCount()),13,HouseType.HONEY,false);HouseType.display(nav);nav.setLetterSpacing(.035f);nav.setGravity(Gravity.CENTER);nav.setSingleLine(true);
         nav.setContentDescription("Choose home page. "+pageLabel(homePage));nav.setFocusable(true);
         nav.setOnClickListener(v->{if(spatialPages())openSpatialMap(false);else{int count=pageCount();String[] names=new String[count];for(int i=0;i<count;i++)names[i]=pageLabel(i);new AlertDialog.Builder(this).setTitle("Go to page").setSingleChoiceItems(names,homePage,(d,i)->{d.dismiss();goToPage(i);}).setNegativeButton("Cancel",null).show();}});
-        nav.setOnLongClickListener(v->{if(spatialPages())openSpatialMap(true);else openHomeEditor();return true;});if(briefingRoom)scene.anchor(nav,263,1444,566,1495);else scene.anchor(nav,272,1190,592,1272);
+        nav.setOnLongClickListener(v->{if(spatialPages())openSpatialMap(true);else openHomeEditor();return true;});
+        boolean shared=prefs.getBoolean("houseSharedFooter",false);
+        if(!shared){if(briefingRoom)scene.anchor(nav,263,1444,566,1495);else scene.anchor(nav,272,1190,592,1272);}
         int dockCount=prefs.getInt("dockCount",5);List<App> pinned=new ArrayList<>();for(String key:favorites){App app=find(key);if(app!=null)pinned.add(app);}
         int[] centers=briefingRoom?new int[]{161,294,422,546,674}:new int[]{169,305,437,568,701};
+        View[] dockTiles=new View[dockCount];
         for(int i=0;i<dockCount;i++){
             App app=prefs.contains("homeSlotsV1")?(i<favorites.size()?find(favorites.get(i)):null):(i<pinned.size()?pinned.get(i):null);
             if(app==null)continue;int cx=centers[i];
-            scene.anchor(tile(app,false,true,true),cx-(briefingRoom?45:52),briefingRoom?1507:1271,cx+(briefingRoom?45:52),briefingRoom?1599:1378);
+            View shortcut=tile(app,false,true,true);
+            if(shared)dockTiles[i]=shortcut;else scene.anchor(shortcut,cx-(briefingRoom?45:52),briefingRoom?1507:1271,cx+(briefingRoom?45:52),briefingRoom?1599:1378);
         }
-        View search=searchBar();search.setBackground(null);if(briefingRoom)scene.anchor(search,52,1611,782,1693);else scene.anchor(search,58,1381,806,1472);
+        View search=searchBar();search.setBackground(null);
+        if(shared)scene.sharedFooter(new HouseFooter(this,nav,dockTiles,search));
+        else if(briefingRoom)scene.anchor(search,52,1611,782,1693);else scene.anchor(search,58,1381,806,1472);
         scene.setOnLongClickListener(v->{openHomeEditor();return true;});
     }
     private void renderSceneHome(LinearLayout body){
@@ -1188,6 +1194,8 @@ public class HomeActivity extends Activity {
                 settingsUi.note(body,artworkHomeStatus());
                 settingsUi.toggle(body,"Artwork-aligned Briefing","Use the blank clipboard and parchment journal room",prefs.getBoolean("houseArtworkBriefing",false),on->{prefs.edit().putBoolean("houseArtworkBriefing",on).apply();showSettings();});
                 settingsUi.note(body,briefingArtworkStatus());
+                settingsUi.toggle(body,"Shared illustrated dock","Fixed page selector, app dock and search across artwork rooms. Use room images without baked-in footers.",prefs.getBoolean("houseSharedFooter",false),on->{prefs.edit().putBoolean("houseSharedFooter",on).apply();showSettings();});
+                settingsUi.note(body,"Replace both Home and Briefing artwork with footer-free versions before enabling the shared dock. Turn off to use the original image-aligned footer again.");
                 settingsUi.note(body,"Use one portrait image containing the room and Mikan. Pages without artwork keep Classic. Existing widget positions are retained.");
                 settingsUi.wallpapers(body,prefs.getString("wallpaper","reading-nook.webp"),asset("reading-nook.webp"),asset("study-nook.webp"),name->{prefs.edit().putString("wallpaper",name).apply();showSettings();});
                 settingsUi.row(body,"Import custom wallpaper","From an image on your phone",()->pickImage(76));

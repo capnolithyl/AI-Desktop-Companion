@@ -24,6 +24,7 @@ final class ArtworkHomeLayout extends ViewGroup {
     private static final int REF_W=864;
     private final ImageView image;
     private final View header;
+    private HouseFooter footer;private int footerLeft,footerTop;
     private final Paint marginPaint=new Paint(Paint.FILTER_BITMAP_FLAG);
     private final Bitmap headerTexture;
     private final View edgeFade,bottomFade;
@@ -87,6 +88,7 @@ final class ArtworkHomeLayout extends ViewGroup {
         if(l==insetL&&t==insetT&&r==insetR&&b==insetB)return;
         insetL=l;insetT=t;insetR=r;insetB=b;requestLayout();
     }
+    void sharedFooter(HouseFooter view){footer=view;addView(view,new LayoutParams(-2,-2));}
     void anchor(View v,int x1,int y1,int x2,int y2){
         anchors.add(new Anchor(v,x1,y1,x2,y2,false));addView(v,new LayoutParams(-2,-2));
     }
@@ -115,6 +117,12 @@ final class ArtworkHomeLayout extends ViewGroup {
             int aw=Math.max(0,x(a.x2)-x(a.x1)),ah=Math.max(0,y(a.y2)-y(a.y1));
             if(a.wrap)a.view.measure(MeasureSpec.makeMeasureSpec(aw,MeasureSpec.EXACTLY),MeasureSpec.makeMeasureSpec(ah,MeasureSpec.AT_MOST));
             else exact(a.view,aw,ah);
+        }
+        if(footer!=null){
+            int fw=Math.max(0,safeW-dp(32));
+            int fh=Math.min(Math.round(fw*HouseFooter.HEIGHT/(float)HouseFooter.WIDTH),Math.max(0,safeH-headerH));
+            footerLeft=insetL+(safeW-fw)/2;footerTop=Math.max(insetT+headerH,h-insetB-dp(26)-fh);
+            exact(footer,fw,fh);
         }
         setMeasuredDimension(w,h);
     }
@@ -147,5 +155,6 @@ final class ArtworkHomeLayout extends ViewGroup {
         for(Anchor a:anchors)if(a.view.getVisibility()!=GONE){
             int top=artY+y(a.y1);a.view.layout(artX+x(a.x1),top,artX+x(a.x2),top+a.view.getMeasuredHeight());
         }
+        if(footer!=null)footer.layout(footerLeft,footerTop,footerLeft+footer.getMeasuredWidth(),footerTop+footer.getMeasuredHeight());
     }
 }

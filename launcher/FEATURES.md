@@ -1,6 +1,6 @@
 # Mikan Launcher — living feature reference
 
-**Source baseline:** v1.9.0 (versionCode 95), illustrated Briefing room, 2026-12-10.
+**Source baseline:** v1.9.1 (versionCode 96), shared illustrated footer, 2026-12-10.
 **Development:** [PR #117](https://github.com/capnolithyl/AI-Desktop-Companion/pull/117), branch `feature/mikan-launcher-v01`. Check current branch and Gradle version before changing this document.
 **Purpose:** a free, personal, offline-first Android launcher inspired by the Mikan OS home-screen mockup. Separate from Pocket Mikan, desktop Mikan and the NAS. This document tracks the launcher only.
 
@@ -51,6 +51,10 @@ v1.8.7 APK CI passed and owner screenshot confirms full-height artwork alignment
 ## v1.9.0 — illustrated Briefing room
 
 v1.8.8 APK CI passed; owner accepted Home and speech appearance and approved Briefing next. Actual companion launch still not explicitly confirmed. New opt-in Appearance > Artwork-aligned Briefing uses the approved blank tall clipboard/journal scene on the non-Home page containing both Work reminders and Daily briefing. Direct normalized reference coordinates (832×1849 preview) anchor transparent work controls and parchment journal, page selector, five dock sockets and search. Existing WorkReminders state/actions, settings, Paylocity, BriefingPanel snapshot refresh and tappable rows reused; no duplicate portrait, ivory/gold clipboard lettering, dark brown ink and serif journal headings. Content scrolls on overflow; vertical gestures over overflowing widget bodies reserved. Tap character/header to open companion. Existing Home and Classic layouts retained; requires compatible portrait tall artwork, both widgets together, no other widgets or page shortcuts, 3–5 dock slots; settings report fallback reason. Toggle backed up; import art manually, no new permissions, dependencies or network. Initial coordinates measured from preview, actual fit and touch targets require phone verification; new CI pending.
+
+## v1.9.1 — shared illustrated footer
+
+v1.9.0 APK CI passed and owner screenshot confirms Briefing render with all daily rows and work controls visible. Owner prefers lower Briefing footer position and requests a launcher-owned footer rather than baking it into each room. New opt-in Appearance > Shared illustrated dock uses one HouseFooter ViewGroup with warm cocoa/gold gradient surfaces, icon sockets, page plaque and search surface. Geometry is relative to the safe viewport bottom (26dp gap), independent of room art size/profile. Reuses actual native page selector/map, pinned tiles and notification lights, search/web/voice and existing touch behavior. Applies to artwork-aligned Home and Briefing only, reusable for future rooms; Classic and legacy artwork footers retained when disabled. Requires replacing both local room images with footer-free versions before enabling (no asset bundling or auto inpainting). Toggle backed up; no new permissions/dependencies/network. Native materials approximate the former illustrated footer; precise look, placement and touch targets need device verification. Briefing clipboard/ledger typography alignment remains a separate polish task. Build pending.
 
 ## 1. Home, navigation and apps
 

@@ -1,5 +1,9 @@
 # Mikan Launcher
 
+## v1.9.1 — shared illustrated footer
+
+Replace Home and Briefing room artwork with the matching 9:20 versions that have no page plaque, dock or search housing, then enable Appearance > Shared illustrated dock. A single launcher-owned footer is positioned near the safe bottom edge on both artwork-aligned rooms, with matching cocoa/gold surfaces and live native controls. Original image-aligned footers remain available when the toggle is off. No changes to room anchors, Classic, pinned apps or data. Build and device appearance/interaction pending; briefing typography polish remains separate.
+
 ## v1.9.0 — illustrated Briefing room
 
 Import the blank 9:20 clipboard/journal illustration through Appearance > Room artwork on the page containing Work reminders and Daily briefing. Enable Artwork-aligned Briefing alongside Immersive rooms and Scenic composition. Existing live work actions render on wood and daily summaries on parchment; overflow scrolls, dock/search/page selector align to illustrated sockets, character/header open companion. Requires both widgets on the same non-Home page with no other widgets/shortcuts. Appearance reports fallback reason. Classic and Home retained. Build/device fit and action checks pending.
