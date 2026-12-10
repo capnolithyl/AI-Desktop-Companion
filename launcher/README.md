@@ -1,5 +1,9 @@
 # Mikan Launcher
 
+## v1.8.2 — artwork-aligned Home
+
+Import the approved blank wooden-clock/shelves Home artwork in Settings > Appearance > Room artwork, then enable Immersive rooms, Scenic composition and Artwork-aligned Home. Exact image-relative anchors and uniform fit scaling align live transparent controls with the artwork; no crop or duplicated panels. Tap Mikan for a remark; hold to open companion. First page only, maximum eight shortcuts, compatible portrait display and normal font scale; otherwise falls back. Dark margins may remain on taller screens; compact controls need device verification. Disable the new toggle to return to the previous scenic arrangement. No bundled new art or grid changes.
+
 ## v1.8.1 — scene composition
 
 On compatible portrait immersive Home pages, Scenic composition (Settings > Appearance) renders an independent asymmetric layout rather than Classic's mixed grid: wooden clock, right-side weather, Mikan speech, shortcut shelf and compact music. The Classic grid/editor and existing assignments remain unchanged. Disable Scenic composition for previous placement. Unsupported page content, native widgets, landscape and large fonts retain the previous renderer. Room artwork and phone testing still required; arbitrary drag placement is future work.

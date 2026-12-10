@@ -100,7 +100,8 @@ public class HomeActivity extends Activity {
     private boolean checkingWeb;
     private HomeFolders folders;
     private int homePage=0;
-    private boolean houseSceneActive;
+    private boolean houseSceneActive,artworkHomeActive;
+    private Drawable houseArtwork;
     boolean houseSceneActive(){return houseSceneActive;}
     private HouseScenes houseScenes(){return new HouseScenes(this,prefs);}
     private boolean editingHome,editingMixed;
@@ -277,7 +278,7 @@ public class HomeActivity extends Activity {
     private void createPage(boolean compactHome){createPage(compactHome,false);}
     private void createPage(boolean compactHome,boolean sceneAllowed){
         Drawable scene=sceneAllowed&&prefs.getBoolean("houseMode",false)?houseScenes().art(homePage):null;
-        houseSceneActive=scene!=null;
+        houseSceneActive=scene!=null;houseArtwork=scene;artworkHomeActive=false;
         final int top=compactHome?5:10,bottom=compactHome?4:10;
         driveVisible=false;resetPageGesture();pageMotion.finish();homeScroll=null;homeViewport=null;
         nativeWidgets.detach();tasks.detach();briefing.detach();contacts.detach();feast.detach();cinema.detach();beholder.detach();chatGpt.detach();
@@ -370,6 +371,7 @@ public class HomeActivity extends Activity {
         long buildStarted=android.os.SystemClock.elapsedRealtime();
         drawer=false;settings=false;search=null;results=null;homePage=Math.max(0,Math.min(homePage,pageCount()-1));createPage(compactSpacing,!editingMixed);
         boolean scenic=sceneCompositionHere();if(scenic)mixed=false;
+        artworkHomeActive=scenic&&homePage==0&&prefs.getBoolean("houseArtworkHome",false)&&sceneApps().size()<=8&&getResources().getConfiguration().fontScale<=1.1f&&houseArtwork.getIntrinsicWidth()>0&&houseArtwork.getIntrinsicHeight()>0&&Math.abs((float)houseArtwork.getIntrinsicWidth()/houseArtwork.getIntrinsicHeight()-9f/16)<.02f;
         LinearLayout header=horizontal();
         TextView brand=text("Mikan OS",15,CREAM,true);
         ImageView mark=new ImageView(this);mark.setImageDrawable(new MikanMark(MikanMark.CAT,PEACH));LinearLayout.LayoutParams markParams=new LinearLayout.LayoutParams(dp(23),dp(23));markParams.rightMargin=dp(7);header.addView(mark,markParams);
@@ -391,7 +393,9 @@ public class HomeActivity extends Activity {
                 menu.getMenu().add("Editing help").setOnMenuItemClickListener(item->{new AlertDialog.Builder(this).setTitle("Arrange Home").setMessage("Swipe normally to scroll. Drag the top-left handle or hold a tile to move it. Tap the bottom-right resize handle to choose exact dimensions, including Full page. Drag near the viewport edge to scroll while moving.").setPositiveButton("Close",null).show();return true;});menu.show();
             });header.addView(options,new LinearLayout.LayoutParams(dp(36),dp(44)));
             TextView done=text("Done",13,PEACH,true);done.setGravity(Gravity.CENTER);done.setBackground(MikanTheme.ripple(this,18));done.setOnClickListener(v->finishMixedEdit());header.addView(done,new LinearLayout.LayoutParams(dp(44),dp(44)));
-        }else header.addView(markButton(MikanMark.GEAR,"Launcher settings",this::openSettings),new LinearLayout.LayoutParams(dp(44),dp(44)));page.addView(header);
+        }else header.addView(markButton(MikanMark.GEAR,"Launcher settings",this::openSettings),new LinearLayout.LayoutParams(dp(44),dp(44)));
+        if(artworkHomeActive){renderArtworkHome(header);updateClock();perf.record("artwork home build",buildStarted);queueExtras();return;}
+        page.addView(header);
         ScrollView scroll=mixed?new MixedHomeGrid.Viewport(this):new ScrollView(this);scroll.setFillViewport(false);scroll.setVerticalScrollBarEnabled(true);scroll.setScrollbarFadingEnabled(true);
         homeViewport=new FrameLayout(this);homeViewport.setClipChildren(true);homeViewport.setClipToPadding(true);
         homeScroll=scroll;homeViewport.addView(scroll,new FrameLayout.LayoutParams(-1,-1));
@@ -497,6 +501,60 @@ public class HomeActivity extends Activity {
             result.addAll(pinned.subList(start,Math.min(pinned.size(),start+cap)));
         }
         return result;
+    }
+    /** Overlay the approved blank 9:16 Home artwork, with no generated panel backgrounds. */
+    private void renderArtworkHome(LinearLayout header){
+        ArtworkHomeLayout scene=new ArtworkHomeLayout(this,houseArtwork,header);
+        root.removeAllViews();root.addView(scene,new FrameLayout.LayoutParams(-1,-1));homeViewport=root;
+        root.setOnApplyWindowInsetsListener((v,insets)->{
+            if(Build.VERSION.SDK_INT>=30){
+                android.graphics.Insets b=insets.getInsets(WindowInsets.Type.systemBars()|WindowInsets.Type.displayCutout());
+                scene.safeInsets(b.left,b.top,b.right,b.bottom);
+            }else scene.safeInsets(insets.getSystemWindowInsetLeft(),insets.getSystemWindowInsetTop(),insets.getSystemWindowInsetRight(),insets.getSystemWindowInsetBottom());
+            return insets;
+        });
+        root.requestApplyInsets();
+        boolean combined=combinedHere();
+        if(combined||widgetHere("clockPage",1)){
+            LinearLayout time=vertical();time.setGravity(Gravity.CENTER);
+            LinearLayout line=horizontal();line.setGravity(Gravity.CENTER);time.addView(line);
+            compactClock=true;clock=text("",31,CREAM,false);clock.setTypeface(Typeface.create("serif",Typeface.NORMAL));clock.setIncludeFontPadding(false);clock.setSingleLine(true);line.addView(clock);
+            ampm=text("",10,CREAM,false);ampm.setPadding(dp(3),0,0,0);line.addView(ampm);
+            date=text("",12,CREAM,false);date.setGravity(Gravity.CENTER);date.setSingleLine(true);time.addView(date);
+            widgetLink(time,"Open clock app",()->openWidgetApp("clock"));scene.anchor(time,100,155,365,282);
+        }
+        if(combined||widgetHere("weatherPage",1))scene.anchor(dashboard.artworkWeatherView(),608,184,807,330);
+        List<App> shortcuts=sceneApps();
+        for(int i=0;i<shortcuts.size();i++){
+            int x=430+(i%4)*102,y=i<4?395:510;
+            scene.anchor(tile(shortcuts.get(i),true,true,true),x,y,x+102,y+100);
+        }
+        if(widgetHere("musicPage",1)){
+            music=new MusicPanel(this,true,false,true);widgetLink(music.view(),"Open music app",()->openWidgetApp("music"));scene.anchor(music.view(),463,655,822,800);
+        }
+        // Mikan lives in the artwork; show her real, actionable remark only on demand.
+        mikanCard=createMikanCard();mikanCard.sceneBubble(this::openMikan);
+        View bubble=mikanCard.view();bubble.setVisibility(View.GONE);
+        View character=new View(this);character.setFocusable(true);character.setContentDescription("Mikan. Tap for a message, hold to open Mikan.");
+        character.setOnClickListener(v->{
+            boolean show=bubble.getVisibility()!=View.VISIBLE;
+            bubble.setVisibility(show?View.VISIBLE:View.GONE);
+            if(show)refreshMikanRemark(MikanRemarks.notificationHintsEnabled(prefs)&&LauncherNotifications.allowed(this));
+        });character.setOnLongClickListener(v->{openMikan();return true;});
+        scene.anchor(character,8,350,415,1005);scene.anchor(bubble,475,905,824,1120);
+        TextView nav=text(pageNames().navigationLabel(homePage,pageCount()),13,PEACH,true);nav.setGravity(Gravity.CENTER);nav.setSingleLine(true);
+        nav.setContentDescription("Choose home page. "+pageLabel(homePage));nav.setFocusable(true);
+        nav.setOnClickListener(v->{if(spatialPages())openSpatialMap(false);else{int count=pageCount();String[] names=new String[count];for(int i=0;i<count;i++)names[i]=pageLabel(i);new AlertDialog.Builder(this).setTitle("Go to page").setSingleChoiceItems(names,homePage,(d,i)->{d.dismiss();goToPage(i);}).setNegativeButton("Cancel",null).show();}});
+        nav.setOnLongClickListener(v->{if(spatialPages())openSpatialMap(true);else openHomeEditor();return true;});scene.anchor(nav,272,1190,592,1272);
+        int dockCount=prefs.getInt("dockCount",5);List<App> pinned=new ArrayList<>();for(String key:favorites){App app=find(key);if(app!=null)pinned.add(app);}
+        int[] centers={169,305,437,568,701};
+        for(int i=0;i<dockCount;i++){
+            App app=prefs.contains("homeSlotsV1")?(i<favorites.size()?find(favorites.get(i)):null):(i<pinned.size()?pinned.get(i):null);
+            if(app==null)continue;int cx=centers[i];
+            scene.anchor(tile(app,false,true,true),cx-52,1271,cx+52,1378);
+        }
+        View search=searchBar();search.setBackground(null);scene.anchor(search,58,1381,806,1472);
+        scene.setOnLongClickListener(v->{openHomeEditor();return true;});
     }
     private void renderSceneHome(LinearLayout body){
         HouseComposition composition=new HouseComposition(this);
@@ -764,13 +822,14 @@ public class HomeActivity extends Activity {
         if(mikanCard!=null)mikanCard.updateGreeting(hour);
     }
     private View tile(App app,boolean label){return tile(app,label,false);}
-    private View tile(App app,boolean label,boolean scenic){
+    private View tile(App app,boolean label,boolean scenic){return tile(app,label,scenic,false);}
+    private View tile(App app,boolean label,boolean scenic,boolean artwork){
         LinearLayout cell=vertical();cell.setGravity(Gravity.CENTER);cell.setPadding(dp(2),dp(scenic?1:3),dp(2),dp(scenic?1:3));
-        ImageView icon=new ImageView(this);icon.setImageDrawable(themedIcon(app));icon.setScaleType(ImageView.ScaleType.FIT_CENTER);int inset=dp(prefs.getBoolean("themed",true)?5:7);icon.setPadding(inset,inset,inset,inset);icon.setBackground(MikanTheme.tile(this));icon.setClipToOutline(true);
+        ImageView icon=new ImageView(this);icon.setImageDrawable(themedIcon(app));icon.setScaleType(ImageView.ScaleType.FIT_CENTER);int inset=dp(prefs.getBoolean("themed",true)?5:7);icon.setPadding(inset,inset,inset,inset);icon.setBackground(artwork?null:MikanTheme.tile(this));icon.setClipToOutline(!artwork);if(artwork)icon.setPadding(0,0,0,0);
         FrameLayout iconFrame=new FrameLayout(this);iconFrame.addView(icon,new FrameLayout.LayoutParams(-1,-1));
         TextView dot=text("•",18,PEACH,true);dot.setGravity(Gravity.CENTER);dot.setBackground(shape(0xff50332b,20,false));dot.setVisibility(View.GONE);FrameLayout.LayoutParams bp=new FrameLayout.LayoutParams(dp(16),dp(16),Gravity.TOP|Gravity.RIGHT);iconFrame.addView(dot,bp);badgeViews.put(dot,app.key());
-        int size=prefs.getInt("iconSize",50);int maxSize=(getResources().getConfiguration().screenWidthDp-48)/Math.max(prefs.getInt("columns",4),prefs.getInt("dockCount",5));size=scenic?40:Math.max(32,Math.min(size,maxSize));cell.addView(iconFrame,new LinearLayout.LayoutParams(dp(size),dp(size)));
-        if(label){TextView name=text(app.label,scenic?10:11,CREAM,false);name.setGravity(Gravity.TOP|Gravity.CENTER_HORIZONTAL);name.setIncludeFontPadding(false);name.setMaxLines(scenic?1:2);name.setMinLines(scenic?1:2);if(scenic)name.setShadowLayer(dp(2),0,dp(1),0xff1b100e);name.setEllipsize(android.text.TextUtils.TruncateAt.END);LinearLayout.LayoutParams p=new LinearLayout.LayoutParams(-1,-2);p.topMargin=dp(3);cell.addView(name,p); }
+        int size=prefs.getInt("iconSize",50);int maxSize=(getResources().getConfiguration().screenWidthDp-48)/Math.max(prefs.getInt("columns",4),prefs.getInt("dockCount",5));size=artwork?(label?27:33):scenic?40:Math.max(32,Math.min(size,maxSize));cell.addView(iconFrame,new LinearLayout.LayoutParams(dp(size),dp(size)));
+        if(label){TextView name=text(app.label,artwork?9:scenic?10:11,CREAM,false);name.setGravity(Gravity.TOP|Gravity.CENTER_HORIZONTAL);name.setIncludeFontPadding(false);name.setMaxLines(scenic?1:2);name.setMinLines(scenic?1:2);if(scenic)name.setShadowLayer(dp(2),0,dp(1),0xff1b100e);name.setEllipsize(android.text.TextUtils.TruncateAt.END);LinearLayout.LayoutParams p=new LinearLayout.LayoutParams(-1,-2);p.topMargin=dp(artwork?1:3);cell.addView(name,p); }
         cell.setContentDescription(app.label);cell.setOnClickListener(v->launch(app));cell.setOnLongClickListener(v->{if(!drawer&&!settings&&favorites.contains(app.key()))showHomeShortcutMenu(v,app,label);else appOptions(app);return true;});
         if(!drawer&&!prefs.contains("homeSlotsV1"))cell.setOnDragListener((v,event)->{if(event.getAction()==android.view.DragEvent.ACTION_DRAG_STARTED)return event.getLocalState() instanceof String;
             if(event.getAction()==android.view.DragEvent.ACTION_DRAG_ENTERED)v.setAlpha(.55f);
@@ -1058,6 +1117,7 @@ public class HomeActivity extends Activity {
                 settingsUi.toggle(body,"Immersive rooms","Use local room artwork and integrated surfaces; Classic stays intact",prefs.getBoolean("houseMode",false),on->{prefs.edit().putBoolean("houseMode",on).apply();showSettings();});
                 settingsUi.row(body,"Room artwork","Assign an image to any home page",this::chooseHousePage);
                 settingsUi.toggle(body,"Scenic composition","Independent Home layout; turn off for existing widget positions",prefs.getBoolean("houseComposition",true),on->{prefs.edit().putBoolean("houseComposition",on).apply();showSettings();});
+                settingsUi.toggle(body,"Artwork-aligned Home","Use the approved blank wooden-clock/shelves artwork on Home; no floating frames",prefs.getBoolean("houseArtworkHome",false),on->{prefs.edit().putBoolean("houseArtworkHome",on).apply();showSettings();});
                 settingsUi.note(body,"Use one portrait image containing the room and Mikan. Pages without artwork keep Classic. Existing widget positions are retained.");
                 settingsUi.wallpapers(body,prefs.getString("wallpaper","reading-nook.webp"),asset("reading-nook.webp"),asset("study-nook.webp"),name->{prefs.edit().putString("wallpaper",name).apply();showSettings();});
                 settingsUi.row(body,"Import custom wallpaper","From an image on your phone",()->pickImage(76));
@@ -2224,7 +2284,7 @@ public class HomeActivity extends Activity {
         int action=event.getActionMasked();
         if(action==MotionEvent.ACTION_DOWN){
             pageMotion.finish();resetPageGesture();touchX=event.getX();touchY=event.getY();
-            pageStartInViewport=touchInside(homeViewport,event.getRawX(),event.getRawY());
+            pageStartInViewport=touchInside(homeViewport,event.getRawX(),event.getRawY())&&(!artworkHomeActive||event.getY()<root.getHeight()-dp(150));
             if(homeScroll!=null){
                 pageStartCanScrollUp=homeScroll.canScrollVertically(-1);pageStartCanScrollDown=homeScroll.canScrollVertically(1);
                 WidgetBody inner=WidgetBody.at(homeScroll,event.getRawX(),event.getRawY());
@@ -2234,11 +2294,11 @@ public class HomeActivity extends Activity {
         }
         if(action==MotionEvent.ACTION_POINTER_DOWN){
             boolean wasDragging=pageDragging;pageDragging=false;pageGestureBlocked=true;
-            if(wasDragging){seekGesture=true;pageMotion.snapBack(homeScroll);return true;}
+            if(wasDragging){seekGesture=true;if(homeScroll!=null)pageMotion.snapBack(homeScroll);return true;}
         }
         float dx=event.getX()-touchX,dy=event.getY()-touchY;
         int slop=android.view.ViewConfiguration.get(this).getScaledTouchSlop();
-        if(action==MotionEvent.ACTION_MOVE&&!seekGesture&&!pageGestureBlocked&&homeScroll!=null){
+        if(action==MotionEvent.ACTION_MOVE&&!seekGesture&&!pageGestureBlocked&&(homeScroll!=null||artworkHomeActive)){
             if(!pageDragging){
                 if(spatialPages()){
                     int axis=HomePageMap.axis(dx,dy,slop);
@@ -2252,7 +2312,7 @@ public class HomeActivity extends Activity {
                 else if(pageCount()>1&&HomePageRules.horizontal(dx,dy,slop)){pageDragAxis=1;pageDragging=true;cancelPageTouch(event);}
             }
             if(pageDragging){
-                if(android.animation.ValueAnimator.areAnimatorsEnabled()){
+                if(homeScroll!=null&&android.animation.ValueAnimator.areAnimatorsEnabled()){
                     boolean vertical=pageDragAxis==2;float delta=vertical?dy:dx;int step=delta<0?1:-1;
                     boolean available=pageNeighbor(vertical?0:step,vertical?step:0)>=0;
                     float offset=HomePageRules.dragOffset(delta,vertical?homeViewport.getHeight():homeViewport.getWidth(),available);
@@ -2268,7 +2328,7 @@ public class HomeActivity extends Activity {
             int direction=HomePageRules.targetDirection(vertical?dy:dx,size,dp(48));
             int target=direction==0?-1:pageNeighbor(vertical?0:direction,vertical?direction:0);
             if(action==MotionEvent.ACTION_UP&&target>=0)goToPage(target,vertical?0:direction,vertical?direction:0);
-            else pageMotion.snapBack(homeScroll);
+            else if(homeScroll!=null)pageMotion.snapBack(homeScroll);
             pageDragAxis=0;
             return true;
         }

@@ -1,6 +1,6 @@
 # Mikan Launcher — living feature reference
 
-**Source baseline:** v1.8.1 (versionCode 87), experimental Mikan’s House scene composition, 2026-12-10.
+**Source baseline:** v1.8.2 (versionCode 88), experimental artwork-aligned Home, 2026-12-10.
 **Development:** [PR #117](https://github.com/capnolithyl/AI-Desktop-Companion/pull/117), branch `feature/mikan-launcher-v01`. Check current branch and Gradle version before changing this document.
 **Purpose:** a free, personal, offline-first Android launcher inspired by the Mikan OS home-screen mockup. Separate from Pocket Mikan, desktop Mikan and the NAS. This document tracks the launcher only.
 
@@ -19,6 +19,10 @@ Settings > Appearance > Immersive rooms (off by default) and Room artwork import
 ## v1.8.1 — independent scenic Home composition
 
 Owner screenshot confirms v1.8.0 room artwork, integrated footer and live greeting on phone; original grid overlaps Mikan's face. v1.8.0 APK CI succeeded. New optional Scenic composition (on by default within immersive mode) bypasses the Classic grid for portrait scene pages containing Mikan and only clock/weather/music widgets, at >=350dp width and <=1.25 font scale. Independent measured scene placements: serif wooden clock on left, weather, live speech bubble, compact two-icon shortcut shelf and compact music on right. Keeps page assignments and existing shortcut membership, all app/media/widget actions and original Classic layout/editing; tap Mikan heading to open companion. Content can scroll if needed, no widget omissions: unsupported pages, native widgets, landscape or large text use existing layout. Wooden footer, album-art backdrop disabled only on immersive scenes. No drag-to-position scene editor yet; fixed asymmetric composition is a first test, not a general arbitrary placement engine. No animation, new permissions, network or asset changes. Toggle and Classic settings backed up; art remains local. CI and owner visual/action/rollback verification pending.
+
+## v1.8.2 — artwork-aligned Home
+
+v1.8.1 CI succeeded and owner screenshot confirms asymmetric layout; owner rejected floating panels as unlike mockup. Owner supplied an edited blank 864×1536 illustration with built-in wooden clock, weather panel, two shelves, player, navigation and dock. New opt-in Appearance > Artwork-aligned Home uses a shared uniform contain transform for the imported artwork and measured absolute anchors, safe system insets, no crop and dark letterboxing as necessary. Header remains functional above the art. Live transparent clock/weather, four shortcuts per shelf, compact transparent music with real media session controls and seek, dock glyphs in five illustrated sockets, page selector, search and tap-character actionable remark (hold opens Mikan). No duplicate frames or permanent speech bubble. Uses first logical Home page only; requires existing immersive/scenic modes and matching 9:16 imported art, <=8 shortcuts, compatible portrait content and <=1.1 font scale; otherwise prior renderer remains. Artwork imported manually, not bundled. Short labels and smaller touch targets are a known density compromise; device checks needed. Swipe navigation remains, artwork mode skips page drag animation. Classic positions, page assignments, data, backup and permissions preserved; new toggle backed up. Other rooms and freeform editor remain planned. Source committed; new build/device verification pending.
 
 ## 1. Home, navigation and apps
 

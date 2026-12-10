@@ -59,6 +59,7 @@ final class DashboardCards {
     private boolean briefingVisible;
     private AgendaResult briefingAgenda;
     private LinearLayout weatherRoot;
+    private boolean artworkWeather;
     private AgendaPanel agendaRoot;
     private TextView weatherTemp,weatherCondition,weatherRange,weatherNote;
     private WeatherGlyph weatherGlyph;
@@ -124,6 +125,7 @@ final class DashboardCards {
     void toggleUnits(){prefs.edit().putBoolean("weatherF",!prefs.getBoolean("weatherF",true)).apply();renderWeather();}
     View weatherView(){return weatherView(false);}
     View weatherView(boolean embedded){
+        artworkWeather=false;
         weatherRoot=embedded?vertical():panel();if(embedded)weatherRoot.setPadding(dp(10),0,0,0);weatherRoot.setGravity(Gravity.CENTER_VERTICAL);
         LinearLayout row=horizontal();weatherRoot.addView(row);
         weatherGlyph=new WeatherGlyph(activity);row.addView(weatherGlyph,new LinearLayout.LayoutParams(dp(40),dp(43)));
@@ -136,6 +138,18 @@ final class DashboardCards {
         weatherRoot.setOnLongClickListener(v->{if(coordinates().isEmpty())chooseCity();else weatherOptions();return true;});
         weatherRoot.setFocusable(true);
         renderWeather();if(resumed)refreshWeather(false);return weatherRoot;
+    }
+    View artworkWeatherView(){
+        artworkWeather=true;weatherRoot=vertical();weatherRoot.setGravity(Gravity.CENTER);weatherRoot.setPadding(0,0,0,0);
+        LinearLayout row=horizontal();row.setGravity(Gravity.CENTER);weatherRoot.addView(row);
+        weatherGlyph=new WeatherGlyph(activity);row.addView(weatherGlyph,new LinearLayout.LayoutParams(dp(23),dp(25)));
+        weatherTemp=label("Weather",19,CREAM,true);weatherTemp.setSingleLine(true);row.addView(weatherTemp);
+        weatherCondition=label("",10,CREAM,false);weatherCondition.setGravity(Gravity.CENTER);weatherCondition.setSingleLine(true);weatherRoot.addView(weatherCondition);
+        weatherRange=label("",9,CREAM,false);weatherRange.setGravity(Gravity.CENTER);weatherRange.setSingleLine(true);weatherRoot.addView(weatherRange);
+        weatherNote=label("",8,MUTED,false);weatherNote.setGravity(Gravity.CENTER);weatherNote.setSingleLine(true);weatherNote.setEllipsize(TextUtils.TruncateAt.END);weatherRoot.addView(weatherNote);
+        weatherRoot.setOnClickListener(v->{if(coordinates().isEmpty())chooseCity();else openWeather.run();});
+        weatherRoot.setOnLongClickListener(v->{if(coordinates().isEmpty())chooseCity();else weatherOptions();return true;});
+        weatherRoot.setFocusable(true);renderWeather();if(resumed)refreshWeather(false);return weatherRoot;
     }
     private void weatherOptions(){
         new AlertDialog.Builder(activity).setTitle("Weather · "+city()).setItems(new String[]{"Refresh now","Change city","Switch to "+(prefs.getBoolean("weatherF",true)?"Celsius":"Fahrenheit"),"Clear weather location"},(d,i)->{
@@ -225,20 +239,20 @@ final class DashboardCards {
         weatherGlyph.setWeather(2,false);
         weatherRange.setText("");weatherRange.setVisibility(View.GONE);
         if(coordinates().isEmpty()){
-            weatherTemp.setText("Weather");weatherTemp.setTextSize(17);weatherCondition.setText("Tap to choose a city");weatherNote.setText("Open-Meteo");return;
+            weatherTemp.setText("Weather");weatherTemp.setTextSize(artworkWeather?13:17);weatherCondition.setText("Tap to choose a city");weatherNote.setText("Open-Meteo");return;
         }
         try{
             JSONObject data=new JSONObject(prefs.getString("weatherJson",""));
             int code=data.getInt("code");boolean day=data.optBoolean("day",true);
             weatherGlyph.setWeather(code,day);
-            weatherTemp.setTextSize(22);weatherTemp.setText(degrees(data.getDouble("temperature")));
+            weatherTemp.setTextSize(artworkWeather?19:22);weatherTemp.setText(degrees(data.getDouble("temperature")));
             weatherCondition.setText(condition(code));
             weatherRange.setVisibility(View.VISIBLE);weatherRange.setText("H: "+degrees(data.getDouble("high"))+"  L: "+degrees(data.getDouble("low")));
             long age=System.currentTimeMillis()-prefs.getLong("weatherAt",0);
             String prefix=weatherBusy?"Updating · ":weatherFailed||age<0||age>=WEATHER_TTL?"Cached · ":"";
             weatherNote.setText(prefix+city().split(",")[0]+" · Open-Meteo");
         }catch(Exception e){
-            weatherTemp.setTextSize(17);weatherTemp.setText("Weather");weatherCondition.setText(weatherBusy?"Refreshing…":weatherFailed?"Unavailable · tap to retry":"Tap to refresh");weatherNote.setText(city().split(",")[0]+" · Open-Meteo");
+            weatherTemp.setTextSize(artworkWeather?13:17);weatherTemp.setText("Weather");weatherCondition.setText(weatherBusy?"Refreshing…":weatherFailed?"Unavailable · tap to retry":"Tap to refresh");weatherNote.setText(city().split(",")[0]+" · Open-Meteo");
         }
     }
     static String condition(int code){
