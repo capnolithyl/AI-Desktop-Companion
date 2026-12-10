@@ -13,6 +13,12 @@ final class HouseType {
         text.setTypeface(DISPLAY);
         text.setShadowLayer(text.getResources().getDisplayMetrics().density,0,1,0x992b170e);
     }
+    static void sign(TextView text){
+        text.setTypeface(DISPLAY);
+        float density=text.getResources().getDisplayMetrics().density;
+        text.setTextColor(text.getTextColors().getDefaultColor()==HONEY?0xffebc298:0xffffe2b7);
+        text.setShadowLayer(1.6f*density,.6f*density,1.1f*density,0xe02b1309);
+    }
     static void detail(TextView text){
         text.setTypeface(DETAIL);text.setLetterSpacing(.01f);
         text.setShadowLayer(text.getResources().getDisplayMetrics().density,0,1,0x992b170e);

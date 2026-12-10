@@ -1,7 +1,16 @@
 package dev.capnolithyl.mikan.launcher;
 
 import android.content.Context;
+import android.graphics.Bitmap;
+import android.graphics.Canvas;
+import android.graphics.LinearGradient;
+import android.graphics.Paint;
+import android.graphics.Rect;
+import android.graphics.RectF;
+import android.graphics.Shader;
+import android.graphics.drawable.BitmapDrawable;
 import android.graphics.drawable.Drawable;
+import android.graphics.drawable.GradientDrawable;
 import android.view.View;
 import android.view.ViewGroup;
 import android.widget.ImageView;
@@ -15,7 +24,12 @@ final class ArtworkHomeLayout extends ViewGroup {
     private static final int REF_W=864,REF_H=1536;
     private final ImageView image;
     private final View header;
-    private final android.graphics.Paint marginPaint=new android.graphics.Paint();
+    private final Paint marginPaint=new Paint(Paint.FILTER_BITMAP_FLAG);
+    private final Bitmap headerTexture;
+    private final View edgeFade;
+    private final RectF textureBounds=new RectF();
+    private Shader topScrim,bottomScrim;
+    private int previousHeight=-1,previousArtY=-1,previousArtBottom=-1;
     private final int imageW,imageH;
     private final List<Anchor> anchors=new ArrayList<>();
     private int insetL,insetT,insetR,insetB,artX,artY,artW,artH,headerH;
@@ -27,7 +41,40 @@ final class ArtworkHomeLayout extends ViewGroup {
         super(c);this.header=header;imageW=Math.max(1,art.getIntrinsicWidth());imageH=Math.max(1,art.getIntrinsicHeight());setBackgroundColor(0xff261913);
         setWillNotDraw(false);
         image=new ImageView(c);image.setImageDrawable(art);image.setScaleType(ImageView.ScaleType.FIT_XY);
-        image.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);addView(image,new LayoutParams(-1,-1));addView(header,new LayoutParams(-1,-2));
+        image.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);addView(image,new LayoutParams(-1,-1));
+        headerTexture=blurredTop(art);
+        edgeFade=new View(c);edgeFade.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
+        edgeFade.setBackground(new GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM,new int[]{0x4424160e,0x0024160e}));
+        addView(edgeFade,new LayoutParams(-1,-2));addView(header,new LayoutParams(-1,-2));
+    }
+    /** One tiny, blurred sample of the room's top edge. Mirroring that sample
+     * into the unused chrome extends the same artwork without moving anchors,
+     * extra full-resolution bitmaps, or a live blur/render-effect dependency. */
+    private static Bitmap blurredTop(Drawable art){
+        if(!(art instanceof BitmapDrawable))return null;
+        Bitmap source=((BitmapDrawable)art).getBitmap();
+        if(source==null||source.isRecycled()||source.getWidth()<1||source.getHeight()<1)return null;
+        final int w=96,h=32,radius=3;
+        Bitmap result=Bitmap.createBitmap(w,h,Bitmap.Config.ARGB_8888);
+        Paint filter=new Paint(Paint.FILTER_BITMAP_FLAG);
+        int crop=Math.max(1,Math.min(source.getHeight(),Math.round(source.getHeight()*.16f)));
+        new Canvas(result).drawBitmap(source,new Rect(0,0,source.getWidth(),crop),new Rect(0,0,w,h),filter);
+        int[] pixels=new int[w*h],temp=new int[w*h];
+        result.getPixels(pixels,0,w,0,0,w,h);
+        // Two separable box-filter passes, bounded to a 3,072-pixel image.
+        for(int pass=0;pass<2;pass++){
+            for(int y=0;y<h;y++)for(int x=0;x<w;x++){
+                int red=0,green=0,blue=0,alpha=0;
+                for(int k=-radius;k<=radius;k++){int c=pixels[y*w+Math.max(0,Math.min(w-1,x+k))];alpha+=c>>>24;red+=(c>>>16)&255;green+=(c>>>8)&255;blue+=c&255;}
+                int n=2*radius+1;temp[y*w+x]=((alpha/n)<<24)|((red/n)<<16)|((green/n)<<8)|(blue/n);
+            }
+            for(int y=0;y<h;y++)for(int x=0;x<w;x++){
+                int red=0,green=0,blue=0,alpha=0;
+                for(int k=-radius;k<=radius;k++){int c=temp[Math.max(0,Math.min(h-1,y+k))*w+x];alpha+=c>>>24;red+=(c>>>16)&255;green+=(c>>>8)&255;blue+=c&255;}
+                int n=2*radius+1;pixels[y*w+x]=((alpha/n)<<24)|((red/n)<<16)|((green/n)<<8)|(blue/n);
+            }
+        }
+        result.setPixels(pixels,0,w,0,0,w,h);return result;
     }
     void safeInsets(int l,int t,int r,int b){
         if(l==insetL&&t==insetT&&r==insetR&&b==insetB)return;
@@ -50,19 +97,34 @@ final class ArtworkHomeLayout extends ViewGroup {
         artW=Math.round(imageW*scale);artH=Math.round(imageH*scale);
         artX=insetL+(safeW-artW)/2;artY=insetT+headerH+(available-artH)/2;
         exact(image,artW,artH);
+        exact(edgeFade,artW,Math.min(artH,dp(26)));
         for(Anchor a:anchors)if(a.view.getVisibility()!=GONE)exact(a.view,x(a.x2)-x(a.x1),y(a.y2)-y(a.y1));
         setMeasuredDimension(w,h);
     }
-    @Override protected void onDraw(android.graphics.Canvas canvas){
+    @Override protected void onDraw(Canvas canvas){
         super.onDraw(canvas);
         if(artH<=0)return;
-        marginPaint.setShader(new android.graphics.LinearGradient(0,0,0,Math.max(1,artY),new int[]{0xff241710,0xff362218},null,android.graphics.Shader.TileMode.CLAMP));
-        canvas.drawRect(0,0,getWidth(),artY,marginPaint);
-        marginPaint.setShader(new android.graphics.LinearGradient(0,artY+artH,0,Math.max(artY+artH+1,getHeight()),new int[]{0xff362218,0xff241710},null,android.graphics.Shader.TileMode.CLAMP));
-        canvas.drawRect(0,artY+artH,getWidth(),getHeight(),marginPaint);marginPaint.setShader(null);
+        int bottom=artY+artH,height=getHeight();
+        if(previousHeight!=height||previousArtY!=artY||previousArtBottom!=bottom){
+            previousHeight=height;previousArtY=artY;previousArtBottom=bottom;
+            topScrim=new LinearGradient(0,0,0,Math.max(1,artY),
+                headerTexture==null?new int[]{0xff241710,0xff362218}:new int[]{0xe824160e,0xb024160e,0x4424160e},
+                null,Shader.TileMode.CLAMP);
+            bottomScrim=new LinearGradient(0,bottom,0,Math.max(bottom+1,height),new int[]{0xff362218,0xff241710},null,Shader.TileMode.CLAMP);
+        }
+        if(artY>0){
+            if(headerTexture!=null){
+                textureBounds.set(0,0,getWidth(),artY);
+                canvas.save();canvas.translate(0,artY);canvas.scale(1,-1);
+                canvas.drawBitmap(headerTexture,null,textureBounds,marginPaint);canvas.restore();
+            }
+            marginPaint.setShader(topScrim);canvas.drawRect(0,0,getWidth(),artY,marginPaint);marginPaint.setShader(null);
+        }
+        marginPaint.setShader(bottomScrim);canvas.drawRect(0,bottom,getWidth(),height,marginPaint);marginPaint.setShader(null);
     }
     @Override protected void onLayout(boolean changed,int l,int t,int r,int b){
         image.layout(artX,artY,artX+artW,artY+artH);
+        edgeFade.layout(artX,artY,artX+artW,artY+edgeFade.getMeasuredHeight());
         header.layout(insetL+dp(10),insetT,insetL+dp(10)+header.getMeasuredWidth(),insetT+headerH);
         for(Anchor a:anchors)if(a.view.getVisibility()!=GONE)a.view.layout(artX+x(a.x1),artY+y(a.y1),artX+x(a.x2),artY+y(a.y2));
     }

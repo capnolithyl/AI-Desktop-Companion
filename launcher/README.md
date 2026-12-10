@@ -1,5 +1,9 @@
 # Mikan Launcher
 
+## v1.8.5 — painted clock and room chrome
+
+Artwork Home's clock inscription follows the wooden plaque with a subtle 3° clockwise tilt, warm ink and stronger shadow. The top margin extends a small blurred sample of the actual room artwork beneath a warm gradient, fading into the scene. No live blur or layout changes; Classic remains unaffected. v1.8.4 CI and owner visual confirmation recorded; new device and build checks pending.
+
 ## v1.8.4 — illustrated Home polish
 
 Artwork-aligned Home gets smaller amber lantern-style notification lights, serif display typography, warm ivory/honey text, subtler shelf labels and media metadata, a smaller seek thumb and warm margins. Uses built-in system fonts and static drawing; no additional assets or permissions. Existing room coordinates, controls, settings and Classic appearance are retained. v1.8.3 CI passed and owner confirmed alignment visually; new build/device validation pending.

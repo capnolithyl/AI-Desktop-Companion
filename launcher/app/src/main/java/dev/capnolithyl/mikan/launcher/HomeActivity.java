@@ -545,9 +545,12 @@ public class HomeActivity extends Activity {
         if(combined||widgetHere("clockPage",1)){
             LinearLayout time=vertical();time.setGravity(Gravity.CENTER);
             LinearLayout line=horizontal();line.setGravity(Gravity.CENTER);time.addView(line);
-            compactClock=true;clock=text("",31,HouseType.IVORY,false);HouseType.display(clock);clock.setIncludeFontPadding(false);clock.setSingleLine(true);line.addView(clock);
-            ampm=text("",9,HouseType.HONEY,false);HouseType.detail(ampm);ampm.setPadding(dp(4),0,0,0);line.addView(ampm);
-            date=text("",12,HouseType.IVORY,false);HouseType.display(date);date.setLetterSpacing(.025f);date.setGravity(Gravity.CENTER);date.setSingleLine(true);time.addView(date);
+            compactClock=true;clock=text("",31,HouseType.IVORY,false);HouseType.sign(clock);clock.setIncludeFontPadding(false);clock.setSingleLine(true);line.addView(clock);
+            ampm=text("",9,HouseType.HONEY,false);HouseType.sign(ampm);ampm.setPadding(dp(4),0,0,0);line.addView(ampm);
+            date=text("",12,HouseType.IVORY,false);HouseType.sign(date);date.setLetterSpacing(.025f);date.setGravity(Gravity.CENTER);date.setSingleLine(true);time.addView(date);
+            // The painted sign slopes slightly down toward the right. Rotate the
+            // entire inscription together, leaving its original anchor intact.
+            time.setRotation(3f);
             widgetLink(time,"Open clock app",()->openWidgetApp("clock"));scene.anchor(time,100,155,365,282);
         }
         if(combined||widgetHere("weatherPage",1))scene.anchor(dashboard.artworkWeatherView(),608,184,807,330);

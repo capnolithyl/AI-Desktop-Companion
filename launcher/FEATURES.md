@@ -1,6 +1,6 @@
 # Mikan Launcher — living feature reference
 
-**Source baseline:** v1.8.4 (versionCode 90), artwork Home typography and lantern lights, 2026-12-10.
+**Source baseline:** v1.8.5 (versionCode 91), illustrated clock inscription and room chrome, 2026-12-10.
 **Development:** [PR #117](https://github.com/capnolithyl/AI-Desktop-Companion/pull/117), branch `feature/mikan-launcher-v01`. Check current branch and Gradle version before changing this document.
 **Purpose:** a free, personal, offline-first Android launcher inspired by the Mikan OS home-screen mockup. Separate from Pocket Mikan, desktop Mikan and the NAS. This document tracks the launcher only.
 
@@ -31,6 +31,10 @@ v1.8.2 APK CI passed; owner screenshots show all three toggles enabled but prior
 ## v1.8.4 — illustrated Home polish
 
 v1.8.3 launcher CI passed; owner screenshot confirms aligned clock/weather, eight shelf shortcuts, music and dock/search rendering on phone and approves visual direction. New artwork-only font roles use built-in serif for clock/date/weather temperature/page selector/song title and quiet sans for supporting copy, ivory/honey palette, subtle shadow and smaller shelf labels. Active notification dots become small static amber radial-gradient lights, including dock shortcuts; existing notification access, folder handling, refresh and visibility unchanged. Artwork music scrubber has a smaller thumb and softer metadata. Warm gradient in unused top/bottom margins; artwork scale/anchors unchanged. No new fonts, assets, animations, settings, permissions or network requests. Classic renderer untouched. Build and device polish/accessibility/interaction verification pending; full-bleed phone-specific art, alternate room compositions and fine anchor alignment remain future work.
+
+## v1.8.5 — painted clock and room chrome
+
+v1.8.4 APK CI passed; owner screenshot confirms serif typography and smaller amber notification light on the Gmail dock icon, requests more integrated clock and top chrome. Artwork-aligned Home rotates the complete clock/date/AM-PM inscription 3 degrees clockwise to approximate the sign's slope; warmer painted ivory and a deeper soft shadow. Top chrome uses a tiny 96×32 bitmap sample of the imported room's upper edge, blurred by two separable box-filter passes on creation, mirrored into the unused top margin, then darkened by a cached warm gradient; a short fade bridges the artwork edge. Non-bitmap drawable fallback is gradient only. No live blur, extra full-size artwork, animation, new settings, permission or network. Existing contain transform, anchors, controls and Classic renderer remain intact. Angle is an artwork-specific estimate, no literal texture in the text to retain readability; bottom margin unchanged. CI and phone visual/tap verification pending.
 
 ## 1. Home, navigation and apps
 
