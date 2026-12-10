@@ -196,7 +196,7 @@ final class TaskPanel {
         copy.setMinimumHeight(dp(cardSize(44,36)));copy.setGravity(Gravity.CENTER_VERTICAL);copy.setFocusable(true);copy.setContentDescription("Edit "+task.title);
         copy.setOnClickListener(v->edit(task.id,task.folder));copy.setOnLongClickListener(v->{edit(task.id,task.folder);return true;});
         row.addView(copy,new LinearLayout.LayoutParams(0,-2,1));
-        if(!task.link.isEmpty())row.addView(action("↗","Open link for "+task.title,()->openLink(task.link)),new LinearLayout.LayoutParams(dp(cardSize(44,28)),dp(cardSize(44,36)));
+        if(!task.link.isEmpty())row.addView(action("↗","Open link for "+task.title,()->openLink(task.link)),new LinearLayout.LayoutParams(dp(cardSize(44,28)),dp(cardSize(44,36))));
         return row;
     }
     private void openLink(String url){

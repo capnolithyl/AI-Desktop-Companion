@@ -82,6 +82,8 @@ v1.10.1 APK CI passed; owner screenshots confirm readable seven-day parchment in
 
 ## v1.11.0 — illustrated Workshop room
 
+Build correction: initial CI run 48643612894 passed all rule tests but failed Java compilation at TaskPanel.java:199 (missing closing parenthesis in the compact task-link button). Corrected the syntax; version stays 1.11.0 (103) because the failed run produced no APK. Replacement CI and device testing pending.
+
 v1.10.2 APK CI passed and owner screenshots approve streamlined Kitchen tabs and full-week parchment. New opt-in Artwork-aligned Workshop uses the approved blank 9:20 side-by-side scene on the non-Home page containing both Tasks and Upcoming; requires Immersive rooms, Scenic composition, Shared illustrated dock and no additional widgets/shortcuts. Direct 832×1849 coordinates place compact serif project board and ink-colored agenda within left surfaces, preserving mountain/castle ornament and full-body character on right. TaskPanel uses its existing model, folder navigation, completion, priorities, due labels, edit/add, optional pagination, scroll and full manager dialog; compact styles scoped to artwork preview rendering only. DashboardCards uses existing local calendar provider, title privacy, permission/setup, long-press options and complete-row measurement; only as many events as fit are shown. Character opens companion; shared footer and cube layer reused. No backend, additional permissions, network, bundled art or changes to existing rooms. Toggle backed up; manual art import. Narrow surfaces require compact touch targets; exact text fit, calendar row count and actions pending device verification. New CI pending.
 
 ## 1. Home, navigation and apps
