@@ -1,5 +1,9 @@
 # Mikan Launcher
 
+## v1.11.0 — illustrated Workshop room
+
+Import the approved blank 9:20 Workshop image on the Tasks page under Appearance > Room artwork. Enable Artwork-aligned Workshop with Immersive rooms, Scenic composition and Shared illustrated dock; Tasks and Upcoming must occupy the same non-Home page. Compact wooden project board and parchment agenda reuse existing task and calendar data/actions, with Mikan on the right. Classic and other rooms unchanged. v1.10.2 CI passed and owner approved Kitchen appearance; new build and device fit/actions pending.
+
 ## v1.10.2 — streamlined Kitchen menu
 
 Wide Kitchen drops duplicate Week tab and normal Heroes' Feast heading/sync subtitle, with three tabs and inline refresh. Coffee is the fallback if Week was selected. Parchment heading now has week arrows; tap to return to current week or open the plan, hold to open the plan. Loading/error/stale messaging remains. More space for scrollable lists, no art changes or new settings. Classic and original side-by-side Kitchen unchanged. v1.10.1 CI passed and owner confirmed readable full-week planner; new build/device checks pending.

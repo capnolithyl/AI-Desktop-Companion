@@ -50,7 +50,7 @@ final class TaskPanel {
     private String stripFolder="";
     private LocalDate renderedDate;
     private String folder="",homeFolder="",query="";
-    private boolean allFolders;
+    private boolean allFolders,artworkCard,stylingCard;
     private int filter;
     TaskPanel(Activity activity,SharedPreferences prefs){
         this.activity=activity;this.ui=new ContextThemeWrapper(activity,R.style.MikanTaskDialog);this.prefs=prefs;model=LocalTasks.parse(prefs.getString("localTasksV1",""));
@@ -59,7 +59,7 @@ final class TaskPanel {
     }
     void setOnChanged(Runnable callback){onChanged=callback;}
     BriefingRules.TaskSummary summary(LocalDate today){return BriefingRules.tasks(model.ordered(),today);}
-    void detach(){card=null;folderStrip=null;renderedDate=null;}
+    void detach(){card=null;folderStrip=null;renderedDate=null;artworkCard=false;stylingCard=false;}
     boolean isFolderStripTouch(float x,float y){
         return WidgetBody.hit(folderStrip,x,y);
     }
@@ -79,22 +79,24 @@ final class TaskPanel {
         menu.show();
     }
     void refreshDate(){if(card!=null&&!LocalDate.now().equals(renderedDate))renderCard();}
-    View view(){card=vertical();card.setPadding(dp(12),dp(10),dp(12),dp(10));card.setBackground(MikanTheme.panel(activity,20));renderCard();return card;}
+    View view(){artworkCard=false;card=vertical();card.setPadding(dp(12),dp(10),dp(12),dp(10));card.setBackground(MikanTheme.panel(activity,20));renderCard();return card;}
+    View artworkView(){artworkCard=true;card=vertical();card.setPadding(dp(2),0,dp(2),0);renderCard();return card;}
+    private int cardSize(int normal,int compact){return stylingCard?compact:normal;}
     private int dp(float n){return Math.round(n*activity.getResources().getDisplayMetrics().density);}
     private LinearLayout vertical(){LinearLayout v=new LinearLayout(ui);v.setOrientation(LinearLayout.VERTICAL);return v;}
     private LinearLayout horizontal(){LinearLayout v=new LinearLayout(ui);v.setGravity(Gravity.CENTER_VERTICAL);return v;}
     private TextView text(String label,int size,int color,boolean bold){
         TextView v=new TextView(ui);v.setText(label);v.setTextSize(size);v.setTextColor(color);v.setIncludeFontPadding(false);
-        if(bold)v.setTypeface(Typeface.DEFAULT,Typeface.BOLD);return v;
+        if(stylingCard)v.setTypeface(Typeface.create("serif",bold?Typeface.BOLD:Typeface.NORMAL));else if(bold)v.setTypeface(Typeface.DEFAULT,Typeface.BOLD);return v;
     }
     private TextView action(String label,String description,Runnable run){
-        TextView v=text(label,14,PEACH,true);v.setGravity(Gravity.CENTER);v.setPadding(dp(8),dp(6),dp(8),dp(6));v.setMinHeight(dp(44));
-        v.setBackground(MikanTheme.ripple(activity,12));v.setContentDescription(description);v.setFocusable(true);v.setOnClickListener(w->run.run());return v;
+        TextView v=text(label,14,PEACH,true);v.setGravity(Gravity.CENTER);v.setPadding(dp(cardSize(8,3)),dp(cardSize(6,2)),dp(cardSize(8,3)),dp(cardSize(6,2)));v.setMinHeight(dp(cardSize(44,32)));
+        v.setBackground(stylingCard?coloredSurface(0x554e2b19,0x669d683b,7):MikanTheme.ripple(activity,12));v.setContentDescription(description);v.setFocusable(true);v.setOnClickListener(w->run.run());return v;
     }
     private GradientDrawable surface(int color,int border,int radius){GradientDrawable d=new GradientDrawable();d.setColor(color);d.setCornerRadius(dp(radius));if(border!=0)d.setStroke(dp(1),border);return d;}
     private RippleDrawable coloredSurface(int color,int border,int radius){return new RippleDrawable(ColorStateList.valueOf(0x33ffbf88),surface(color,border,radius),null);}
     private TextView chip(String label,String description,boolean selected,Runnable run){
-        TextView v=action(label,description,run);v.setTextSize(12);v.setBackground(coloredSurface(selected?0xff805037:0xff39282a,selected?0xffdc9c6a:0x887e563d,12));return v;
+        TextView v=action(label,description,run);v.setTextSize(stylingCard?11:12);v.setBackground(stylingCard?coloredSurface(selected?0xb8884c24:0x805b351e,selected?0xffe5ab70:0x998e5d32,8):coloredSurface(selected?0xff805037:0xff39282a,selected?0xffdc9c6a:0x887e563d,12));return v;
     }
     private void space(LinearLayout parent,int amount){parent.addView(new View(ui),new LinearLayout.LayoutParams(1,dp(amount)));}
     private void half(LinearLayout parent,View view){parent.addView(view,new LinearLayout.LayoutParams(0,-2,1));}
@@ -111,35 +113,37 @@ final class TaskPanel {
     }
     private void renderCard(){
         if(card==null)return;
+        stylingCard=artworkCard;
+        try{
         int scrollY=WidgetBody.position(card);
         int oldScroll=folderStrip!=null&&stripFolder.equals(homeFolder)?folderStrip.getScrollX():0;
         folderStrip=null;stripFolder=homeFolder;
         renderedDate=LocalDate.now();card.removeAllViews();
         LinearLayout header=horizontal();
-        if(!homeFolder.isEmpty())header.addView(action("‹","Parent folder",()->browseHome(LocalTasks.parent(homeFolder))),new LinearLayout.LayoutParams(dp(44),dp(44)));
+        if(!homeFolder.isEmpty())header.addView(action("‹","Parent folder",()->browseHome(LocalTasks.parent(homeFolder))),new LinearLayout.LayoutParams(dp(cardSize(44,30)),dp(cardSize(44,32))));
         LinearLayout heading=vertical();
-        TextView title=text(homeFolder.isEmpty()?"Projects ♡":LocalTasks.leaf(homeFolder),17,CREAM,true);title.setMaxLines(1);title.setEllipsize(TextUtils.TruncateAt.END);heading.addView(title);
+        TextView title=text(homeFolder.isEmpty()?(artworkCard?"Workshop ♡":"Projects ♡"):LocalTasks.leaf(homeFolder),cardSize(17,14),CREAM,true);title.setMaxLines(1);title.setEllipsize(TextUtils.TruncateAt.END);heading.addView(title);
         int pending=model.pendingIn(homeFolder);
-        TextView path=text(homeFolder.isEmpty()?pending+" open across projects":homeFolder.replace("/"," › ")+" · "+pending+" open",11,MUTED,false);
+        TextView path=text(homeFolder.isEmpty()?pending+" open across projects":(artworkCard?pending+" open":homeFolder.replace("/"," › ")+" · "+pending+" open"),cardSize(11,9),MUTED,false);
         path.setMaxLines(1);path.setEllipsize(TextUtils.TruncateAt.END);heading.addView(path);
-        heading.setMinimumHeight(dp(44));heading.setGravity(Gravity.CENTER_VERTICAL);
+        heading.setMinimumHeight(dp(cardSize(44,32)));heading.setGravity(Gravity.CENTER_VERTICAL);
         if(!homeFolder.isEmpty()){heading.setFocusable(true);heading.setContentDescription("Go to all project folders");heading.setOnClickListener(v->browseHome(""));}
         header.addView(heading,new LinearLayout.LayoutParams(0,-2,1));
-        header.addView(action("+","New task in this folder",()->edit(null,homeFolder)),new LinearLayout.LayoutParams(dp(44),dp(44)));
+        header.addView(action("+","New task in this folder",()->edit(null,homeFolder)),new LinearLayout.LayoutParams(dp(cardSize(44,30)),dp(cardSize(44,32))));
         TextView options=action("⋯","Task widget options",()->{});
         options.setOnClickListener(v->widgetOptions(v));
-        header.addView(options,new LinearLayout.LayoutParams(dp(44),dp(44)));card.addView(header);
+        header.addView(options,new LinearLayout.LayoutParams(dp(cardSize(44,30)),dp(cardSize(44,32))));card.addView(header);
         List<String> children=model.children(homeFolder);
         if(!children.isEmpty()){
-            space(card,5);
+            space(card,3);
             folderStrip=new HorizontalScrollView(ui);folderStrip.setHorizontalScrollBarEnabled(false);folderStrip.setFillViewport(false);
             LinearLayout strip=horizontal();
             for(String child:children){
-                LinearLayout tile=vertical();tile.setGravity(Gravity.CENTER_VERTICAL);tile.setPadding(dp(12),dp(6),dp(12),dp(6));tile.setMinimumHeight(dp(54));tile.setBackground(coloredSurface(0xff50352c,0xffa87954,14));
-                TextView name=text("📁  "+LocalTasks.leaf(child)+"  ›",13,CREAM,true);name.setSingleLine(true);name.setMaxWidth(dp(180));name.setEllipsize(TextUtils.TruncateAt.END);tile.addView(name);
-                tile.addView(text(model.pendingIn(child)+" open",11,PEACH,false));
+                LinearLayout tile=vertical();tile.setGravity(Gravity.CENTER_VERTICAL);tile.setPadding(dp(cardSize(12,6)),dp(cardSize(6,3)),dp(cardSize(12,6)),dp(cardSize(6,3)));tile.setMinimumHeight(dp(cardSize(54,39)));tile.setBackground(artworkCard?coloredSurface(0x805b351e,0xffa87954,8):coloredSurface(0xff50352c,0xffa87954,14));
+                TextView name=text("📁  "+LocalTasks.leaf(child)+"  ›",cardSize(13,11),CREAM,true);name.setSingleLine(true);name.setMaxWidth(dp(cardSize(180,115)));name.setEllipsize(TextUtils.TruncateAt.END);tile.addView(name);
+                tile.addView(text(model.pendingIn(child)+" open",cardSize(11,9),PEACH,false));
                 tile.setFocusable(true);tile.setContentDescription("Open "+LocalTasks.leaf(child)+", "+model.pendingIn(child)+" open tasks");tile.setOnClickListener(v->{v.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK);browseHome(child);});
-                LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(-2,-2);lp.rightMargin=dp(6);strip.addView(tile,lp);
+                LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(-2,-2);lp.rightMargin=dp(cardSize(6,3));strip.addView(tile,lp);
             }
             folderStrip.addView(strip,new HorizontalScrollView.LayoutParams(-2,-2));card.addView(folderStrip,new LinearLayout.LayoutParams(-1,-2));
             HorizontalScrollView scroll=folderStrip;if(oldScroll>0)scroll.post(()->scroll.scrollTo(oldScroll,0));
@@ -153,29 +157,30 @@ final class TaskPanel {
             int from=paged?taskPage*per:0,end=paged?Math.min(direct.size(),from+per):direct.size();
             for(int i=from;i<end;i++)card.addView(row(direct.get(i),false));
         }else{
-            TextView empty=text(children.isEmpty()?"All caught up ♡":"Pick a folder to see its tasks ♡",13,MUTED,false);
-            empty.setPadding(dp(5),dp(12),dp(5),dp(12));card.addView(empty);
+            TextView empty=text(children.isEmpty()?"All caught up ♡":"Pick a folder to see its tasks ♡",cardSize(13,11),MUTED,false);
+            empty.setPadding(dp(5),dp(cardSize(12,6)),dp(5),dp(cardSize(12,6)));card.addView(empty);
         }
         LinearLayout footer=horizontal();
         if(paged&&pages>1){
-            TextView prev=action("‹","Previous tasks",()->{WidgetBody.reset(card);taskPage--;renderCard();});prev.setEnabled(taskPage>0);prev.setAlpha(taskPage>0?1f:.35f);footer.addView(prev,new LinearLayout.LayoutParams(dp(44),dp(44)));
+            TextView prev=action("‹","Previous tasks",()->{WidgetBody.reset(card);taskPage--;renderCard();});prev.setEnabled(taskPage>0);prev.setAlpha(taskPage>0?1f:.35f);footer.addView(prev,new LinearLayout.LayoutParams(dp(cardSize(44,30)),dp(cardSize(44,32))));
             footer.addView(text((taskPage+1)+"/"+pages,12,MUTED,true));
-            TextView next=action("›","Next tasks",()->{WidgetBody.reset(card);taskPage++;renderCard();});next.setEnabled(taskPage+1<pages);next.setAlpha(taskPage+1<pages?1f:.35f);footer.addView(next,new LinearLayout.LayoutParams(dp(44),dp(44)));
+            TextView next=action("›","Next tasks",()->{WidgetBody.reset(card);taskPage++;renderCard();});next.setEnabled(taskPage+1<pages);next.setAlpha(taskPage+1<pages?1f:.35f);footer.addView(next,new LinearLayout.LayoutParams(dp(cardSize(44,30)),dp(cardSize(44,32))));
         }
-        half(footer,chip("Manage", "Manage projects and tasks",false,this::manage));card.addView(footer);
+        half(footer,chip(artworkCard?"Manage projects":"Manage", "Manage projects and tasks",false,this::manage));card.addView(footer);
         WidgetBody.wrap(card,1,1,scrollY,false);
+        }finally{stylingCard=false;}
     }
     private View row(LocalTasks.Task task,boolean full){
-        LinearLayout row=horizontal();row.setPadding(0,dp(3),dp(2),dp(3));
-        row.setBackground(surface(full?0xff302226:0x55302226,0x447e563d,13));
-        LinearLayout.LayoutParams rowParams=new LinearLayout.LayoutParams(-1,-2);rowParams.bottomMargin=dp(4);row.setLayoutParams(rowParams);
+        LinearLayout row=horizontal();row.setPadding(0,dp(cardSize(3,1)),dp(2),dp(cardSize(3,1)));
+        row.setBackground(stylingCard?surface(0x224b2c19,0x336e462c,5):surface(full?0xff302226:0x55302226,0x447e563d,13));
+        LinearLayout.LayoutParams rowParams=new LinearLayout.LayoutParams(-1,-2);rowParams.bottomMargin=dp(cardSize(4,2));row.setLayoutParams(rowParams);
         CheckBox check=new CheckBox(ui);check.setChecked(task.done);
         check.setButtonTintList(android.content.res.ColorStateList.valueOf(PEACH));
         check.setContentDescription((task.done?"Reopen ":"Complete ")+task.title);
-        row.addView(check,new LinearLayout.LayoutParams(dp(44),dp(44)));
+        row.addView(check,new LinearLayout.LayoutParams(dp(cardSize(44,30)),dp(cardSize(44,36))));
         check.setOnCheckedChangeListener((button,value)->{LocalTasks.Task current=model.get(task.id);if(current!=null&&current.done!=value){button.performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY);model.toggle(task.id);changed();}});
-        LinearLayout copy=vertical();copy.setPadding(dp(2),dp(4),dp(2),dp(4));
-        TextView title=text(task.title,14,task.done?MUTED:CREAM,false);
+        LinearLayout copy=vertical();copy.setPadding(dp(2),dp(cardSize(4,2)),dp(2),dp(cardSize(4,2)));
+        TextView title=text(task.title,cardSize(14,12),task.done?MUTED:CREAM,false);
         if(!full){title.setMaxLines(2);title.setEllipsize(TextUtils.TruncateAt.END);}
         if(task.done)title.setPaintFlags(title.getPaintFlags()|Paint.STRIKE_THRU_TEXT_FLAG);
         copy.addView(title);
@@ -188,10 +193,10 @@ final class TaskPanel {
         if(!detail.isEmpty()){TextView sub=text(detail,11,LocalTasks.urgency(task,LocalDate.now())>0?URGENT:MUTED,false);sub.setMaxLines(1);sub.setEllipsize(TextUtils.TruncateAt.END);sub.setPadding(dp(6),0,0,0);meta.addView(sub,new LinearLayout.LayoutParams(0,-2,1));}
         copy.addView(meta);
         if(full&&!task.note.isEmpty()){TextView note=text(task.note,12,MUTED,false);note.setMaxLines(2);note.setEllipsize(TextUtils.TruncateAt.END);copy.addView(note);}
-        copy.setMinimumHeight(dp(44));copy.setGravity(Gravity.CENTER_VERTICAL);copy.setFocusable(true);copy.setContentDescription("Edit "+task.title);
+        copy.setMinimumHeight(dp(cardSize(44,36)));copy.setGravity(Gravity.CENTER_VERTICAL);copy.setFocusable(true);copy.setContentDescription("Edit "+task.title);
         copy.setOnClickListener(v->edit(task.id,task.folder));copy.setOnLongClickListener(v->{edit(task.id,task.folder);return true;});
         row.addView(copy,new LinearLayout.LayoutParams(0,-2,1));
-        if(!task.link.isEmpty())row.addView(action("↗","Open link for "+task.title,()->openLink(task.link)),new LinearLayout.LayoutParams(dp(44),dp(44)));
+        if(!task.link.isEmpty())row.addView(action("↗","Open link for "+task.title,()->openLink(task.link)),new LinearLayout.LayoutParams(dp(cardSize(44,28)),dp(cardSize(44,36)));
         return row;
     }
     private void openLink(String url){

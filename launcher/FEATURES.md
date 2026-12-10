@@ -1,6 +1,6 @@
 # Mikan Launcher — living feature reference
 
-**Source baseline:** v1.10.2 (versionCode 102), streamlined Kitchen menu, 2026-12-10.
+**Source baseline:** v1.11.0 (versionCode 103), illustrated Workshop room, 2026-12-10.
 **Development:** [PR #117](https://github.com/capnolithyl/AI-Desktop-Companion/pull/117), branch `feature/mikan-launcher-v01`. Check current branch and Gradle version before changing this document.
 **Purpose:** a free, personal, offline-first Android launcher inspired by the Mikan OS home-screen mockup. Separate from Pocket Mikan, desktop Mikan and the NAS. This document tracks the launcher only.
 
@@ -79,6 +79,10 @@ v1.10.0 CI passed; owner screenshots show live four tabs and persistent meal ove
 ## v1.10.2 — streamlined Kitchen menu
 
 v1.10.1 APK CI passed; owner screenshots confirm readable seven-day parchment including Sunday, full-width board and shared dock clearance. Owner requests removal of duplicate Week tab and heading/sync subtitle. Wide Kitchen only now starts with Groceries, Coffee, Isaac's Inn and inline refresh, with Coffee selected when the saved tab was Week. Normal sync subtitle removed; refresh accessibility description/tooltip conveys sync state, busy indicator and error accent, and existing loading/error/stale content remains visible when needed. Parchment heading includes previous/next week arrows without additional rows; tap heading to open plan (current week) or return to current week, hold to open plan. All week browsing and meal links still use existing snapshot and API. Fixed tab row and footer with larger scrollable body; old side-by-side art and Classic retain original four tabs/header. No artwork, permission, network protocol or backend changes. New CI/device navigation and fit pending.
+
+## v1.11.0 — illustrated Workshop room
+
+v1.10.2 APK CI passed and owner screenshots approve streamlined Kitchen tabs and full-week parchment. New opt-in Artwork-aligned Workshop uses the approved blank 9:20 side-by-side scene on the non-Home page containing both Tasks and Upcoming; requires Immersive rooms, Scenic composition, Shared illustrated dock and no additional widgets/shortcuts. Direct 832×1849 coordinates place compact serif project board and ink-colored agenda within left surfaces, preserving mountain/castle ornament and full-body character on right. TaskPanel uses its existing model, folder navigation, completion, priorities, due labels, edit/add, optional pagination, scroll and full manager dialog; compact styles scoped to artwork preview rendering only. DashboardCards uses existing local calendar provider, title privacy, permission/setup, long-press options and complete-row measurement; only as many events as fit are shown. Character opens companion; shared footer and cube layer reused. No backend, additional permissions, network, bundled art or changes to existing rooms. Toggle backed up; manual art import. Narrow surfaces require compact touch targets; exact text fit, calendar row count and actions pending device verification. New CI pending.
 
 ## 1. Home, navigation and apps
 

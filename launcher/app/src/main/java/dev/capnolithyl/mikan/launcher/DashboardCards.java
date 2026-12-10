@@ -300,8 +300,10 @@ final class DashboardCards {
         });
     }
     View agendaView(){return agendaView(false);}
-    View agendaView(boolean fixedGrid){
-        agendaRoot=new AgendaPanel(fixedGrid);agendaRoot.setMinimumHeight(dp(128));agendaRoot.setFocusable(true);agendaRoot.setOnClickListener(v->{if(calendarAllowed())openCalendar();else requestCalendar();});
+    View agendaView(boolean fixedGrid){return agendaView(fixedGrid,false);}
+    View artworkAgendaView(){return agendaView(true,true);}
+    private View agendaView(boolean fixedGrid,boolean artwork){
+        agendaRoot=new AgendaPanel(fixedGrid,artwork);agendaRoot.setMinimumHeight(dp(128));agendaRoot.setFocusable(true);agendaRoot.setOnClickListener(v->{if(calendarAllowed())openCalendar();else requestCalendar();});
         agendaRoot.setOnLongClickListener(v->{if(!calendarAllowed())requestCalendar();else new AlertDialog.Builder(activity).setTitle("Upcoming events").setItems(new String[]{"Refresh events","Calendar diagnostics","Open calendar"},(dialog,which)->{if(which==0)manualCalendarRefresh();else if(which==1)calendarDiagnostics();else openCalendar();}).show();return true;});
         renderAgenda(null,calendarAllowed()?"Loading events…":"Tap to enable calendar");
         if(resumed)refreshCalendar(true);return agendaRoot;
@@ -412,36 +414,38 @@ final class DashboardCards {
     /** Grid mode fits complete event rows to the allocated rectangle. Natural
      * section mode keeps the compact two-event card. No content-driven resizing. */
     private final class AgendaPanel extends LinearLayout {
-        private final boolean fixedGrid;
+        private final boolean fixedGrid,artwork;
+        private final int ink=0xff542b15;
         private final LinearLayout header;
         private final List<LinearLayout> rows=new ArrayList<>();
         private final List<TextView> dates=new ArrayList<>(),titles=new ArrayList<>(),times=new ArrayList<>();
         private final TextView heading;
         private LinearLayout empty;
         private int lastSize=-1;
-        AgendaPanel(boolean fixedGrid){
-            super(activity);this.fixedGrid=fixedGrid;setOrientation(VERTICAL);setPadding(dp(11),dp(10),dp(11),dp(10));
-            setBackground(MikanTheme.panel(activity,23));setElevation(dp(2));setClipToOutline(true);
+        AgendaPanel(boolean fixedGrid,boolean artwork){
+            super(activity);this.fixedGrid=fixedGrid;this.artwork=artwork;setOrientation(VERTICAL);setPadding(dp(artwork?1:11),dp(artwork?0:10),dp(artwork?1:11),dp(artwork?0:10));
+            if(!artwork){setBackground(MikanTheme.panel(activity,23));setElevation(dp(2));setClipToOutline(true);}
             header=vertical();
             LinearLayout head=horizontal();android.widget.ImageView glyph=new android.widget.ImageView(activity);
-            glyph.setImageDrawable(new MikanMark(MikanMark.CALENDAR,PEACH));head.addView(glyph,new LinearLayout.LayoutParams(dp(19),dp(19)));
-            heading=label("Upcoming",14,CREAM,true);heading.setPadding(dp(6),0,0,0);head.addView(heading);header.addView(head);
-            gap(header,8);View rule=new View(activity);rule.setBackgroundColor(0x447f5740);header.addView(rule,new LinearLayout.LayoutParams(-1,dp(1)));gap(header,7);addView(header);
+            glyph.setImageDrawable(new MikanMark(MikanMark.CALENDAR,artwork?ink:PEACH));head.addView(glyph,new LinearLayout.LayoutParams(dp(artwork?15:19),dp(artwork?15:19)));if(artwork)head.setGravity(Gravity.CENTER);
+            heading=label(artwork?"Upcoming ♡":"Upcoming",14,artwork?ink:CREAM,true);heading.setPadding(dp(6),0,0,0);if(artwork){heading.setTypeface(Typeface.create("serif",Typeface.BOLD_ITALIC));heading.setIncludeFontPadding(false);}head.addView(heading);header.addView(head);
+            if(artwork)gap(header,4);else{gap(header,8);View rule=new View(activity);rule.setBackgroundColor(0x447f5740);header.addView(rule,new LinearLayout.LayoutParams(-1,dp(1)));gap(header,7);}addView(header);
         }
         void render(List<Event> events,String message){
             if(getChildCount()>1)removeViews(1,getChildCount()-1);
             rows.clear();dates.clear();titles.clear();times.clear();empty=null;lastSize=-1;
             if(message!=null||events==null||events.isEmpty()){
-                empty=vertical();TextView note=label(message!=null?message:"No events in the next "+AGENDA_DAYS+" days ♡",12,MUTED,false);empty.addView(note);
+                empty=vertical();TextView note=label(message!=null?message:"No events in the next "+AGENDA_DAYS+" days ♡",12,artwork?ink:MUTED,false);if(artwork)note.setTypeface(Typeface.create("serif",Typeface.ITALIC));empty.addView(note);
                 android.widget.ImageView cat=new android.widget.ImageView(activity);cat.setImageDrawable(new MikanMark(MikanMark.CAT,PEACH));cat.setAlpha(.55f);
-                LinearLayout.LayoutParams cp=new LinearLayout.LayoutParams(dp(36),dp(36));cp.gravity=Gravity.RIGHT;empty.addView(cat,cp);addView(empty);return;
+                LinearLayout.LayoutParams cp=new LinearLayout.LayoutParams(dp(36),dp(36));cp.gravity=Gravity.RIGHT;if(!artwork)empty.addView(cat,cp);addView(empty);return;
             }
             java.text.DateFormat time=android.text.format.DateFormat.getTimeFormat(activity);
             for(Event e:events){
                 LinearLayout row=vertical();
-                TextView date=label(eventDate(e),10,PEACH,true);row.addView(date);gap(row,2);
-                TextView title=label("•  "+(prefs.getBoolean("agendaTitles",true)?e.title:"Calendar event"),12,CREAM,true);title.setMaxLines(2);title.setEllipsize(TextUtils.TruncateAt.END);row.addView(title);
-                TextView when=label(e.allDay?"All day":time.format(new Date(e.begin))+" – "+time.format(new Date(e.end)),10,MUTED,false);row.addView(when);gap(row,7);
+                TextView date=label(eventDate(e),10,artwork?ink:PEACH,true);row.addView(date);if(!artwork)gap(row,2);
+                TextView title=label((artwork?"":"•  ")+(prefs.getBoolean("agendaTitles",true)?e.title:"Calendar event"),12,artwork?ink:CREAM,true);title.setMaxLines(2);title.setEllipsize(TextUtils.TruncateAt.END);row.addView(title);
+                TextView when=label(e.allDay?"All day":time.format(new Date(e.begin))+" – "+time.format(new Date(e.end)),10,artwork?0xff77502e:MUTED,false);row.addView(when);gap(row,artwork?3:7);
+                if(artwork){date.setTypeface(Typeface.create("serif",Typeface.BOLD));title.setTypeface(Typeface.create("serif",Typeface.BOLD));when.setTypeface(Typeface.create("serif",Typeface.ITALIC));for(TextView v:new TextView[]{date,title,when})v.setIncludeFontPadding(false);}
                 dates.add(date);titles.add(title);times.add(when);rows.add(row);addView(row,new LinearLayout.LayoutParams(-1,-2));
                 if(!fixedGrid&&rows.size()==2)break;
             }
@@ -453,10 +457,10 @@ final class DashboardCards {
             boolean expanded=fixed&&width>=dp(280)&&height>=dp(235);
             int size=expanded?1:0;
             if(size!=lastSize){
-                lastSize=size;heading.setTextSize(expanded?17:14);
-                for(TextView v:dates)v.setTextSize(expanded?12:10);
-                for(TextView v:titles)v.setTextSize(expanded?14:12);
-                for(TextView v:times)v.setTextSize(expanded?12:10);
+                lastSize=size;heading.setTextSize(artwork?14:expanded?17:14);
+                for(TextView v:dates)v.setTextSize(artwork?9:expanded?12:10);
+                for(TextView v:titles)v.setTextSize(artwork?11:expanded?14:12);
+                for(TextView v:times)v.setTextSize(artwork?9:expanded?12:10);
             }
             if(!rows.isEmpty()){
                 int count=Math.min(2,rows.size());
