@@ -88,7 +88,7 @@ final class FeastPanel {
     View view(){illustrated=false;wide=false;weekCard=null;card=vertical();card.setPadding(dp(12),dp(10),dp(12),dp(10));card.setBackground(MikanTheme.panel(activity,22));render();return card;}
     View artworkView(){return artworkView(false);}
     View artworkView(boolean fullWidth){
-        illustrated=true;wide=fullWidth;card=vertical();card.setPadding(dp(wide?3:1),dp(1),dp(wide?3:1),dp(1));render();return card;
+        illustrated=true;wide=fullWidth;if(wide&&tab==0){tab=2;page=0;}card=vertical();card.setPadding(dp(wide?3:1),dp(1),dp(wide?3:1),dp(1));render();return card;
     }
     View weekArtworkView(){
         weekCard=wide?new HouseRuledLayout(activity,644,65,46,46,46,46,46,46,46):vertical();renderWeekArtwork();return WidgetBody.containArtwork(weekCard);
@@ -105,8 +105,22 @@ final class FeastPanel {
         boolean loaded=snapshot!=null&&snapshot.week.equals(selected);
         TextView title=ink(weekTitle+(wide&&loaded&&!fresh()?" · cached":""),wide?16:12,true);
         title.setGravity(Gravity.CENTER);title.setMaxLines(1);title.setEllipsize(TextUtils.TruncateAt.END);
-        title.setPadding(0,0,0,dp(3));weekCard.addView(title);
-        title.setContentDescription(title.getText()+". Open week controls");title.setFocusable(true);title.setOnClickListener(v->select(0));
+        title.setPadding(0,0,0,dp(3));
+        title.setFocusable(true);
+        if(wide){
+            LinearLayout navigation=horizontal();
+            boolean canBrowse=configured()&&!busy;
+            navigation.addView(weekArrow("‹","Previous week",-1,canBrowse),new LinearLayout.LayoutParams(dp(32),-1));
+            title.setPadding(0,0,0,0);
+            navigation.addView(title,new LinearLayout.LayoutParams(0,-1,1));
+            navigation.addView(weekArrow("›","Next week",1,canBrowse),new LinearLayout.LayoutParams(dp(32),-1));
+            weekCard.addView(navigation);
+            title.setContentDescription(title.getText()+(current?". Open meal plan":". Return to current week"));
+            title.setOnClickListener(v->{if(current){open("plan",null,false);}else if(!busy){followCurrent=true;selected=FeastRules.monday(LocalDate.now());refresh(true);}});
+            title.setOnLongClickListener(v->{open("plan",null,false);return true;});
+        }else{
+            weekCard.addView(title);title.setContentDescription(title.getText()+". Open week controls");title.setOnClickListener(v->select(0));
+        }
         if(!loaded){
             TextView hint=ink(busy?"Loading meals…":!configured()?"Connect your cookbook":failed?"Week unavailable":"Refresh to load week",10,false);
             hint.setGravity(Gravity.CENTER);weekCard.addView(hint);
@@ -129,6 +143,11 @@ final class FeastPanel {
             weekCard.addView(row);
         }
     }
+    private TextView weekArrow(String glyph,String label,int direction,boolean enabled){
+        TextView arrow=ink(glyph,19,true);arrow.setGravity(Gravity.CENTER);arrow.setContentDescription(label);
+        arrow.setFocusable(true);arrow.setEnabled(enabled);arrow.setAlpha(enabled?1f:.35f);
+        arrow.setOnClickListener(v->moveWeek(direction));return arrow;
+    }
     private int dp(float n){return Math.round(n*activity.getResources().getDisplayMetrics().density);}
     private LinearLayout vertical(){LinearLayout l=new LinearLayout(activity);l.setOrientation(LinearLayout.VERTICAL);return l;}
     private LinearLayout horizontal(){LinearLayout l=new LinearLayout(activity);l.setGravity(Gravity.CENTER_VERTICAL);return l;}
@@ -142,7 +161,7 @@ final class FeastPanel {
     private void weight(LinearLayout row,View view){LinearLayout.LayoutParams p=new LinearLayout.LayoutParams(0,-2,1);p.setMargins(dp(illustrated?1:2),0,dp(illustrated?1:2),0);row.addView(view,p);}
     private void item(LinearLayout parent,View v){LinearLayout.LayoutParams p=new LinearLayout.LayoutParams(-1,-2);p.bottomMargin=dp(illustrated?2:4);parent.addView(v,p);}
     private boolean fresh(){return snapshot!=null&&!failed&&FeastRules.fresh(snapshot.received,System.currentTimeMillis());}
-    private void select(int index){WidgetBody.reset(card);tab=index;page=0;prefs.edit().putInt("feastTab",tab).apply();render();}
+    private void select(int index){if(wide&&index==0)return;WidgetBody.reset(card);tab=index;page=0;prefs.edit().putInt("feastTab",tab).apply();render();}
     private void open(String section,String recipe,boolean create){
         String origin=FeastRules.origin(prefs.getString("feastOrigin",""));String url=FeastRules.link(origin,section,recipe,create);
         if(url.isEmpty()){connection();return;}
@@ -151,25 +170,34 @@ final class FeastPanel {
     }
     private void render(){
         renderWeekArtwork();if(card==null)return;int scrollY=WidgetBody.position(card);card.removeAllViews();int color=illustrated?PEACH:ACCENT[tab];
+        if(!wide){
         LinearLayout header=horizontal();LinearLayout heading=vertical();TextView title=text("Heroes' Feast ♡",17,CREAM,true);if(illustrated){HouseType.sign(title);title.setTypeface(Typeface.create("serif",Typeface.BOLD_ITALIC));title.setTextSize(wide?22:14);title.setSingleLine(true);title.setEllipsize(TextUtils.TruncateAt.END);}if(wide){heading.setGravity(Gravity.CENTER);title.setGravity(Gravity.CENTER);}heading.addView(title);
         String subtitle=busy?"Fetching the kitchen…":failed?status:snapshot==null?"Your family kitchen":fresh()?"The family kitchen · synced":"Last fetched data · refresh";
         TextView sub=text(subtitle,11,failed?0xffff9c86:MUTED,false);sub.setMaxLines(tab==0?1:2);sub.setEllipsize(TextUtils.TruncateAt.END);sub.setContentDescription(subtitle);if(wide){sub.setGravity(Gravity.CENTER);sub.setTypeface(Typeface.create("serif",Typeface.ITALIC));}heading.addView(sub);if(wide)header.addView(new View(activity),new LinearLayout.LayoutParams(dp(34),1));header.addView(heading,new LinearLayout.LayoutParams(0,-2,1));
         TextView reload=action("↻","Refresh kitchen",color,false,()->refresh(true));reload.setEnabled(!busy);header.addView(reload,new LinearLayout.LayoutParams(dp(wide?34:illustrated?28:44),dp(wide?34:illustrated?28:44)));card.addView(header);gap(card,illustrated?3:7);
+        }
         LinearLayout tabs=horizontal();String[] icons={"▦","🛒","☕","♡"};
         String[] compact={"Week","List","Coffee","Inn"};
-        for(int i=0;i<4;i++){final int index=i;TextView v=action(wide?LABEL[i]:illustrated?compact[i]:icons[i]+"\n"+LABEL[i],"Show "+LABEL[i],tab==i?(illustrated?PEACH:ACCENT[i]):MUTED,tab==i,()->select(index));v.setTextSize(wide?11:illustrated?9:11);v.setMinHeight(dp(wide?36:illustrated?28:52));weight(tabs,v);}card.addView(tabs);gap(card,illustrated?3:8);
+        for(int i=wide?1:0;i<4;i++){final int index=i;TextView v=action(wide?LABEL[i]:illustrated?compact[i]:icons[i]+"\n"+LABEL[i],"Show "+LABEL[i],tab==i?(illustrated?PEACH:ACCENT[i]):MUTED,tab==i,()->select(index));v.setTextSize(wide?12:illustrated?9:11);v.setMinHeight(dp(wide?36:illustrated?28:52));weight(tabs,v);}
+        if(wide){
+            String sync=busy?"Refreshing kitchen":failed?"Refresh kitchen: "+status:!configured()?"Connect Heroes' Feast":fresh()?"Refresh kitchen, synced":"Refresh kitchen, data not current";
+            TextView reload=action(busy?"…":"↻",sync,failed?0xffff9c86:color,false,()->refresh(true));
+            reload.setTextSize(18);reload.setEnabled(!busy);reload.setTooltipText(sync);
+            LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(dp(36),dp(36));lp.leftMargin=dp(2);tabs.addView(reload,lp);
+        }
+        card.addView(tabs);gap(card,illustrated?3:8);
         if(tab==0){
             // Keep the exact same seven rows and controls in every week state, including loading/error.
             renderWeek();renderFooter(color);
         }else if(snapshot==null){
-            TextView message=text(busy?"Getting things ready…":configured()?"Refresh to load your kitchen.":"Connect your cookbook to see the real meal plan and shopping list.",13,MUTED,false);message.setPadding(dp(4),dp(8),dp(4),dp(8));card.addView(message);
+            TextView message=text(busy?"Getting things ready…":wide&&failed&&!status.isEmpty()?status:configured()?"Refresh to load your kitchen.":"Connect your cookbook to see the real meal plan and shopping list.",13,wide&&failed?0xffff9c86:MUTED,false);message.setPadding(dp(4),dp(8),dp(4),dp(8));card.addView(message);
             if(!busy)card.addView(action(configured()?"Refresh":"Connect Heroes' Feast","Connect or refresh Heroes' Feast",color,true,()->refresh(true)));
         }else{
             if(!fresh())card.addView(text("Showing last fetched information. Refresh before changing groceries.",11,0xffff9c86,false));
             if(tab==1)renderGroceries();else renderRecipes();
             renderFooter(color);
         }
-        WidgetBody.wrap(card,4,(tab==0||snapshot!=null)?2:0,scrollY,tab==0&&!illustrated);
+        WidgetBody.wrap(card,wide?2:4,(tab==0||snapshot!=null)?2:0,scrollY,tab==0&&!illustrated);
     }
     private void renderFooter(int color){
         card.addView(new View(activity),new LinearLayout.LayoutParams(1,0,1));

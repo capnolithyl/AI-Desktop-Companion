@@ -1,6 +1,6 @@
 # Mikan Launcher — living feature reference
 
-**Source baseline:** v1.10.1 (versionCode 101), full-width Kitchen artwork, 2026-12-10.
+**Source baseline:** v1.10.2 (versionCode 102), streamlined Kitchen menu, 2026-12-10.
 **Development:** [PR #117](https://github.com/capnolithyl/AI-Desktop-Companion/pull/117), branch `feature/mikan-launcher-v01`. Check current branch and Gradle version before changing this document.
 **Purpose:** a free, personal, offline-first Android launcher inspired by the Mikan OS home-screen mockup. Separate from Pocket Mikan, desktop Mikan and the NAS. This document tracks the launcher only.
 
@@ -75,6 +75,10 @@ v1.9.4 APK CI passed; actual cube transition device behavior remains unconfirmed
 ## v1.10.1 — full-width Kitchen artwork
 
 v1.10.0 CI passed; owner screenshots show live four tabs and persistent meal overview, but narrow board and clipped Sunday. Owner approved revised stacked 9:20 artwork. New optional Full-width kitchen artwork profile (off until replacement imported; old profile retained) anchors menu and parchment across almost the full width, restores full tab/action labels, larger serif text, centered heading, wider meal names and seven ruled rows with today highlight. A kitchen-only piecewise vertical mapping compresses the blank board as needed (capped at one third), shifts the intact parchment upward and expands bottom cabinetry to keep the shared dock clear without stretching character or parchment; same transform for art and native controls. On unusually short screens the cap may still leave overlap; device fit pending. Cached plan marked in heading, no completion checkboxes. Existing snapshot/auth/refresh, links, grocery operations and age filters unchanged. No recipe image support in current snapshot; thumbnails not added. Toggle backed up; manual import; no changes to Home, Briefing, Classic, cube or dock. New CI pending.
+
+## v1.10.2 — streamlined Kitchen menu
+
+v1.10.1 APK CI passed; owner screenshots confirm readable seven-day parchment including Sunday, full-width board and shared dock clearance. Owner requests removal of duplicate Week tab and heading/sync subtitle. Wide Kitchen only now starts with Groceries, Coffee, Isaac's Inn and inline refresh, with Coffee selected when the saved tab was Week. Normal sync subtitle removed; refresh accessibility description/tooltip conveys sync state, busy indicator and error accent, and existing loading/error/stale content remains visible when needed. Parchment heading includes previous/next week arrows without additional rows; tap heading to open plan (current week) or return to current week, hold to open plan. All week browsing and meal links still use existing snapshot and API. Fixed tab row and footer with larger scrollable body; old side-by-side art and Classic retain original four tabs/header. No artwork, permission, network protocol or backend changes. New CI/device navigation and fit pending.
 
 ## 1. Home, navigation and apps
 

@@ -1,5 +1,9 @@
 # Mikan Launcher
 
+## v1.10.2 — streamlined Kitchen menu
+
+Wide Kitchen drops duplicate Week tab and normal Heroes' Feast heading/sync subtitle, with three tabs and inline refresh. Coffee is the fallback if Week was selected. Parchment heading now has week arrows; tap to return to current week or open the plan, hold to open the plan. Loading/error/stale messaging remains. More space for scrollable lists, no art changes or new settings. Classic and original side-by-side Kitchen unchanged. v1.10.1 CI passed and owner confirmed readable full-week planner; new build/device checks pending.
+
 ## v1.10.1 — full-width Kitchen artwork
 
 Replace the Meal Planner room image with the new stacked blank 9:20 kitchen artwork, then enable Appearance > Full-width kitchen artwork (keep Artwork-aligned Kitchen enabled). Larger menu and seven-row parchment, full labels, centered serif heading and shared existing Feast data/actions. Kitchen-only artwork mapping compresses the blank board if needed to keep the intact parchment above the fixed shared dock. Old side-by-side profile retained when the toggle is off. v1.10.0 CI passed and owner observed working tabs/overview but cramped space. New build/device validation pending.
