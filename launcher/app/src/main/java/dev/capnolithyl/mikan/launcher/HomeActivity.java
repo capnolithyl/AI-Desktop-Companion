@@ -372,7 +372,8 @@ public class HomeActivity extends Activity {
         long buildStarted=android.os.SystemClock.elapsedRealtime();
         drawer=false;settings=false;search=null;results=null;homePage=Math.max(0,Math.min(homePage,pageCount()-1));createPage(compactSpacing,!editingMixed);
         boolean scenic=sceneCompositionHere();if(scenic)mixed=false;
-        artworkHomeActive=!editingMixed&&homePage==0&&artworkHomeBlocker(houseArtwork)==null;
+        boolean artworkBriefing=!editingMixed&&briefingArtworkBlocker(homePage,houseArtwork)==null;
+        artworkHomeActive=(!editingMixed&&homePage==0&&artworkHomeBlocker(houseArtwork)==null)||artworkBriefing;
         LinearLayout header=horizontal();
         TextView brand=text("Mikan OS",15,CREAM,true);
         ImageView mark=new ImageView(this);mark.setImageDrawable(new MikanMark(MikanMark.CAT,PEACH));LinearLayout.LayoutParams markParams=new LinearLayout.LayoutParams(dp(23),dp(23));markParams.rightMargin=dp(7);header.addView(mark,markParams);
@@ -399,7 +400,8 @@ public class HomeActivity extends Activity {
             String companionLabel=pocketAvailable()?"Open Pocket Mikan":"Open Mikan Web";
             mark.setOnClickListener(v->openMikan());mark.setFocusable(true);mark.setContentDescription(companionLabel);
             brand.setOnClickListener(v->openMikan());brand.setFocusable(true);brand.setContentDescription(companionLabel+". Hold for Home editor.");
-            renderArtworkHome(header);updateClock();perf.record("artwork home build",buildStarted);queueExtras();return;
+            if(artworkBriefing)renderArtworkBriefing(header);else renderArtworkHome(header);
+            updateClock();perf.record("artwork room build",buildStarted);queueExtras();return;
         }
         page.addView(header);
         ScrollView scroll=mixed?new MixedHomeGrid.Viewport(this):new ScrollView(this);scroll.setFillViewport(false);scroll.setVerticalScrollBarEnabled(true);scroll.setScrollbarFadingEnabled(true);
@@ -535,9 +537,26 @@ public class HomeActivity extends Activity {
         String detail=size+" · "+sceneApps(0).size()+"/8 shortcuts · "+c.screenWidthDp+" dp · font "+Math.round(c.fontScale*100)+"%";
         return (blocker==null?"Ready: artwork renderer on Home.":"Previous renderer: "+blocker)+"\n"+detail;
     }
-    /** Overlay either approved blank Home artwork, with no generated panel backgrounds. */
-    private void renderArtworkHome(LinearLayout header){
-        ArtworkHomeLayout scene=new ArtworkHomeLayout(this,houseArtwork,header);
+    private String briefingArtworkBlocker(int index,Drawable art){
+        if(!prefs.getBoolean("houseMode",false)||!prefs.getBoolean("houseComposition",true))return "Enable Immersive rooms and Scenic composition.";
+        if(!prefs.getBoolean("houseArtworkBriefing",false))return "Enable Artwork-aligned Briefing.";
+        if(index<=0||widgetPage("briefingPage")!=index+1||widgetPage("workPage")!=index+1)return "Assign Work reminders and Daily briefing to the same non-Home page.";
+        if(art==null||!HouseArtworkProfile.isTall(art.getIntrinsicWidth(),art.getIntrinsicHeight()))return "Import the blank 9:20 Briefing room artwork on that page.";
+        android.content.res.Configuration c=getResources().getConfiguration();
+        if(c.orientation==android.content.res.Configuration.ORIENTATION_LANDSCAPE||c.screenWidthDp<320)return "Portrait screen at least 320 dp required.";
+        if(!nativeWidgets.onPage(index+1).isEmpty())return "Move Android widgets off Briefing.";
+        for(String key:WIDGET_PAGES)if(!"workPage".equals(key)&&!"briefingPage".equals(key)&&widgetPage(key)==index+1)return "Move "+key.replace("Page","")+" off Briefing.";
+        if(!sceneApps(index).isEmpty())return "Move app shortcuts off Briefing; this room has no shelf.";
+        int dock=prefs.getInt("dockCount",5);if(dock<3||dock>5)return "Choose three to five dock shortcuts.";
+        return null;
+    }
+    private String briefingArtworkStatus(){
+        int index=widgetPage("briefingPage")-1;
+        String blocker=briefingArtworkBlocker(index,index<1?null:houseScenes().art(index));
+        return blocker==null?"Ready: artwork renderer on "+pageLabel(index)+".":"Briefing: "+blocker;
+    }
+    private ArtworkHomeLayout installArtworkScene(LinearLayout header,boolean briefingRoom){
+        ArtworkHomeLayout scene=new ArtworkHomeLayout(this,houseArtwork,header,briefingRoom);
         root.removeAllViews();root.addView(scene,new FrameLayout.LayoutParams(-1,-1));homeViewport=root;
         root.setOnApplyWindowInsetsListener((v,insets)->{
             if(Build.VERSION.SDK_INT>=30){
@@ -546,7 +565,20 @@ public class HomeActivity extends Activity {
             }else scene.safeInsets(insets.getSystemWindowInsetLeft(),insets.getSystemWindowInsetTop(),insets.getSystemWindowInsetRight(),insets.getSystemWindowInsetBottom());
             return insets;
         });
-        root.requestApplyInsets();
+        root.requestApplyInsets();return scene;
+    }
+    private void renderArtworkBriefing(LinearLayout header){
+        ArtworkHomeLayout scene=installArtworkScene(header,true);
+        workDashboard=WorkReminders.artworkWidget(this);
+        scene.anchor(workDashboard,270,266,788,661);
+        scene.anchor(briefing.artworkView(),151,796,710,1252);
+        View character=new View(this);character.setFocusable(true);character.setContentDescription("Open Pocket Mikan or Mikan Web");
+        character.setOnClickListener(v->openMikan());scene.anchor(character,8,305,254,745);
+        renderArtworkFooter(scene,true);
+    }
+    /** Overlay either approved blank Home artwork, with no generated panel backgrounds. */
+    private void renderArtworkHome(LinearLayout header){
+        ArtworkHomeLayout scene=installArtworkScene(header,false);
         boolean combined=combinedHere();
         if(combined||widgetHere("clockPage",1)){
             artworkClock=new HouseClockPlaque(this);
@@ -574,18 +606,21 @@ public class HomeActivity extends Activity {
         scene.anchor(character,8,350,415,1005);
         // Temporary speech overlay near her face, above shelf controls only while open.
         scene.anchorWrap(bubble,390,495,835,685);
+        renderArtworkFooter(scene,false);
+    }
+    private void renderArtworkFooter(ArtworkHomeLayout scene,boolean briefingRoom){
         TextView nav=text(pageNames().navigationLabel(homePage,pageCount()),13,HouseType.HONEY,false);HouseType.display(nav);nav.setLetterSpacing(.035f);nav.setGravity(Gravity.CENTER);nav.setSingleLine(true);
         nav.setContentDescription("Choose home page. "+pageLabel(homePage));nav.setFocusable(true);
         nav.setOnClickListener(v->{if(spatialPages())openSpatialMap(false);else{int count=pageCount();String[] names=new String[count];for(int i=0;i<count;i++)names[i]=pageLabel(i);new AlertDialog.Builder(this).setTitle("Go to page").setSingleChoiceItems(names,homePage,(d,i)->{d.dismiss();goToPage(i);}).setNegativeButton("Cancel",null).show();}});
-        nav.setOnLongClickListener(v->{if(spatialPages())openSpatialMap(true);else openHomeEditor();return true;});scene.anchor(nav,272,1190,592,1272);
+        nav.setOnLongClickListener(v->{if(spatialPages())openSpatialMap(true);else openHomeEditor();return true;});if(briefingRoom)scene.anchor(nav,263,1444,566,1495);else scene.anchor(nav,272,1190,592,1272);
         int dockCount=prefs.getInt("dockCount",5);List<App> pinned=new ArrayList<>();for(String key:favorites){App app=find(key);if(app!=null)pinned.add(app);}
-        int[] centers={169,305,437,568,701};
+        int[] centers=briefingRoom?new int[]{161,294,422,546,674}:new int[]{169,305,437,568,701};
         for(int i=0;i<dockCount;i++){
             App app=prefs.contains("homeSlotsV1")?(i<favorites.size()?find(favorites.get(i)):null):(i<pinned.size()?pinned.get(i):null);
             if(app==null)continue;int cx=centers[i];
-            scene.anchor(tile(app,false,true,true),cx-52,1271,cx+52,1378);
+            scene.anchor(tile(app,false,true,true),cx-(briefingRoom?45:52),briefingRoom?1507:1271,cx+(briefingRoom?45:52),briefingRoom?1599:1378);
         }
-        View search=searchBar();search.setBackground(null);scene.anchor(search,58,1381,806,1472);
+        View search=searchBar();search.setBackground(null);if(briefingRoom)scene.anchor(search,52,1611,782,1693);else scene.anchor(search,58,1381,806,1472);
         scene.setOnLongClickListener(v->{openHomeEditor();return true;});
     }
     private void renderSceneHome(LinearLayout body){
@@ -1151,6 +1186,8 @@ public class HomeActivity extends Activity {
                 settingsUi.toggle(body,"Scenic composition","Independent Home layout; turn off for existing widget positions",prefs.getBoolean("houseComposition",true),on->{prefs.edit().putBoolean("houseComposition",on).apply();showSettings();});
                 settingsUi.toggle(body,"Artwork-aligned Home","Use the approved blank wooden-clock/shelves artwork on Home; no floating frames",prefs.getBoolean("houseArtworkHome",false),on->{prefs.edit().putBoolean("houseArtworkHome",on).apply();showSettings();});
                 settingsUi.note(body,artworkHomeStatus());
+                settingsUi.toggle(body,"Artwork-aligned Briefing","Use the blank clipboard and parchment journal room",prefs.getBoolean("houseArtworkBriefing",false),on->{prefs.edit().putBoolean("houseArtworkBriefing",on).apply();showSettings();});
+                settingsUi.note(body,briefingArtworkStatus());
                 settingsUi.note(body,"Use one portrait image containing the room and Mikan. Pages without artwork keep Classic. Existing widget positions are retained.");
                 settingsUi.wallpapers(body,prefs.getString("wallpaper","reading-nook.webp"),asset("reading-nook.webp"),asset("study-nook.webp"),name->{prefs.edit().putString("wallpaper",name).apply();showSettings();});
                 settingsUi.row(body,"Import custom wallpaper","From an image on your phone",()->pickImage(76));
@@ -2323,6 +2360,7 @@ public class HomeActivity extends Activity {
                 WidgetBody inner=WidgetBody.at(homeScroll,event.getRawX(),event.getRawY());
                 pageStartWidgetScroll=(inner!=null&&inner.hasOverflow())||(tasks!=null&&tasks.ownsVerticalTouch(event.getRawX(),event.getRawY()));
             }
+            if(artworkHomeActive&&homeScroll==null){WidgetBody inner=WidgetBody.at(root,event.getRawX(),event.getRawY());pageStartWidgetScroll=inner!=null&&inner.hasOverflow();}
             seekGesture=(music!=null&&music.isSeekTouch(event.getRawX(),event.getRawY()))||nativeWidgets.isTouch(event.getRawX(),event.getRawY())||(tasks!=null&&tasks.isFolderStripTouch(event.getRawX(),event.getRawY()));
         }
         if(action==MotionEvent.ACTION_POINTER_DOWN){

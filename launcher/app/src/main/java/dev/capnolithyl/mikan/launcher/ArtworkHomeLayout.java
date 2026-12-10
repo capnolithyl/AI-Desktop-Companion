@@ -27,7 +27,7 @@ final class ArtworkHomeLayout extends ViewGroup {
     private final Paint marginPaint=new Paint(Paint.FILTER_BITMAP_FLAG);
     private final Bitmap headerTexture;
     private final View edgeFade,bottomFade;
-    private final boolean tall;
+    private final boolean tall,briefingRoom;
     private final RectF textureBounds=new RectF();
     private Shader topScrim,bottomScrim;
     private int previousHeight=-1,previousArtY=-1,previousArtBottom=-1;
@@ -38,8 +38,9 @@ final class ArtworkHomeLayout extends ViewGroup {
         final View view;final int x1,y1,x2,y2;final boolean wrap;
         Anchor(View v,int x1,int y1,int x2,int y2,boolean wrap){view=v;this.x1=x1;this.y1=y1;this.x2=x2;this.y2=y2;this.wrap=wrap;}
     }
-    ArtworkHomeLayout(Context c,Drawable art,View header){
-        super(c);this.header=header;imageW=Math.max(1,art.getIntrinsicWidth());imageH=Math.max(1,art.getIntrinsicHeight());setBackgroundColor(0xff261913);
+    ArtworkHomeLayout(Context c,Drawable art,View header){this(c,art,header,false);}
+    ArtworkHomeLayout(Context c,Drawable art,View header,boolean briefingRoom){
+        super(c);this.briefingRoom=briefingRoom;this.header=header;imageW=Math.max(1,art.getIntrinsicWidth());imageH=Math.max(1,art.getIntrinsicHeight());setBackgroundColor(0xff261913);
         tall=HouseArtworkProfile.isTall(imageW,imageH);
         setWillNotDraw(false);
         image=new ImageView(c);image.setImageDrawable(art);image.setScaleType(ImageView.ScaleType.FIT_XY);
@@ -93,8 +94,8 @@ final class ArtworkHomeLayout extends ViewGroup {
         anchors.add(new Anchor(v,x1,y1,x2,y2,true));addView(v,new LayoutParams(-2,-2));
     }
     private int dp(float v){return Math.round(v*getResources().getDisplayMetrics().density);}
-    private int x(int x){return Math.round(x*artW/(float)REF_W);}
-    private int y(int y){return Math.round(HouseArtworkProfile.y(y,tall)*artH);}
+    private int x(int x){return Math.round(x*artW/(briefingRoom?832f:REF_W));}
+    private int y(int y){return Math.round((briefingRoom?y/1849f:HouseArtworkProfile.y(y,tall))*artH);}
     private void exact(View v,int w,int h){v.measure(MeasureSpec.makeMeasureSpec(Math.max(0,w),MeasureSpec.EXACTLY),MeasureSpec.makeMeasureSpec(Math.max(0,h),MeasureSpec.EXACTLY));}
     @Override protected void onMeasure(int ws,int hs){
         int w=MeasureSpec.getSize(ws),h=MeasureSpec.getSize(hs);

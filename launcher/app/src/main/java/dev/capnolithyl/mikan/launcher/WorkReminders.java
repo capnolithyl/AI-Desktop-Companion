@@ -146,10 +146,12 @@ final class WorkReminders {
         b.setMinHeight(dp(c,40));b.setBackground(shape(c,0xff513b31,0x778b6047,10));b.setForeground(MikanTheme.ripple(c,10));b.setFocusable(true);b.setOnClickListener(v->run.run());return b;
     }
     static Dashboard widget(Activity a){return new Dashboard(a);}
+    static Dashboard artworkWidget(Activity a){return new Dashboard(a,true);}
     /** No separate daily dialog; the existing foreground launcher tick refreshes only changed state. */
     static final class Dashboard extends LinearLayout {
         private final Activity activity;
         private final ExpressionArt artwork;
+        private final boolean illustrated;
         private String signature="";
         private final LinearLayout body;
         private final java.util.ArrayList<TextView> buttons=new java.util.ArrayList<>(),names=new java.util.ArrayList<>(),states=new java.util.ArrayList<>();
@@ -158,8 +160,9 @@ final class WorkReminders {
         private LinearLayout header,footer;
         private final java.util.ArrayList<LinearLayout> shifts=new java.util.ArrayList<>();
         private int tier=-1,portraitSize=-1;
-        Dashboard(Activity a){
-            super(a);activity=a;artwork=new ExpressionArt(a);setOrientation(VERTICAL);setBackground(MikanTheme.panel(a,18));setClipToOutline(true);
+        Dashboard(Activity a){this(a,false);}
+        Dashboard(Activity a,boolean illustrated){
+            super(a);activity=a;this.illustrated=illustrated;artwork=new ExpressionArt(a);setOrientation(VERTICAL);setBackground(illustrated?null:MikanTheme.panel(a,18));setClipToOutline(!illustrated);
             body=col(a);
             // Internal scroll is only a fallback when the allocated rectangle is
             // too small for accessible controls. fillViewport distributes extra height.
@@ -179,6 +182,7 @@ final class WorkReminders {
             int pad=t==0?7:t==1?10:14;
             body.setPadding(dp(activity,pad),dp(activity,t==0?5:pad),dp(activity,pad),dp(activity,t==0?5:pad));
             if(portraitView==null)return;
+            if(illustrated){fitIllustrated();return;}
             int pic=dp(activity,portraitSize<0?44:portraitSize);
             LinearLayout.LayoutParams p=(LinearLayout.LayoutParams)portraitView.getLayoutParams();p.width=pic;p.height=pic;portraitView.setLayoutParams(p);
             titleView.setTextSize(t==0?14:t==1?16:t==2?19:21);
@@ -200,11 +204,28 @@ final class WorkReminders {
             header.setPadding(0,0,0,dp(activity,t==0?1:6));
             footer.setPadding(0,dp(activity,t==0?1:6),0,0);
         }
+        private void fitIllustrated(){
+            body.setPadding(dp(activity,2),dp(activity,1),dp(activity,2),dp(activity,1));
+            titleView.setTextSize(17);hintView.setTextSize(11);hintView.setMaxLines(2);
+            for(TextView v:names){v.setTextSize(12);v.setMaxLines(2);}
+            for(TextView v:states)v.setTextSize(10);
+            for(TextView v:buttons){v.setTextSize(11);v.setMinHeight(dp(activity,30));v.setPadding(dp(activity,3),dp(activity,3),dp(activity,3),dp(activity,3));}
+            gearView.setTextSize(18);
+            for(LinearLayout row:shifts){
+                row.setPadding(0,dp(activity,2),0,dp(activity,2));
+                for(int i=1;i<row.getChildCount();i++){
+                    TextView v=(TextView)row.getChildAt(i);
+                    LinearLayout.LayoutParams lp=(LinearLayout.LayoutParams)v.getLayoutParams();
+                    lp.width=dp(activity,"Skip".contentEquals(v.getText())?42:58);v.setLayoutParams(lp);
+                }
+            }
+            header.setPadding(0,0,0,dp(activity,3));footer.setPadding(0,dp(activity,3),0,0);
+        }
         private void row(LinearLayout parent,View child,int width,boolean weight){
             LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(width,LayoutParams.WRAP_CONTENT,weight?1:0);lp.setMargins(dp(activity,2),dp(activity,1),dp(activity,2),dp(activity,1));parent.addView(child,lp);
         }
         private TextView compact(String s,Runnable run){
-            TextView b=button(activity,s,run);b.setTextSize(12);b.setMinHeight(dp(activity,36));b.setPadding(dp(activity,5),dp(activity,6),dp(activity,5),dp(activity,6));b.setMaxLines(1);b.setEllipsize(TextUtils.TruncateAt.END);buttons.add(b);return b;
+            TextView b=button(activity,s,run);b.setTextSize(12);b.setMinHeight(dp(activity,36));b.setPadding(dp(activity,5),dp(activity,6),dp(activity,5),dp(activity,6));b.setMaxLines(1);b.setEllipsize(TextUtils.TruncateAt.END);if(illustrated){HouseType.detail(b);b.setTextColor(HouseType.IVORY);b.setBackground(shape(activity,0xd06b3b20,0x99d49a5d,7));}buttons.add(b);return b;
         }
         void refresh(){
             SharedPreferences p=prefs(activity);LocalDate date=LocalDate.now();boolean on=enabled(activity),workday=day(p,date);
@@ -227,18 +248,18 @@ final class WorkReminders {
             LinearLayout head=new LinearLayout(activity);header=head;head.setGravity(Gravity.CENTER_VERTICAL);
             ImageView pic=new ImageView(activity);portraitView=pic;pic.setScaleType(ImageView.ScaleType.CENTER_CROP);
             MikanHoliday holiday=festive?MikanHoliday.on(date):null;pic.setImageDrawable(artwork.get(exp,holiday!=null&&urgent<0?holiday.asset:null));
-            pic.setBackground(shape(activity,0xff49342b,0,8));pic.setClipToOutline(true);head.addView(pic,new LinearLayout.LayoutParams(dp(activity,39),dp(activity,39)));
-            LinearLayout copy=col(activity);copy.setPadding(dp(activity,7),0,dp(activity,3),0);
+            pic.setBackground(shape(activity,0xff49342b,0,8));pic.setClipToOutline(true);head.addView(pic,new LinearLayout.LayoutParams(dp(activity,39),dp(activity,39)));if(illustrated)pic.setVisibility(View.GONE);
+            LinearLayout copy=col(activity);copy.setPadding(dp(activity,illustrated?0:7),0,dp(activity,3),0);
             TextView title=text(activity,"Work reminders",14);titleView=title;title.setTypeface(null,android.graphics.Typeface.BOLD);title.setMaxLines(1);copy.addView(title);
-            TextView hint=text(activity,message,12);hintView=hint;hint.setTextColor(0xffe1bda9);hint.setMaxLines(2);hint.setEllipsize(TextUtils.TruncateAt.END);copy.addView(hint);
+            TextView hint=text(activity,message,12);hintView=hint;hint.setTextColor(0xffe1bda9);hint.setMaxLines(2);hint.setEllipsize(TextUtils.TruncateAt.END);if(illustrated){HouseType.display(title);title.setTextColor(HouseType.IVORY);HouseType.detail(hint);hint.setTextColor(HouseType.HONEY);}copy.addView(hint);
             head.addView(copy,new LinearLayout.LayoutParams(0,-2,1));
             TextView gear=compact("⚙",()->manage(activity));gearView=gear;gear.setContentDescription("Configure work reminders");head.addView(gear,new LinearLayout.LayoutParams(dp(activity,42),-2));body.addView(head);
             for(int k=0;k<2;k++){
                 final int kind=k;String state=status(p,k,date);
                 LinearLayout line=new LinearLayout(activity);shifts.add(line);line.setGravity(Gravity.CENTER_VERTICAL);
-                LinearLayout labels=col(activity);TextView name=text(activity,LABEL[k]+" · "+formatted(minute(p,k)),12);names.add(name);name.setMaxLines(1);name.setEllipsize(TextUtils.TruncateAt.END);labels.addView(name);
+                LinearLayout labels=col(activity);TextView name=text(activity,LABEL[k]+" · "+formatted(minute(p,k)),12);names.add(name);name.setMaxLines(1);name.setEllipsize(TextUtils.TruncateAt.END);if(illustrated){HouseType.display(name);name.setTextColor(HouseType.IVORY);}labels.addView(name);
                 TextView info=text(activity,"done".equals(state)?"Confirmed ✓":"skipped".equals(state)?"Skipped":!on?"Off":!workday?"Day off":System.currentTimeMillis()>=due(date,minute(p,k))?"Reminder due":"Scheduled",11);
-                states.add(info);info.setTextColor("done".equals(state)?0xffb6c99a:0xffe1bda9);labels.addView(info);row(line,labels,0,true);
+                states.add(info);if(illustrated)HouseType.detail(info);info.setTextColor("done".equals(state)?0xffb6c99a:0xffe1bda9);labels.addView(info);row(line,labels,0,true);
                 if("pending".equals(state)){
                     TextView done=compact("I did it",()->{mark(activity,kind,"done");refresh();});done.setContentDescription("Confirm "+LABEL[k].toLowerCase(java.util.Locale.ROOT));row(line,done,dp(activity,76),false);
                     TextView skip=compact("Skip",()->{mark(activity,kind,"skipped");refresh();});skip.setContentDescription("Skip "+LABEL[k].toLowerCase(java.util.Locale.ROOT)+" today");row(line,skip,dp(activity,58),false);

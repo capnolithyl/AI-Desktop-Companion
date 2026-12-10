@@ -1,5 +1,9 @@
 # Mikan Launcher
 
+## v1.9.0 — illustrated Briefing room
+
+Import the blank 9:20 clipboard/journal illustration through Appearance > Room artwork on the page containing Work reminders and Daily briefing. Enable Artwork-aligned Briefing alongside Immersive rooms and Scenic composition. Existing live work actions render on wood and daily summaries on parchment; overflow scrolls, dock/search/page selector align to illustrated sockets, character/header open companion. Requires both widgets on the same non-Home page with no other widgets/shortcuts. Appearance reports fallback reason. Classic and Home retained. Build/device fit and action checks pending.
+
 ## v1.8.8 — illustrated speech and companion access
 
 On artwork Home, tap Mikan OS or its cat icon to open Pocket Mikan (web fallback if unavailable), or hold the illustrated character. Tap the character to show/hide a compact warm speech bubble near her face, with an explicit companion link and separate actionable remark. Bubble wraps to content within its scene bounds; preview is limited to two lines. v1.8.7 CI and full-height visual approval recorded; new device launch/appearance checks pending. Classic remains unchanged.
