@@ -1,5 +1,9 @@
 # Mikan Launcher
 
+## v1.10.0 — illustrated Kitchen room
+
+Import the approved blank 9:20 kitchen illustration on the Heroes' Feast page under Appearance > Room artwork, and enable Artwork-aligned Kitchen with Immersive rooms, Scenic composition and Shared illustrated dock. The same FeastPanel snapshot drives compact live menu tabs and a separate seven-day parchment overview of the selected week. Existing grocery actions, coffee picks, baby filters and recipe links remain; tap a meal to open it or hold for its full name. No new backend, login or assets. Smaller controls and scrolling are necessary on the narrow board; device fit and interaction verification pending. v1.9.4 CI passed; cube device behavior not explicitly confirmed.
+
 ## v1.9.4 — illustrated room cube transitions
 
 Restores the existing cube/slide effect for illustrated rooms using a dedicated full-window motion layer; header and shared dock stay fixed between illustrated rooms. Not-yet-illustrated pages in immersive mode rotate as full-window legacy faces so transitions use matching dimensions. Classic-only mode keeps its original content-only motion. Existing cube preference, reduced-motion behavior, swipe and map navigation retained. v1.9.3 CI passed and Briefing appearance approved; new build/device checks pending.

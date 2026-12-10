@@ -374,7 +374,8 @@ public class HomeActivity extends Activity {
         drawer=false;settings=false;search=null;results=null;homePage=Math.max(0,Math.min(homePage,pageCount()-1));createPage(compactSpacing,!editingMixed);
         boolean scenic=sceneCompositionHere();if(scenic)mixed=false;
         boolean artworkBriefing=!editingMixed&&briefingArtworkBlocker(homePage,houseArtwork)==null;
-        artworkHomeActive=(!editingMixed&&homePage==0&&artworkHomeBlocker(houseArtwork)==null)||artworkBriefing;
+        boolean artworkKitchen=!editingMixed&&kitchenArtworkBlocker(homePage,houseArtwork)==null;
+        artworkHomeActive=(!editingMixed&&homePage==0&&artworkHomeBlocker(houseArtwork)==null)||artworkBriefing||artworkKitchen;
         LinearLayout header=horizontal();
         TextView brand=text("Mikan OS",15,CREAM,true);
         ImageView mark=new ImageView(this);mark.setImageDrawable(new MikanMark(MikanMark.CAT,PEACH));LinearLayout.LayoutParams markParams=new LinearLayout.LayoutParams(dp(23),dp(23));markParams.rightMargin=dp(7);header.addView(mark,markParams);
@@ -401,7 +402,7 @@ public class HomeActivity extends Activity {
             String companionLabel=pocketAvailable()?"Open Pocket Mikan":"Open Mikan Web";
             mark.setOnClickListener(v->openMikan());mark.setFocusable(true);mark.setContentDescription(companionLabel);
             brand.setOnClickListener(v->openMikan());brand.setFocusable(true);brand.setContentDescription(companionLabel+". Hold for Home editor.");
-            if(artworkBriefing)renderArtworkBriefing(header);else renderArtworkHome(header);
+            if(artworkKitchen)renderArtworkKitchen(header);else if(artworkBriefing)renderArtworkBriefing(header);else renderArtworkHome(header);
             updateClock();perf.record("artwork room build",buildStarted);queueExtras();return;
         }
         page.addView(header);
@@ -579,6 +580,34 @@ public class HomeActivity extends Activity {
             return insets;
         });
         root.requestApplyInsets();return scene;
+    }
+    private String kitchenArtworkBlocker(int index,Drawable art){
+        if(!prefs.getBoolean("houseMode",false)||!prefs.getBoolean("houseComposition",true))return "Enable Immersive rooms and Scenic composition.";
+        if(!prefs.getBoolean("houseArtworkKitchen",false))return "Enable Artwork-aligned Kitchen.";
+        if(!prefs.getBoolean("houseSharedFooter",false))return "Enable Shared illustrated dock.";
+        if(index<=0||widgetPage("feastPage")!=index+1)return "Assign Heroes' Feast to a non-Home page.";
+        if(art==null||!HouseArtworkProfile.isTall(art.getIntrinsicWidth(),art.getIntrinsicHeight()))return "Import the blank 9:20 Kitchen artwork on that page.";
+        android.content.res.Configuration c=getResources().getConfiguration();
+        if(c.orientation==android.content.res.Configuration.ORIENTATION_LANDSCAPE||c.screenWidthDp<320)return "Portrait screen at least 320 dp required.";
+        if(!nativeWidgets.onPage(index+1).isEmpty())return "Move Android widgets off Kitchen.";
+        for(String key:WIDGET_PAGES)if(!"feastPage".equals(key)&&widgetPage(key)==index+1)return "Move "+key.replace("Page","")+" off Kitchen.";
+        if(!sceneApps(index).isEmpty())return "Move app shortcuts off Kitchen.";
+        int dock=prefs.getInt("dockCount",5);if(dock<3||dock>5)return "Choose three to five dock shortcuts.";
+        return null;
+    }
+    private String kitchenArtworkStatus(){
+        int index=widgetPage("feastPage")-1;
+        String blocker=kitchenArtworkBlocker(index,index<1?null:houseScenes().art(index));
+        return blocker==null?"Ready: artwork renderer on "+pageLabel(index)+".":"Kitchen: "+blocker;
+    }
+    private void renderArtworkKitchen(LinearLayout header){
+        // Kitchen and Briefing both use direct normalized 832×1849 scene coordinates.
+        ArtworkHomeLayout scene=installArtworkScene(header,true);
+        View character=new View(this);character.setFocusable(true);character.setContentDescription("Open Pocket Mikan or Mikan Web");
+        character.setOnClickListener(v->openMikan());scene.anchor(character,90,410,425,980);
+        scene.anchor(feast.artworkView(),449,350,795,733);
+        scene.anchor(feast.weekArtworkView(),498,839,751,1066);
+        renderArtworkFooter(scene,true);
     }
     private void renderArtworkBriefing(LinearLayout header){
         ArtworkHomeLayout scene=installArtworkScene(header,true);
@@ -1207,6 +1236,8 @@ public class HomeActivity extends Activity {
                 settingsUi.note(body,artworkHomeStatus());
                 settingsUi.toggle(body,"Artwork-aligned Briefing","Use the blank clipboard and parchment journal room",prefs.getBoolean("houseArtworkBriefing",false),on->{prefs.edit().putBoolean("houseArtworkBriefing",on).apply();showSettings();});
                 settingsUi.note(body,briefingArtworkStatus());
+                settingsUi.toggle(body,"Artwork-aligned Kitchen","Use the blank menu board and weekly parchment room",prefs.getBoolean("houseArtworkKitchen",false),on->{prefs.edit().putBoolean("houseArtworkKitchen",on).apply();showSettings();});
+                settingsUi.note(body,kitchenArtworkStatus());
                 settingsUi.toggle(body,"Shared illustrated dock","Fixed page selector, app dock and search across artwork rooms. Use room images without baked-in footers.",prefs.getBoolean("houseSharedFooter",false),on->{prefs.edit().putBoolean("houseSharedFooter",on).apply();showSettings();});
                 settingsUi.note(body,"Replace both Home and Briefing artwork with footer-free versions before enabling the shared dock. Turn off to use the original image-aligned footer again.");
                 settingsUi.note(body,"Use one portrait image containing the room and Mikan. Pages without artwork keep Classic. Existing widget positions are retained.");

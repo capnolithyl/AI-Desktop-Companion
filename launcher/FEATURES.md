@@ -1,6 +1,6 @@
 # Mikan Launcher — living feature reference
 
-**Source baseline:** v1.9.4 (versionCode 99), illustrated room cube transitions, 2026-12-10.
+**Source baseline:** v1.10.0 (versionCode 100), illustrated Kitchen room, 2026-12-10.
 **Development:** [PR #117](https://github.com/capnolithyl/AI-Desktop-Companion/pull/117), branch `feature/mikan-launcher-v01`. Check current branch and Gradle version before changing this document.
 **Purpose:** a free, personal, offline-first Android launcher inspired by the Mikan OS home-screen mockup. Separate from Pocket Mikan, desktop Mikan and the NAS. This document tracks the launcher only.
 
@@ -67,6 +67,10 @@ v1.9.2 APK CI passed; owner screenshot confirms engraved board alignment and cen
 ## v1.9.4 — illustrated room cube transitions
 
 v1.9.3 APK CI passed; owner screenshot approves Briefing appearance and restored portrait; no-scroll and work actions not explicitly verified. Owner reports cube rotation absent in illustrated rooms. Root cause: drag, capture and completion were gated on the legacy homeScroll, which artwork pages intentionally omit. ArtworkHomeLayout now groups room image, scrims and anchored controls into a full-window motion face within a clipped FrameLayout; header and shared HouseFooter stay stationary siblings above it. HomeActivity selects a motion viewport/content independently of scroll/gesture ownership and reuses HomePageMotion for horizontal/vertical drag, cancel/snapback, page selector and completed transitions, existing cube setting and system animation preference. In immersive mode, not-yet-illustrated pages use a full-window face as well to avoid stretching snapshots between renderers; their legacy header/dock rotate with that face. Classic-only mode retains its original content-only effect. Existing bounded transient snapshot and no old widget hosts retained; no new settings, data, permissions, dependencies or artwork changes. CI and device swipe/map/cancel/mixed-room and control verification pending.
+
+## v1.10.0 — illustrated Kitchen room
+
+v1.9.4 APK CI passed; actual cube transition device behavior remains unconfirmed. New opt-in Artwork-aligned Kitchen uses the approved blank 9:20 kitchen scene on the non-Home page containing Heroes' Feast. Requires Immersive rooms, Scenic composition and Shared illustrated dock, no other page widgets/shortcuts and 3–5 dock slots. Direct 832×1849 reference anchors place a compact transparent wooden menu on the right and a separate parchment weekly overview below. Existing FeastPanel/FeastClient snapshot, selected week, serialized refresh, encrypted session, grocery check actions, coffee suggestion, baby age filtering and website links retained. Compact Week/List/Coffee/Inn labels retain full accessibility descriptions; scrollable menu content, seven-day parchment with today highlight, explicit loading/stale states, tappable recipe/plan links and hold to read long meal names. Clipboard follows selected week across tabs; no meal completion checkboxes or fabricated data. Character/header open companion, shared footer and cube face reused. No backend change, duplicate fetch, new permission, dependency or bundled art. Toggle included in backup; manual art import. Small native controls are a compromise for the narrow board; device fit, scroll, links, grocery action and transitions require validation. Classic and Home/Briefing layouts unchanged. New build pending.
 
 ## 1. Home, navigation and apps
 
