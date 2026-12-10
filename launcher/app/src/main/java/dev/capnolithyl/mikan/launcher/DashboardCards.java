@@ -429,7 +429,7 @@ final class DashboardCards {
             LinearLayout head=horizontal();android.widget.ImageView glyph=new android.widget.ImageView(activity);
             glyph.setImageDrawable(new MikanMark(MikanMark.CALENDAR,artwork?ink:PEACH));head.addView(glyph,new LinearLayout.LayoutParams(dp(artwork?15:19),dp(artwork?15:19)));if(artwork)head.setGravity(Gravity.CENTER);
             heading=label(artwork?"Upcoming ♡":"Upcoming",14,artwork?ink:CREAM,true);heading.setPadding(dp(6),0,0,0);if(artwork){heading.setTypeface(Typeface.create("serif",Typeface.BOLD_ITALIC));heading.setIncludeFontPadding(false);}head.addView(heading);header.addView(head);
-            if(artwork)gap(header,4);else{gap(header,8);View rule=new View(activity);rule.setBackgroundColor(0x447f5740);header.addView(rule,new LinearLayout.LayoutParams(-1,dp(1)));gap(header,7);}addView(header);
+            if(artwork){header.setGravity(Gravity.BOTTOM);heading.setGravity(Gravity.BOTTOM);}else{gap(header,8);View rule=new View(activity);rule.setBackgroundColor(0x447f5740);header.addView(rule,new LinearLayout.LayoutParams(-1,dp(1)));gap(header,7);}addView(header);
         }
         void render(List<Event> events,String message){
             if(getChildCount()>1)removeViews(1,getChildCount()-1);
@@ -442,16 +442,64 @@ final class DashboardCards {
             java.text.DateFormat time=android.text.format.DateFormat.getTimeFormat(activity);
             for(Event e:events){
                 LinearLayout row=vertical();
-                TextView date=label(eventDate(e),10,artwork?ink:PEACH,true);row.addView(date);if(!artwork)gap(row,2);
+                String timing=e.allDay?"All day":time.format(new Date(e.begin))+" – "+time.format(new Date(e.end));
+                TextView date=label(eventDate(e)+(artwork?" · "+timing:""),10,artwork?ink:PEACH,true);row.addView(date);if(!artwork)gap(row,2);
                 TextView title=label((artwork?"":"•  ")+(prefs.getBoolean("agendaTitles",true)?e.title:"Calendar event"),12,artwork?ink:CREAM,true);title.setMaxLines(2);title.setEllipsize(TextUtils.TruncateAt.END);row.addView(title);
-                TextView when=label(e.allDay?"All day":time.format(new Date(e.begin))+" – "+time.format(new Date(e.end)),10,artwork?0xff77502e:MUTED,false);row.addView(when);gap(row,artwork?3:7);
-                if(artwork){date.setTypeface(Typeface.create("serif",Typeface.BOLD));title.setTypeface(Typeface.create("serif",Typeface.BOLD));when.setTypeface(Typeface.create("serif",Typeface.ITALIC));for(TextView v:new TextView[]{date,title,when})v.setIncludeFontPadding(false);}
+                TextView when=label(timing,10,artwork?0xff77502e:MUTED,false);
+                if(artwork){
+                    date.setTypeface(Typeface.create("serif",Typeface.ITALIC));title.setTypeface(Typeface.create("serif",Typeface.BOLD));
+                    for(TextView v:new TextView[]{date,title}){v.setIncludeFontPadding(false);v.setSingleLine(true);v.setEllipsize(TextUtils.TruncateAt.END);v.setGravity(Gravity.BOTTOM);v.setPadding(0,0,0,0);}
+                    row.setContentDescription(date.getText()+". "+title.getText());
+                }else{row.addView(when);gap(row,7);}
                 dates.add(date);titles.add(title);times.add(when);rows.add(row);addView(row,new LinearLayout.LayoutParams(-1,-2));
                 if(!fixedGrid&&rows.size()==2)break;
             }
             requestLayout();
         }
+        // Workshop reference artwork: nine measured horizontal rules (832 x 1849).
+        // Header uses the first; four entries use two rules each. Text baselines
+        // sit just above the rules; the last title stays left of the castle.
+        private final int[] workshopRules={949,993,1036,1077,1119,1161,1204,1247,1289};
+        private int workshopOffset(int line,int height){
+            return Math.round((workshopRules[line]-907)*height/383f);
+        }
+        private void ruledHeight(View view,int height){
+            LinearLayout.LayoutParams lp=(LinearLayout.LayoutParams)view.getLayoutParams();
+            lp.height=Math.max(1,height);
+        }
+        private void fitRuledText(TextView view,int width,int height,float preferred,float minimum){
+            android.util.DisplayMetrics metrics=getResources().getDisplayMetrics();
+            float size=android.util.TypedValue.applyDimension(android.util.TypedValue.COMPLEX_UNIT_SP,preferred,metrics);
+            float floor=android.util.TypedValue.applyDimension(android.util.TypedValue.COMPLEX_UNIT_SP,minimum,metrics);
+            Paint paint=new Paint(view.getPaint());paint.setTextSize(size);
+            float length=paint.measureText(view.getText().toString());
+            if(length>width&&length>0)size=Math.max(floor,size*width/length);
+            paint.setTextSize(size);Paint.FontMetrics fm=paint.getFontMetrics();
+            if(fm.descent-fm.ascent>height&&height>0)size*=height/(fm.descent-fm.ascent);
+            if(Math.abs(view.getTextSize()-size)>.1f)view.setTextSize(android.util.TypedValue.COMPLEX_UNIT_PX,size);
+            ruledHeight(view,height);
+        }
+        private void measureWorkshop(int widthSpec,int heightSpec){
+            int width=View.MeasureSpec.getSize(widthSpec),height=View.MeasureSpec.getSize(heightSpec);
+            int inner=Math.max(1,width-getPaddingLeft()-getPaddingRight());
+            int first=workshopOffset(0,height);ruledHeight(header,first);
+            int count=Math.min(4,rows.size());
+            for(int i=0;i<rows.size();i++){
+                LinearLayout row=rows.get(i);int visibility=i<count?View.VISIBLE:View.GONE;
+                if(row.getVisibility()!=visibility)row.setVisibility(visibility);
+                if(i>=count)continue;
+                int start=workshopOffset(i*2,height),middle=workshopOffset(i*2+1,height),end=workshopOffset(i*2+2,height);
+                ruledHeight(row,end-start);
+                TextView date=dates.get(i),title=titles.get(i);
+                int reserve=i==3?Math.round(inner*.22f):0;
+                LinearLayout.LayoutParams titleParams=(LinearLayout.LayoutParams)title.getLayoutParams();titleParams.rightMargin=reserve;
+                fitRuledText(date,inner,middle-start,9,8);
+                fitRuledText(title,Math.max(1,inner-reserve),end-middle,11,9);
+            }
+            super.onMeasure(widthSpec,heightSpec);
+        }
         @Override protected void onMeasure(int widthSpec,int heightSpec){
+            if(artwork&&View.MeasureSpec.getMode(heightSpec)==View.MeasureSpec.EXACTLY){measureWorkshop(widthSpec,heightSpec);return;}
             boolean fixed=fixedGrid&&View.MeasureSpec.getMode(heightSpec)==View.MeasureSpec.EXACTLY;
             int width=View.MeasureSpec.getSize(widthSpec),height=View.MeasureSpec.getSize(heightSpec);
             boolean expanded=fixed&&width>=dp(280)&&height>=dp(235);

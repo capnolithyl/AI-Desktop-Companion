@@ -1,6 +1,6 @@
 # Mikan Launcher — living feature reference
 
-**Source baseline:** v1.11.0 (versionCode 103), illustrated Workshop room, 2026-12-10.
+**Source baseline:** v1.11.1 (versionCode 104), ruled Workshop calendar, 2026-12-10.
 **Development:** [PR #117](https://github.com/capnolithyl/AI-Desktop-Companion/pull/117), branch `feature/mikan-launcher-v01`. Check current branch and Gradle version before changing this document.
 **Purpose:** a free, personal, offline-first Android launcher inspired by the Mikan OS home-screen mockup. Separate from Pocket Mikan, desktop Mikan and the NAS. This document tracks the launcher only.
 
@@ -82,9 +82,13 @@ v1.10.1 APK CI passed; owner screenshots confirm readable seven-day parchment in
 
 ## v1.11.0 — illustrated Workshop room
 
-Build correction: initial CI run 48643612894 passed all rule tests but failed Java compilation at TaskPanel.java:199 (missing closing parenthesis in the compact task-link button). Corrected the syntax; version stays 1.11.0 (103) because the failed run produced no APK. Replacement CI and device testing pending.
+Build correction: initial CI run 48643612894 passed all rule tests but failed Java compilation at TaskPanel.java:199 (missing closing parenthesis in the compact task-link button). Corrected the syntax; version stays 1.11.0 (103) because the failed run produced no APK. Replacement CI run 48644314338 passed; owner screenshots confirm the Workshop task folders, open tasks, agenda and shared dock render on device. Calendar baselines did not match the parchment ruling.
 
 v1.10.2 APK CI passed and owner screenshots approve streamlined Kitchen tabs and full-week parchment. New opt-in Artwork-aligned Workshop uses the approved blank 9:20 side-by-side scene on the non-Home page containing both Tasks and Upcoming; requires Immersive rooms, Scenic composition, Shared illustrated dock and no additional widgets/shortcuts. Direct 832×1849 coordinates place compact serif project board and ink-colored agenda within left surfaces, preserving mountain/castle ornament and full-body character on right. TaskPanel uses its existing model, folder navigation, completion, priorities, due labels, edit/add, optional pagination, scroll and full manager dialog; compact styles scoped to artwork preview rendering only. DashboardCards uses existing local calendar provider, title privacy, permission/setup, long-press options and complete-row measurement; only as many events as fit are shown. Character opens companion; shared footer and cube layer reused. No backend, additional permissions, network, bundled art or changes to existing rooms. Toggle backed up; manual art import. Narrow surfaces require compact touch targets; exact text fit, calendar row count and actions pending device verification. New CI pending.
+
+## v1.11.1 — ruled Workshop calendar
+
+Workshop-only calendar uses nine measured artwork rules, with a heading and two lines per event (date/time together, title below). Up to four complete upcoming entries, single-line text fitted down to compact sizes, ellipsis for exceptionally long names, full titles retained in accessibility text; final title has a narrower safe area to avoid the castle. The existing calendar tap/long-press, title privacy, data and permissions are unchanged. No new artwork/settings; Classic and other rooms unchanged. New CI and device baseline/legibility validation pending.
 
 ## 1. Home, navigation and apps
 

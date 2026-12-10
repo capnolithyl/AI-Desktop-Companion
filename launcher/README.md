@@ -1,8 +1,12 @@
 # Mikan Launcher
 
+## v1.11.1 — ruled Workshop calendar
+
+Workshop-only calendar uses nine measured artwork rules, with a heading and two lines per event (date/time together, title below). Up to four complete upcoming entries, single-line text fitted down to compact sizes, ellipsis for exceptionally long names, full titles retained in accessibility text; final title has a narrower safe area to avoid the castle. The existing calendar tap/long-press, title privacy, data and permissions are unchanged. No new artwork/settings; Classic and other rooms unchanged. New CI and device baseline/legibility validation pending.
+
 ## v1.11.0 — illustrated Workshop room
 
-Build correction: initial CI run 48643612894 passed all rule tests but failed Java compilation at TaskPanel.java:199 (missing closing parenthesis in the compact task-link button). Corrected the syntax; version stays 1.11.0 (103) because the failed run produced no APK. Replacement CI and device testing pending.
+Build correction: initial CI run 48643612894 passed all rule tests but failed Java compilation at TaskPanel.java:199 (missing closing parenthesis in the compact task-link button). Corrected the syntax; version stays 1.11.0 (103) because the failed run produced no APK. Replacement CI run 48644314338 passed; owner screenshots confirm the Workshop task folders, open tasks, agenda and shared dock render on device. Calendar baselines did not match the parchment ruling.
 
 Import the approved blank 9:20 Workshop image on the Tasks page under Appearance > Room artwork. Enable Artwork-aligned Workshop with Immersive rooms, Scenic composition and Shared illustrated dock; Tasks and Upcoming must occupy the same non-Home page. Compact wooden project board and parchment agenda reuse existing task and calendar data/actions, with Mikan on the right. Classic and other rooms unchanged. v1.10.2 CI passed and owner approved Kitchen appearance; new build and device fit/actions pending.
 
