@@ -1,6 +1,6 @@
 # Mikan Launcher — living feature reference
 
-**Source baseline:** v1.8.2 (versionCode 88), experimental artwork-aligned Home, 2026-12-10.
+**Source baseline:** v1.8.3 (versionCode 89), artwork renderer activation fix, 2026-12-10.
 **Development:** [PR #117](https://github.com/capnolithyl/AI-Desktop-Companion/pull/117), branch `feature/mikan-launcher-v01`. Check current branch and Gradle version before changing this document.
 **Purpose:** a free, personal, offline-first Android launcher inspired by the Mikan OS home-screen mockup. Separate from Pocket Mikan, desktop Mikan and the NAS. This document tracks the launcher only.
 
@@ -23,6 +23,10 @@ Owner screenshot confirms v1.8.0 room artwork, integrated footer and live greeti
 ## v1.8.2 — artwork-aligned Home
 
 v1.8.1 CI succeeded and owner screenshot confirms asymmetric layout; owner rejected floating panels as unlike mockup. Owner supplied an edited blank 864×1536 illustration with built-in wooden clock, weather panel, two shelves, player, navigation and dock. New opt-in Appearance > Artwork-aligned Home uses a shared uniform contain transform for the imported artwork and measured absolute anchors, safe system insets, no crop and dark letterboxing as necessary. Header remains functional above the art. Live transparent clock/weather, four shortcuts per shelf, compact transparent music with real media session controls and seek, dock glyphs in five illustrated sockets, page selector, search and tap-character actionable remark (hold opens Mikan). No duplicate frames or permanent speech bubble. Uses first logical Home page only; requires existing immersive/scenic modes and matching 9:16 imported art, <=8 shortcuts, compatible portrait content and <=1.1 font scale; otherwise prior renderer remains. Artwork imported manually, not bundled. Short labels and smaller touch targets are a known density compromise; device checks needed. Swipe navigation remains, artwork mode skips page drag animation. Classic positions, page assignments, data, backup and permissions preserved; new toggle backed up. Other rooms and freeform editor remain planned. Source committed; new build/device verification pending.
+
+## v1.8.3 — artwork activation and diagnostics
+
+v1.8.2 APK CI passed; owner screenshots show all three toggles enabled but prior scenic renderer visible. Exact device blocker unknown; inspected eligibility had redundant <=110% font and 9:16 tolerance checks. Artwork mode now uses one explicit eligibility method independent of prior scenic renderer's font/width gate, accepts portrait image dimensions (actual aspect used for contain scaling), no font scale activation cutoff, requires portrait >=320dp, first-page Mikan, <=8 shortcuts, 3–5 dock slots, and no unsupported built-in/native widgets. Appearance reports readiness or specific fallback reason and image dimensions, shortcut count, screen dp and font scale. High font scales may clip compact controls and remain a visual/accessibility validation concern; Classic always available. No data, permissions or image migration. CI and device activation verification pending.
 
 ## 1. Home, navigation and apps
 

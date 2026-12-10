@@ -371,7 +371,7 @@ public class HomeActivity extends Activity {
         long buildStarted=android.os.SystemClock.elapsedRealtime();
         drawer=false;settings=false;search=null;results=null;homePage=Math.max(0,Math.min(homePage,pageCount()-1));createPage(compactSpacing,!editingMixed);
         boolean scenic=sceneCompositionHere();if(scenic)mixed=false;
-        artworkHomeActive=scenic&&homePage==0&&prefs.getBoolean("houseArtworkHome",false)&&sceneApps().size()<=8&&getResources().getConfiguration().fontScale<=1.1f&&houseArtwork.getIntrinsicWidth()>0&&houseArtwork.getIntrinsicHeight()>0&&Math.abs((float)houseArtwork.getIntrinsicWidth()/houseArtwork.getIntrinsicHeight()-9f/16)<.02f;
+        artworkHomeActive=!editingMixed&&homePage==0&&artworkHomeBlocker(houseArtwork)==null;
         LinearLayout header=horizontal();
         TextView brand=text("Mikan OS",15,CREAM,true);
         ImageView mark=new ImageView(this);mark.setImageDrawable(new MikanMark(MikanMark.CAT,PEACH));LinearLayout.LayoutParams markParams=new LinearLayout.LayoutParams(dp(23),dp(23));markParams.rightMargin=dp(7);header.addView(mark,markParams);
@@ -489,18 +489,45 @@ public class HomeActivity extends Activity {
         for(String key:WIDGET_PAGES)if(!Arrays.asList("clockPage","weatherPage","mikanPage","musicPage").contains(key)&&widgetPage(key)==homePage+1)return false;
         return true;
     }
-    private List<App> sceneApps(){
+    private List<App> sceneApps(){return sceneApps(homePage);}
+    private List<App> sceneApps(int pageIndex){
         List<App> result=new ArrayList<>();
         int cap=slotCapacity();
         if(prefs.contains("homeSlotsV1")||prefs.getBoolean("mixedHome",false)){
             ensureHomeSlots();
-            for(int i=0;i<cap;i++){String key=homeSlots.at(homePage*cap+i);App app=key==null?null:find(key);if(app!=null)result.add(app);}
+            for(int i=0;i<cap;i++){String key=homeSlots.at(pageIndex*cap+i);App app=key==null?null:find(key);if(app!=null)result.add(app);}
         }else{
             List<App> pinned=new ArrayList<>();for(String key:favorites){App app=find(key);if(app!=null)pinned.add(app);}
-            int start=Math.min(pinned.size(),prefs.getInt("dockCount",5)+homePage*cap);
+            int start=Math.min(pinned.size(),prefs.getInt("dockCount",5)+pageIndex*cap);
             result.addAll(pinned.subList(start,Math.min(pinned.size(),start+cap)));
         }
         return result;
+    }
+    /** One eligibility check shared by rendering and Settings. Never silently
+     * reject the approved room because of a second, stricter font/ratio check. */
+    private String artworkHomeBlocker(Drawable art){
+        if(!prefs.getBoolean("houseMode",false))return "Enable Immersive rooms.";
+        if(!prefs.getBoolean("houseComposition",true))return "Enable Scenic composition.";
+        if(!prefs.getBoolean("houseArtworkHome",false))return "Enable Artwork-aligned Home.";
+        if(art==null||art.getIntrinsicWidth()<=0||art.getIntrinsicHeight()<=0)return "Import readable room artwork on page 1 (Home).";
+        if(art.getIntrinsicWidth()>=art.getIntrinsicHeight())return "Use the portrait Home illustration.";
+        android.content.res.Configuration config=getResources().getConfiguration();
+        if(config.orientation==android.content.res.Configuration.ORIENTATION_LANDSCAPE)return "Portrait orientation required.";
+        if(config.screenWidthDp<320)return "Screen width is "+config.screenWidthDp+" dp; at least 320 dp required.";
+        if(widgetPage("mikanPage")!=1)return "Assign Mikan to Home (page 1).";
+        if(!nativeWidgets.onPage(1).isEmpty())return "Move Android widgets off Home; they need the previous renderer.";
+        for(String key:WIDGET_PAGES)if(!Arrays.asList("clockPage","weatherPage","mikanPage","musicPage").contains(key)&&widgetPage(key)==1)return "Move "+key.replace("Page","")+" off Home; it needs the previous renderer.";
+        int count=sceneApps(0).size();
+        if(count>8)return "Home has "+count+" shortcuts; the illustration has eight shelf positions.";
+        int dock=prefs.getInt("dockCount",5);if(dock<3||dock>5)return "Choose three to five dock shortcuts.";
+        return null;
+    }
+    private String artworkHomeStatus(){
+        Drawable art=houseScenes().art(0);String blocker=artworkHomeBlocker(art);
+        android.content.res.Configuration c=getResources().getConfiguration();
+        String size=art==null?"No image":art.getIntrinsicWidth()+" × "+art.getIntrinsicHeight();
+        String detail=size+" · "+sceneApps(0).size()+"/8 shortcuts · "+c.screenWidthDp+" dp · font "+Math.round(c.fontScale*100)+"%";
+        return (blocker==null?"Ready: artwork renderer on Home.":"Previous renderer: "+blocker)+"\n"+detail;
     }
     /** Overlay the approved blank 9:16 Home artwork, with no generated panel backgrounds. */
     private void renderArtworkHome(LinearLayout header){
@@ -1118,6 +1145,7 @@ public class HomeActivity extends Activity {
                 settingsUi.row(body,"Room artwork","Assign an image to any home page",this::chooseHousePage);
                 settingsUi.toggle(body,"Scenic composition","Independent Home layout; turn off for existing widget positions",prefs.getBoolean("houseComposition",true),on->{prefs.edit().putBoolean("houseComposition",on).apply();showSettings();});
                 settingsUi.toggle(body,"Artwork-aligned Home","Use the approved blank wooden-clock/shelves artwork on Home; no floating frames",prefs.getBoolean("houseArtworkHome",false),on->{prefs.edit().putBoolean("houseArtworkHome",on).apply();showSettings();});
+                settingsUi.note(body,artworkHomeStatus());
                 settingsUi.note(body,"Use one portrait image containing the room and Mikan. Pages without artwork keep Classic. Existing widget positions are retained.");
                 settingsUi.wallpapers(body,prefs.getString("wallpaper","reading-nook.webp"),asset("reading-nook.webp"),asset("study-nook.webp"),name->{prefs.edit().putString("wallpaper",name).apply();showSettings();});
                 settingsUi.row(body,"Import custom wallpaper","From an image on your phone",()->pickImage(76));

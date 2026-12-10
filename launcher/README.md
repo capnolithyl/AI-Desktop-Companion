@@ -1,5 +1,9 @@
 # Mikan Launcher
 
+## v1.8.3 — activation fix
+
+Appearance now reports readiness or the precise reason Artwork-aligned Home cannot activate, plus image dimensions, shortcut count, width dp and font scale. Removed redundant font-scale and strict 9:16 eligibility checks; contain scaling uses the actual portrait artwork aspect. Compatible first-page scene, portrait >=320dp, eight or fewer shortcuts and 3–5 dock slots required. Existing artwork and switches retained. Large text may not fit illustrated slots; previous modes remain available. Build/device confirmation pending.
+
 ## v1.8.2 — artwork-aligned Home
 
 Import the approved blank wooden-clock/shelves Home artwork in Settings > Appearance > Room artwork, then enable Immersive rooms, Scenic composition and Artwork-aligned Home. Exact image-relative anchors and uniform fit scaling align live transparent controls with the artwork; no crop or duplicated panels. Tap Mikan for a remark; hold to open companion. First page only, maximum eight shortcuts, compatible portrait display and normal font scale; otherwise falls back. Dark margins may remain on taller screens; compact controls need device verification. Disable the new toggle to return to the previous scenic arrangement. No bundled new art or grid changes.

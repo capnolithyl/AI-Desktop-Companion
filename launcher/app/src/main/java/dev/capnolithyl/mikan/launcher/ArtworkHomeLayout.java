@@ -15,6 +15,7 @@ final class ArtworkHomeLayout extends ViewGroup {
     private static final int REF_W=864,REF_H=1536;
     private final ImageView image;
     private final View header;
+    private final int imageW,imageH;
     private final List<Anchor> anchors=new ArrayList<>();
     private int insetL,insetT,insetR,insetB,artX,artY,artW,artH,headerH;
     private static final class Anchor {
@@ -22,7 +23,7 @@ final class ArtworkHomeLayout extends ViewGroup {
         Anchor(View v,int x1,int y1,int x2,int y2){view=v;this.x1=x1;this.y1=y1;this.x2=x2;this.y2=y2;}
     }
     ArtworkHomeLayout(Context c,Drawable art,View header){
-        super(c);this.header=header;setBackgroundColor(0xff261913);
+        super(c);this.header=header;imageW=Math.max(1,art.getIntrinsicWidth());imageH=Math.max(1,art.getIntrinsicHeight());setBackgroundColor(0xff261913);
         image=new ImageView(c);image.setImageDrawable(art);image.setScaleType(ImageView.ScaleType.FIT_XY);
         image.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);addView(image,new LayoutParams(-1,-1));addView(header,new LayoutParams(-1,-2));
     }
@@ -43,8 +44,8 @@ final class ArtworkHomeLayout extends ViewGroup {
         headerH=Math.min(dp(44),safeH);
         exact(header,Math.max(0,safeW-dp(20)),headerH);
         int available=Math.max(0,safeH-headerH);
-        float scale=Math.min(safeW/(float)REF_W,available/(float)REF_H);
-        artW=Math.round(REF_W*scale);artH=Math.round(REF_H*scale);
+        float scale=Math.min(safeW/(float)imageW,available/(float)imageH);
+        artW=Math.round(imageW*scale);artH=Math.round(imageH*scale);
         artX=insetL+(safeW-artW)/2;artY=insetT+headerH+(available-artH)/2;
         exact(image,artW,artH);
         for(Anchor a:anchors)if(a.view.getVisibility()!=GONE)exact(a.view,x(a.x2)-x(a.x1),y(a.y2)-y(a.y1));
