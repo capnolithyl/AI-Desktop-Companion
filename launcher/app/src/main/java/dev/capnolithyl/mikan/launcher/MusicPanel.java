@@ -60,7 +60,7 @@ final class MusicPanel {
     MusicPanel(Context context,boolean compact){this(context,compact,false);}
     MusicPanel(Context context,boolean compact,boolean drive){
         this.context=context;this.drive=drive;
-        this.artBackdrop=!drive&&context.getSharedPreferences("launcher",Context.MODE_PRIVATE).getBoolean("musicArtBackdrop",true);
+        this.artBackdrop=!drive&&!MikanTheme.house(context)&&context.getSharedPreferences("launcher",Context.MODE_PRIVATE).getBoolean("musicArtBackdrop",true);
         boolean portraitDrive=drive&&context.getResources().getConfiguration().orientation!=android.content.res.Configuration.ORIENTATION_LANDSCAPE;
         root=new LinearLayout(context);root.setOrientation(LinearLayout.VERTICAL);root.setPadding(dp(drive?16:compact?9:12),dp(drive?18:9),dp(drive?16:compact?9:12),dp(drive?14:7));
         backdrop=new AlbumBackdrop();

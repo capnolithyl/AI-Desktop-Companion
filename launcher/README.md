@@ -1,5 +1,9 @@
 # Mikan Launcher
 
+## v1.8.1 — scene composition
+
+On compatible portrait immersive Home pages, Scenic composition (Settings > Appearance) renders an independent asymmetric layout rather than Classic's mixed grid: wooden clock, right-side weather, Mikan speech, shortcut shelf and compact music. The Classic grid/editor and existing assignments remain unchanged. Disable Scenic composition for previous placement. Unsupported page content, native widgets, landscape and large fonts retain the previous renderer. Room artwork and phone testing still required; arbitrary drag placement is future work.
+
 ## v1.8.0 — Mikan’s House preview
 
 Optional immersive rooms in Settings > Appearance: import one portrait scene per page, then enable Immersive rooms. Classic remains default; pages without artwork keep Classic. The room image already includes Mikan; live Mikan remarks, app icons, clock, weather and controls are rendered separately. Shared translucent surfaces and unified footer are first-pass styling, not a fixed illustrated layout. No asset bundle is shipped yet; save the Home artwork to your phone and import it. Layouts stay unchanged, image files remain local and are not included in settings backup. CI and device validation pending; remaining room art and material-specific widgets are future work.

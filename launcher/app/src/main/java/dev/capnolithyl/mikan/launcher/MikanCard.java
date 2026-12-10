@@ -35,13 +35,13 @@ final class MikanCard {
     private Drawable shownArtwork;
     private int artRevision;
     private MikanRemarks.Remark currentRemark;
-    private boolean bubbleTouch;
+    private boolean bubbleTouch,sceneOnly;
     private String fallback="";
     MikanCard(Context context,Drawable artwork,boolean transparent,String shortcutLabel,Runnable open,java.util.function.Consumer<MikanRemarks.Remark> onRemark,java.util.function.BiFunction<MikanExpression,String,Drawable> expressionArt){
         this.context=context;this.fallbackArtwork=artwork;this.expressionArt=expressionArt;
         root=new FrameLayout(context){
             @Override protected void onMeasure(int widthSpec,int heightSpec){
-                fitContent(widthSpec,heightSpec);
+                if(!sceneOnly)fitContent(widthSpec,heightSpec);
                 super.onMeasure(widthSpec,heightSpec);
             }
         };root.setMinimumHeight(dp(172));root.setClipToOutline(true);
@@ -88,6 +88,16 @@ final class MikanCard {
     }
     View view(){return root;}
     void useScene(){picture.setVisibility(View.INVISIBLE);root.setBackground(null);root.setElevation(0);root.setClipToOutline(false);}
+    void sceneBubble(Runnable open){
+        sceneOnly=true;useScene();root.setMinimumHeight(0);
+        LinearLayout row=(LinearLayout)root.getChildAt(0);
+        row.removeViewAt(0);row.setLayoutParams(new FrameLayout.LayoutParams(-1,-2));
+        copy.setLayoutParams(new LinearLayout.LayoutParams(-1,-2));copy.setPadding(0,0,0,0);
+        name.setTextSize(17);greeting.setTextSize(13);subtitle.setTextSize(12);subtitle.setMaxLines(4);
+        headingGap.getLayoutParams().height=dp(3);
+        bubble.setPadding(dp(13),dp(6),dp(7),dp(6));
+        heading.setOnClickListener(v->open.run());heading.setFocusable(true);heading.setContentDescription("Open Mikan");
+    }
     void embed(){root.setBackground(null);root.setElevation(0);root.setClipToOutline(false);root.setMinimumHeight(0);}
     /** Fit the character and copy into the actual grid rectangle, not an
      * intrinsic 172dp card inside a ScrollView. Section mode remains natural. */

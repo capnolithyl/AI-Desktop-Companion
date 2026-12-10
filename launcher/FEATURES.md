@@ -1,6 +1,6 @@
 # Mikan Launcher — living feature reference
 
-**Source baseline:** v1.8.0 (versionCode 86), experimental Mikan’s House, 2026-12-10.
+**Source baseline:** v1.8.1 (versionCode 87), experimental Mikan’s House scene composition, 2026-12-10.
 **Development:** [PR #117](https://github.com/capnolithyl/AI-Desktop-Companion/pull/117), branch `feature/mikan-launcher-v01`. Check current branch and Gradle version before changing this document.
 **Purpose:** a free, personal, offline-first Android launcher inspired by the Mikan OS home-screen mockup. Separate from Pocket Mikan, desktop Mikan and the NAS. This document tracks the launcher only.
 
@@ -15,6 +15,10 @@ Build success, release publication, installation and individual feature verifica
 ## v1.8.0 — Mikan’s House (experimental foundation)
 
 Settings > Appearance > Immersive rooms (off by default) and Room artwork import one local portrait image per logical page, with Mikan baked into the scene. Uses existing bounded PortraitStore image decoding/cache and Android document picker; no permissions, animation, network, or extra service. Missing/undecodable scene or disabled mode falls back to untouched Classic; settings, drawer, editor, Drive and lockscreen stay Classic. Imported room artwork follows page swaps/removals and not spatial cell moves; images and local mappings are excluded from portable backup, mode toggle is included. Scene pages use lighter wallpaper shade, translucent shared widget surfaces, an integrated dock/search/footer, and live Mikan text/action without duplicate portrait. Existing widget spans/positions and all controls remain; dense content can cover artwork and custom nested surfaces are not yet redesigned. Import the approved Home artwork manually; other rooms, per-widget material styling and scene-aware placement are next milestones, not shipped. Source committed; CI, APK publication and device visual/interaction/rollback checks pending.
+
+## v1.8.1 — independent scenic Home composition
+
+Owner screenshot confirms v1.8.0 room artwork, integrated footer and live greeting on phone; original grid overlaps Mikan's face. v1.8.0 APK CI succeeded. New optional Scenic composition (on by default within immersive mode) bypasses the Classic grid for portrait scene pages containing Mikan and only clock/weather/music widgets, at >=350dp width and <=1.25 font scale. Independent measured scene placements: serif wooden clock on left, weather, live speech bubble, compact two-icon shortcut shelf and compact music on right. Keeps page assignments and existing shortcut membership, all app/media/widget actions and original Classic layout/editing; tap Mikan heading to open companion. Content can scroll if needed, no widget omissions: unsupported pages, native widgets, landscape or large text use existing layout. Wooden footer, album-art backdrop disabled only on immersive scenes. No drag-to-position scene editor yet; fixed asymmetric composition is a first test, not a general arbitrary placement engine. No animation, new permissions, network or asset changes. Toggle and Classic settings backed up; art remains local. CI and owner visual/action/rollback verification pending.
 
 ## 1. Home, navigation and apps
 

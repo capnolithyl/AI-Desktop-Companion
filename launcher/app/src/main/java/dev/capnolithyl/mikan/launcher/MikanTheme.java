@@ -11,6 +11,10 @@ final class MikanTheme {
     static GradientDrawable houseSurface(Context c,int radius){
         GradientDrawable d=new GradientDrawable(GradientDrawable.Orientation.TL_BR,new int[]{0xc9472d21,0xb92d201c,0xd1241919});d.setCornerRadius(dp(c,radius));d.setStroke(dp(c,1),0x66d79a61);return d;
     }
+    static GradientDrawable houseWood(Context c,int radius){
+        GradientDrawable d=new GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM,new int[]{0xf28b5330,0xf257321f,0xf03b231a,0xf06d4025});
+        d.setCornerRadius(dp(c,radius));d.setStroke(dp(c,1),0xbac68b53);return d;
+    }
     static GradientDrawable houseInset(Context c,int radius){
         GradientDrawable d=new GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM,new int[]{0x50201412,0x80201412});d.setCornerRadius(dp(c,radius));return d;
     }

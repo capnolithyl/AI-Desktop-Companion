@@ -369,6 +369,7 @@ public class HomeActivity extends Activity {
         boolean compactSpacing=prefs.getBoolean("compactHomeSpacing",true);
         long buildStarted=android.os.SystemClock.elapsedRealtime();
         drawer=false;settings=false;search=null;results=null;homePage=Math.max(0,Math.min(homePage,pageCount()-1));createPage(compactSpacing,!editingMixed);
+        boolean scenic=sceneCompositionHere();if(scenic)mixed=false;
         LinearLayout header=horizontal();
         TextView brand=text("Mikan OS",15,CREAM,true);
         ImageView mark=new ImageView(this);mark.setImageDrawable(new MikanMark(MikanMark.CAT,PEACH));LinearLayout.LayoutParams markParams=new LinearLayout.LayoutParams(dp(23),dp(23));markParams.rightMargin=dp(7);header.addView(mark,markParams);
@@ -398,7 +399,8 @@ public class HomeActivity extends Activity {
         LinearLayout body=vertical();scroll.addView(body,new ScrollView.LayoutParams(-1,-2));
         body.setOnLongClickListener(v->{openHomeEditor();return true;});scroll.setOnLongClickListener(v->{openHomeEditor();return true;});
         if(!mixed)gap(body,compactSpacing?2:6);
-        if(mixed){mixedScroll=scroll;renderMixedHome(body);if(editingMixed){final int restoreY=mixedScrollY;scroll.post(()->scroll.scrollTo(0,restoreY));}}
+        if(scenic){renderSceneHome(body);}
+        else if(mixed){mixedScroll=scroll;renderMixedHome(body);if(editingMixed){final int restoreY=mixedScrollY;scroll.post(()->scroll.scrollTo(0,restoreY));}}
         else {
         LinearLayout topWidgets=vertical(),characterBlock=vertical(),appBlock=vertical(),bottomWidgets=vertical();
         boolean combined=combinedHere();
@@ -450,7 +452,7 @@ public class HomeActivity extends Activity {
             else{View blank=new View(this);if(editingMixed)blank.setOnClickListener(v->chooseDockSlot(dockSlot));blank.setOnLongClickListener(v->{openHomeEditor();return true;});dock.addView(blank,new LinearLayout.LayoutParams(0,dp(56),1));}
         }
         LinearLayout footer=houseSceneActive?vertical():page;
-        if(houseSceneActive){footer.setBackground(MikanTheme.houseSurface(this,24));footer.setPadding(dp(4),dp(3),dp(4),dp(3));page.addView(footer,new LinearLayout.LayoutParams(-1,-2));}
+        if(houseSceneActive){footer.setBackground(MikanTheme.houseWood(this,20));footer.setPadding(dp(4),dp(3),dp(4),dp(3));page.addView(footer,new LinearLayout.LayoutParams(-1,-2));}
         LinearLayout nav=horizontal();nav.setGravity(Gravity.CENTER);int count=pageCount();
         if(spatialPages()){footer.addView(spatialNavigation());gap(footer,compactSpacing?1:4);}
         else if(count>1){
@@ -472,6 +474,48 @@ public class HomeActivity extends Activity {
         footer.addView(dock);gap(footer,compactSpacing?3:7);
         if(editingMixed)footer.addView(action("Manage pages & apps",this::openPageManager),new LinearLayout.LayoutParams(-1,dp(50)));else footer.addView(searchBar(),new LinearLayout.LayoutParams(-1,dp(50)));
         updateClock();perf.record("home view build",buildStarted);queueExtras();
+    }
+    /** First independent scene composition. Classic remains the source of page
+     * membership, not coordinates. Unsupported combinations keep their old renderer. */
+    private boolean sceneCompositionHere(){
+        if(!houseSceneActive||editingMixed||!prefs.getBoolean("houseComposition",true))return false;
+        android.content.res.Configuration config=getResources().getConfiguration();
+        if(config.screenWidthDp<350||config.fontScale>1.25f||config.orientation==android.content.res.Configuration.ORIENTATION_LANDSCAPE)return false;
+        if(!widgetHere("mikanPage",1)||!nativeWidgets.onPage(homePage+1).isEmpty())return false;
+        for(String key:WIDGET_PAGES)if(!Arrays.asList("clockPage","weatherPage","mikanPage","musicPage").contains(key)&&widgetPage(key)==homePage+1)return false;
+        return true;
+    }
+    private List<App> sceneApps(){
+        List<App> result=new ArrayList<>();
+        int cap=slotCapacity();
+        if(prefs.contains("homeSlotsV1")||prefs.getBoolean("mixedHome",false)){
+            ensureHomeSlots();
+            for(int i=0;i<cap;i++){String key=homeSlots.at(homePage*cap+i);App app=key==null?null:find(key);if(app!=null)result.add(app);}
+        }else{
+            List<App> pinned=new ArrayList<>();for(String key:favorites){App app=find(key);if(app!=null)pinned.add(app);}
+            int start=Math.min(pinned.size(),prefs.getInt("dockCount",5)+homePage*cap);
+            result.addAll(pinned.subList(start,Math.min(pinned.size(),start+cap)));
+        }
+        return result;
+    }
+    private void renderSceneHome(LinearLayout body){
+        HouseComposition composition=new HouseComposition(this);
+        boolean combined=combinedHere();
+        if(combined||widgetHere("clockPage",1)){
+            LinearLayout time=vertical();time.setGravity(Gravity.CENTER_VERTICAL);time.setPadding(dp(9),dp(7),dp(7),dp(7));time.setBackground(MikanTheme.houseWood(this,14));
+            compactClock=true;clock=text("",34,CREAM,false);clock.setTypeface(Typeface.create("serif",Typeface.NORMAL));clock.setIncludeFontPadding(false);clock.setSingleLine(true);time.addView(clock);
+            ampm=text("",10,PEACH,true);time.addView(ampm);date=text("",12,CREAM,false);date.setSingleLine(true);time.addView(date);
+            widgetLink(time,"Open clock app",()->openWidgetApp("clock"));composition.clock(time);
+        }
+        if(combined||widgetHere("weatherPage",1))composition.weather(dashboard.weatherView());
+        mikanCard=createMikanCard();mikanCard.sceneBubble(this::openMikan);
+        composition.remark(mikanCard.view());
+        for(App app:sceneApps())composition.shortcut(tile(app,true,true));
+        if(widgetHere("musicPage",1)){
+            music=new MusicPanel(this,true);widgetLink(music.view(),"Open music app",()->openWidgetApp("music"));composition.music(music.view());
+        }
+        composition.setOnLongClickListener(v->{openHomeEditor();return true;});
+        body.addView(composition,new LinearLayout.LayoutParams(-1,-2));
     }
     private void startDriveObservation(){
         if(!foreground||closed||!prefs.getBoolean("driveAuto",false)||driveConnection!=null)return;
@@ -719,13 +763,14 @@ public class HomeActivity extends Activity {
         int hour=Calendar.getInstance().get(Calendar.HOUR_OF_DAY);
         if(mikanCard!=null)mikanCard.updateGreeting(hour);
     }
-    private View tile(App app,boolean label){
-        LinearLayout cell=vertical();cell.setGravity(Gravity.CENTER);cell.setPadding(dp(2),dp(3),dp(2),dp(3));
+    private View tile(App app,boolean label){return tile(app,label,false);}
+    private View tile(App app,boolean label,boolean scenic){
+        LinearLayout cell=vertical();cell.setGravity(Gravity.CENTER);cell.setPadding(dp(2),dp(scenic?1:3),dp(2),dp(scenic?1:3));
         ImageView icon=new ImageView(this);icon.setImageDrawable(themedIcon(app));icon.setScaleType(ImageView.ScaleType.FIT_CENTER);int inset=dp(prefs.getBoolean("themed",true)?5:7);icon.setPadding(inset,inset,inset,inset);icon.setBackground(MikanTheme.tile(this));icon.setClipToOutline(true);
         FrameLayout iconFrame=new FrameLayout(this);iconFrame.addView(icon,new FrameLayout.LayoutParams(-1,-1));
         TextView dot=text("•",18,PEACH,true);dot.setGravity(Gravity.CENTER);dot.setBackground(shape(0xff50332b,20,false));dot.setVisibility(View.GONE);FrameLayout.LayoutParams bp=new FrameLayout.LayoutParams(dp(16),dp(16),Gravity.TOP|Gravity.RIGHT);iconFrame.addView(dot,bp);badgeViews.put(dot,app.key());
-        int size=prefs.getInt("iconSize",50);int maxSize=(getResources().getConfiguration().screenWidthDp-48)/Math.max(prefs.getInt("columns",4),prefs.getInt("dockCount",5));size=Math.max(32,Math.min(size,maxSize));cell.addView(iconFrame,new LinearLayout.LayoutParams(dp(size),dp(size)));
-        if(label){TextView name=text(app.label,11,CREAM,false);name.setGravity(Gravity.TOP|Gravity.CENTER_HORIZONTAL);name.setIncludeFontPadding(false);name.setMaxLines(2);name.setMinLines(2);name.setEllipsize(android.text.TextUtils.TruncateAt.END);LinearLayout.LayoutParams p=new LinearLayout.LayoutParams(-1,-2);p.topMargin=dp(3);cell.addView(name,p); }
+        int size=prefs.getInt("iconSize",50);int maxSize=(getResources().getConfiguration().screenWidthDp-48)/Math.max(prefs.getInt("columns",4),prefs.getInt("dockCount",5));size=scenic?40:Math.max(32,Math.min(size,maxSize));cell.addView(iconFrame,new LinearLayout.LayoutParams(dp(size),dp(size)));
+        if(label){TextView name=text(app.label,scenic?10:11,CREAM,false);name.setGravity(Gravity.TOP|Gravity.CENTER_HORIZONTAL);name.setIncludeFontPadding(false);name.setMaxLines(scenic?1:2);name.setMinLines(scenic?1:2);if(scenic)name.setShadowLayer(dp(2),0,dp(1),0xff1b100e);name.setEllipsize(android.text.TextUtils.TruncateAt.END);LinearLayout.LayoutParams p=new LinearLayout.LayoutParams(-1,-2);p.topMargin=dp(3);cell.addView(name,p); }
         cell.setContentDescription(app.label);cell.setOnClickListener(v->launch(app));cell.setOnLongClickListener(v->{if(!drawer&&!settings&&favorites.contains(app.key()))showHomeShortcutMenu(v,app,label);else appOptions(app);return true;});
         if(!drawer&&!prefs.contains("homeSlotsV1"))cell.setOnDragListener((v,event)->{if(event.getAction()==android.view.DragEvent.ACTION_DRAG_STARTED)return event.getLocalState() instanceof String;
             if(event.getAction()==android.view.DragEvent.ACTION_DRAG_ENTERED)v.setAlpha(.55f);
@@ -1012,6 +1057,7 @@ public class HomeActivity extends Activity {
                 settingsUi.heading(body,"MIKAN'S HOUSE · EXPERIMENTAL");
                 settingsUi.toggle(body,"Immersive rooms","Use local room artwork and integrated surfaces; Classic stays intact",prefs.getBoolean("houseMode",false),on->{prefs.edit().putBoolean("houseMode",on).apply();showSettings();});
                 settingsUi.row(body,"Room artwork","Assign an image to any home page",this::chooseHousePage);
+                settingsUi.toggle(body,"Scenic composition","Independent Home layout; turn off for existing widget positions",prefs.getBoolean("houseComposition",true),on->{prefs.edit().putBoolean("houseComposition",on).apply();showSettings();});
                 settingsUi.note(body,"Use one portrait image containing the room and Mikan. Pages without artwork keep Classic. Existing widget positions are retained.");
                 settingsUi.wallpapers(body,prefs.getString("wallpaper","reading-nook.webp"),asset("reading-nook.webp"),asset("study-nook.webp"),name->{prefs.edit().putString("wallpaper",name).apply();showSettings();});
                 settingsUi.row(body,"Import custom wallpaper","From an image on your phone",()->pickImage(76));
