@@ -31,7 +31,9 @@ final class ArtworkHomeLayout extends ViewGroup {
     private final Paint marginPaint=new Paint(Paint.FILTER_BITMAP_FLAG);
     private final Bitmap headerTexture;
     private final View edgeFade,bottomFade;
-    private final boolean tall,briefingRoom;
+    private final boolean tall,briefingRoom,wideKitchen;
+    private int kitchenShift;
+    private static final int KITCHEN_BOARD_TOP=390,KITCHEN_BOARD_BOTTOM=1080,KITCHEN_CABINET_TOP=1590;
     private final RectF textureBounds=new RectF();
     private Shader topScrim,bottomScrim;
     private int previousHeight=-1,previousArtY=-1,previousArtBottom=-1;
@@ -43,13 +45,27 @@ final class ArtworkHomeLayout extends ViewGroup {
         Anchor(View v,int x1,int y1,int x2,int y2,boolean wrap){view=v;this.x1=x1;this.y1=y1;this.x2=x2;this.y2=y2;this.wrap=wrap;}
     }
     ArtworkHomeLayout(Context c,Drawable art,View header){this(c,art,header,false);}
-    ArtworkHomeLayout(Context c,Drawable art,View header,boolean briefingRoom){
-        super(c);this.briefingRoom=briefingRoom;this.header=header;imageW=Math.max(1,art.getIntrinsicWidth());imageH=Math.max(1,art.getIntrinsicHeight());setBackgroundColor(0xff261913);
+    ArtworkHomeLayout(Context c,Drawable art,View header,boolean briefingRoom){this(c,art,header,briefingRoom,false);}
+    ArtworkHomeLayout(Context c,Drawable art,View header,boolean briefingRoom,boolean wideKitchen){
+        super(c);this.briefingRoom=briefingRoom;this.wideKitchen=wideKitchen;this.header=header;imageW=Math.max(1,art.getIntrinsicWidth());imageH=Math.max(1,art.getIntrinsicHeight());setBackgroundColor(0xff261913);
         tall=HouseArtworkProfile.isTall(imageW,imageH);
         roomViewport=new FrameLayout(c);roomViewport.setClipChildren(true);roomViewport.setClipToPadding(true);
         roomLayer=new SceneLayer(c);roomViewport.addView(roomLayer,new FrameLayout.LayoutParams(-1,-1));
         addView(roomViewport,new LayoutParams(-1,-1));
-        image=new ImageView(c);image.setImageDrawable(art);image.setScaleType(ImageView.ScaleType.FIT_XY);
+        image=new ImageView(c){
+            @Override protected void onDraw(Canvas canvas){
+                if(!ArtworkHomeLayout.this.wideKitchen||kitchenShift<=0){super.onDraw(canvas);return;}
+                int[] cuts={0,KITCHEN_BOARD_TOP,KITCHEN_BOARD_BOTTOM,KITCHEN_CABINET_TOP,1849};
+                for(int i=0;i<cuts.length-1;i++){
+                    int srcTop=rawY(cuts[i]),srcBottom=rawY(cuts[i+1]);
+                    int dstTop=y(cuts[i]),dstBottom=y(cuts[i+1]);
+                    if(srcBottom<=srcTop||dstBottom<=dstTop)continue;
+                    canvas.save();canvas.clipRect(0,dstTop,getWidth(),dstBottom);
+                    canvas.translate(0,dstTop);canvas.scale(1,(dstBottom-dstTop)/(float)(srcBottom-srcTop));canvas.translate(0,-srcTop);
+                    super.onDraw(canvas);canvas.restore();
+                }
+            }
+        };image.setImageDrawable(art);image.setScaleType(ImageView.ScaleType.FIT_XY);
         image.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);roomLayer.addView(image,new LayoutParams(-1,-1));
         headerTexture=tall?null:blurredTop(art);
         edgeFade=new View(c);edgeFade.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
@@ -104,7 +120,12 @@ final class ArtworkHomeLayout extends ViewGroup {
     }
     private int dp(float v){return Math.round(v*getResources().getDisplayMetrics().density);}
     private int x(int x){return Math.round(x*artW/(briefingRoom?832f:REF_W));}
-    private int y(int y){return Math.round((briefingRoom?y/1849f:HouseArtworkProfile.y(y,tall))*artH);}
+    private int rawY(int y){return Math.round((briefingRoom?y/1849f:HouseArtworkProfile.y(y,tall))*artH);}
+    private int y(int y){
+        int base=rawY(y);if(!wideKitchen||kitchenShift==0)return base;
+        float fraction=y<=KITCHEN_BOARD_TOP?0f:y<KITCHEN_BOARD_BOTTOM?(y-KITCHEN_BOARD_TOP)/(float)(KITCHEN_BOARD_BOTTOM-KITCHEN_BOARD_TOP):y<=KITCHEN_CABINET_TOP?1f:Math.max(0f,(1849-y)/(float)(1849-KITCHEN_CABINET_TOP));
+        return base-Math.round(kitchenShift*fraction);
+    }
     private void exact(View v,int w,int h){v.measure(MeasureSpec.makeMeasureSpec(Math.max(0,w),MeasureSpec.EXACTLY),MeasureSpec.makeMeasureSpec(Math.max(0,h),MeasureSpec.EXACTLY));}
     @Override protected void onMeasure(int ws,int hs){
         int w=MeasureSpec.getSize(ws),h=MeasureSpec.getSize(hs);
@@ -117,13 +138,19 @@ final class ArtworkHomeLayout extends ViewGroup {
         float scale=Math.min(safeW/(float)imageW,available/(float)imageH);
         artW=Math.round(imageW*scale);artH=Math.round(imageH*scale);
         artX=insetL+(safeW-artW)/2;artY=tall?(h-artH)/2:insetT+headerH+(available-artH)/2;
-        exact(roomViewport,w,h);
+        kitchenShift=0;
         if(footer!=null){
             int fw=Math.max(0,safeW-dp(32));
             int fh=Math.min(Math.round(fw*HouseFooter.HEIGHT/(float)HouseFooter.WIDTH),Math.max(0,safeH-headerH));
             footerLeft=insetL+(safeW-fw)/2;footerTop=Math.max(insetT+headerH,h-insetB-dp(26)-fh);
             exact(footer,fw,fh);
+            if(wideKitchen){
+                int needed=Math.max(0,artY+rawY(1572)-footerTop+dp(5));
+                int cap=Math.round((rawY(KITCHEN_BOARD_BOTTOM)-rawY(KITCHEN_BOARD_TOP))*.33f);
+                kitchenShift=Math.min(needed,cap);
+            }
         }
+        image.invalidate();roomLayer.forceLayout();roomViewport.forceLayout();exact(roomViewport,w,h);
         setMeasuredDimension(w,h);
     }
     private void drawRoom(Canvas canvas,int width,int height){

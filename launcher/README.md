@@ -1,5 +1,9 @@
 # Mikan Launcher
 
+## v1.10.1 — full-width Kitchen artwork
+
+Replace the Meal Planner room image with the new stacked blank 9:20 kitchen artwork, then enable Appearance > Full-width kitchen artwork (keep Artwork-aligned Kitchen enabled). Larger menu and seven-row parchment, full labels, centered serif heading and shared existing Feast data/actions. Kitchen-only artwork mapping compresses the blank board if needed to keep the intact parchment above the fixed shared dock. Old side-by-side profile retained when the toggle is off. v1.10.0 CI passed and owner observed working tabs/overview but cramped space. New build/device validation pending.
+
 ## v1.10.0 — illustrated Kitchen room
 
 Import the approved blank 9:20 kitchen illustration on the Heroes' Feast page under Appearance > Room artwork, and enable Artwork-aligned Kitchen with Immersive rooms, Scenic composition and Shared illustrated dock. The same FeastPanel snapshot drives compact live menu tabs and a separate seven-day parchment overview of the selected week. Existing grocery actions, coffee picks, baby filters and recipe links remain; tap a meal to open it or hold for its full name. No new backend, login or assets. Smaller controls and scrolling are necessary on the narrow board; device fit and interaction verification pending. v1.9.4 CI passed; cube device behavior not explicitly confirmed.

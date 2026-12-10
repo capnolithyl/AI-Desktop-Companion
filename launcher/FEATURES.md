@@ -1,6 +1,6 @@
 # Mikan Launcher — living feature reference
 
-**Source baseline:** v1.10.0 (versionCode 100), illustrated Kitchen room, 2026-12-10.
+**Source baseline:** v1.10.1 (versionCode 101), full-width Kitchen artwork, 2026-12-10.
 **Development:** [PR #117](https://github.com/capnolithyl/AI-Desktop-Companion/pull/117), branch `feature/mikan-launcher-v01`. Check current branch and Gradle version before changing this document.
 **Purpose:** a free, personal, offline-first Android launcher inspired by the Mikan OS home-screen mockup. Separate from Pocket Mikan, desktop Mikan and the NAS. This document tracks the launcher only.
 
@@ -71,6 +71,10 @@ v1.9.3 APK CI passed; owner screenshot approves Briefing appearance and restored
 ## v1.10.0 — illustrated Kitchen room
 
 v1.9.4 APK CI passed; actual cube transition device behavior remains unconfirmed. New opt-in Artwork-aligned Kitchen uses the approved blank 9:20 kitchen scene on the non-Home page containing Heroes' Feast. Requires Immersive rooms, Scenic composition and Shared illustrated dock, no other page widgets/shortcuts and 3–5 dock slots. Direct 832×1849 reference anchors place a compact transparent wooden menu on the right and a separate parchment weekly overview below. Existing FeastPanel/FeastClient snapshot, selected week, serialized refresh, encrypted session, grocery check actions, coffee suggestion, baby age filtering and website links retained. Compact Week/List/Coffee/Inn labels retain full accessibility descriptions; scrollable menu content, seven-day parchment with today highlight, explicit loading/stale states, tappable recipe/plan links and hold to read long meal names. Clipboard follows selected week across tabs; no meal completion checkboxes or fabricated data. Character/header open companion, shared footer and cube face reused. No backend change, duplicate fetch, new permission, dependency or bundled art. Toggle included in backup; manual art import. Small native controls are a compromise for the narrow board; device fit, scroll, links, grocery action and transitions require validation. Classic and Home/Briefing layouts unchanged. New build pending.
+
+## v1.10.1 — full-width Kitchen artwork
+
+v1.10.0 CI passed; owner screenshots show live four tabs and persistent meal overview, but narrow board and clipped Sunday. Owner approved revised stacked 9:20 artwork. New optional Full-width kitchen artwork profile (off until replacement imported; old profile retained) anchors menu and parchment across almost the full width, restores full tab/action labels, larger serif text, centered heading, wider meal names and seven ruled rows with today highlight. A kitchen-only piecewise vertical mapping compresses the blank board as needed (capped at one third), shifts the intact parchment upward and expands bottom cabinetry to keep the shared dock clear without stretching character or parchment; same transform for art and native controls. On unusually short screens the cap may still leave overlap; device fit pending. Cached plan marked in heading, no completion checkboxes. Existing snapshot/auth/refresh, links, grocery operations and age filters unchanged. No recipe image support in current snapshot; thumbnails not added. Toggle backed up; manual import; no changes to Home, Briefing, Classic, cube or dock. New CI pending.
 
 ## 1. Home, navigation and apps
 
