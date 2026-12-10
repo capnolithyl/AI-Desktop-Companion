@@ -1,6 +1,6 @@
 # Mikan Launcher — living feature reference
 
-**Source baseline:** v1.11.2 (versionCode 105), Workshop calendar reading order, 2026-12-10.
+**Source baseline:** v1.12.0 (versionCode 106), illustrated Cinema room, 2026-12-10.
 **Development:** [PR #117](https://github.com/capnolithyl/AI-Desktop-Companion/pull/117), branch `feature/mikan-launcher-v01`. Check current branch and Gradle version before changing this document.
 **Purpose:** a free, personal, offline-first Android launcher inspired by the Mikan OS home-screen mockup. Separate from Pocket Mikan, desktop Mikan and the NAS. This document tracks the launcher only.
 
@@ -92,7 +92,11 @@ Workshop-only calendar uses nine measured artwork rules, with a heading and two 
 
 ## v1.11.2 — Workshop calendar reading order
 
-Owner feedback: v1.11.1 ruled spacing is improved, but the lighter date above each bold event makes grouping ambiguous. Workshop-only event title now appears first in bold serif, with italic date/time underneath. Existing nine ruled baselines, four-entry capacity, fitting/ellipsis, and title privacy remain; final date line reserves the castle safe area instead of the title. Accessibility description follows visual reading order. Classic calendar and all other rooms are unchanged. No new art, settings, permissions or data access. New CI and device validation pending.
+Owner feedback: v1.11.1 ruled spacing is improved, but the lighter date above each bold event makes grouping ambiguous. Workshop-only event title now appears first in bold serif, with italic date/time underneath. Existing nine ruled baselines, four-entry capacity, fitting/ellipsis, and title privacy remain; final date line reserves the castle safe area instead of the title. Accessibility description follows visual reading order. Classic calendar and all other rooms are unchanged. No new art, settings, permissions or data access. CI run 48648967600 passed; owner screenshot confirms title-first grouping and approves Workshop readability.
+
+## v1.12.0 — illustrated Cinema room
+
+Optional Artwork-aligned Cinema uses the approved blank 9:20 theater art imported on the Cinema-only non-Home page, with Immersive rooms, Scenic composition and Shared illustrated dock enabled. A direct 832×1849 coordinate anchor fits the left marquee below launcher chrome and above its decorative corners. Warm serif/amber tabs, library filter, Surprise me and inline refresh; no persistent heading/sync subtitle or empty placeholder rows. Loading, errors, stale, disconnected and empty states remain visible as text; refresh state also accessible through tooltip/description. Actual posters, titles, episode metadata and continue progress use existing Jellyfin data with compact rows and bounded scrolling; pagination retained for more than three results, Open Jellyfin fixed below. Character opens companion; shared dock and cube layer reused. Existing account, HTTPS, encrypted session, cache, refresh cadence, detail links, optional remarks and privacy unchanged. No watchlist, native playback, bundled art or new permissions; Classic and other rooms unchanged. Setting backed up; manual image import required. Narrow board may require scrolling and truncate long titles at two lines; layout, touch targets, filters, navigation and links need device verification. New APK CI pending.
 
 ## 1. Home, navigation and apps
 

@@ -28,14 +28,14 @@ final class CinemaPanel {
     private CinemaClient.Result result;
     private int tab,page;
     private String library,status="";
-    private boolean busy,closed,failed;
+    private boolean busy,closed,failed,artwork;
     private long lastAttempt=-1;
     CinemaPanel(Activity a,SharedPreferences p){
         activity=a;prefs=p;client=new CinemaClient(p);
         tab=Math.max(0,Math.min(3,p.getInt("cinemaTab",0)));library=p.getString("cinemaLibrary","");if(!CinemaRules.id(library))library="";
     }
     boolean connected(){return !CinemaRules.base(prefs.getString("cinemaBase","")).isEmpty()&&prefs.contains("cinemaSessionEncrypted");}
-    void detach(){card=null;}
+    void detach(){card=null;artwork=false;}
     void close(){closed=true;card=null;worker.shutdownNow();}
     void tick(boolean relevant){
         if(closed||busy||!relevant||!connected())return;
@@ -111,7 +111,13 @@ final class CinemaPanel {
         if(url.isEmpty()){connection();return;}
         try{activity.startActivity(new Intent(Intent.ACTION_VIEW,Uri.parse(url)).addCategory(Intent.CATEGORY_BROWSABLE));}catch(RuntimeException e){Toast.makeText(activity,"No browser available.",Toast.LENGTH_SHORT).show();}
     }
-    View view(){card=vertical();card.setPadding(dp(12),dp(10),dp(12),dp(10));GradientDrawable bg=new GradientDrawable(GradientDrawable.Orientation.TL_BR,new int[]{0xff4b3349,0xff33242f,0xff251e29});bg.setCornerRadius(dp(22));bg.setStroke(dp(1),0xff956b8e);card.setBackground(MikanTheme.house(activity)?MikanTheme.houseSurface(activity,22):bg);render();return card;}
+    View view(){artwork=false;card=vertical();card.setPadding(dp(12),dp(10),dp(12),dp(10));GradientDrawable bg=new GradientDrawable(GradientDrawable.Orientation.TL_BR,new int[]{0xff4b3349,0xff33242f,0xff251e29});bg.setCornerRadius(dp(22));bg.setStroke(dp(1),0xff956b8e);card.setBackground(MikanTheme.house(activity)?MikanTheme.houseSurface(activity,22):bg);render();return card;}
+    View artworkView(){artwork=true;card=vertical();card.setPadding(dp(1),dp(1),dp(1),dp(1));render();return card;}
+    private TextView cinemaInk(String label,int size,int color,boolean bold){
+        TextView v=text(label,size,color,bold);
+        if(artwork)v.setTypeface(Typeface.create("serif",bold?Typeface.BOLD:Typeface.NORMAL));
+        return v;
+    }
     private int dp(float n){return Math.round(n*activity.getResources().getDisplayMetrics().density);}
     private LinearLayout vertical(){LinearLayout l=new LinearLayout(activity);l.setOrientation(LinearLayout.VERTICAL);return l;}
     private LinearLayout horizontal(){LinearLayout l=new LinearLayout(activity);l.setGravity(Gravity.CENTER_VERTICAL);return l;}
@@ -123,7 +129,7 @@ final class CinemaPanel {
     private void weight(LinearLayout parent,View v){LinearLayout.LayoutParams p=new LinearLayout.LayoutParams(0,-2,1);p.setMargins(dp(2),0,dp(2),0);parent.addView(v,p);}
     private void gap(int n){card.addView(new View(activity),new LinearLayout.LayoutParams(1,dp(n)));}
     private void render(){
-        if(card==null)return;int scrollY=WidgetBody.position(card);card.removeAllViews();
+        if(card==null)return;if(artwork){renderArtwork();return;}int scrollY=WidgetBody.position(card);card.removeAllViews();
         LinearLayout header=horizontal(),heading=vertical();TextView title=text("Mikan Cinema ♡",17,CREAM,true);title.setSingleLine(true);title.setEllipsize(TextUtils.TruncateAt.END);heading.addView(title);
         String state=busy?"Checking the library…":failed?status:!connected()?"Connect your Jellyfin server":fresh()?"Your little cinema · synced":"Last fetched · refresh";
         TextView sub=text(state,11,failed?0xffff9c86:MUTED,false);sub.setSingleLine(true);sub.setEllipsize(TextUtils.TruncateAt.END);sub.setContentDescription(state);heading.addView(sub);header.addView(heading,new LinearLayout.LayoutParams(0,-2,1));
@@ -145,23 +151,70 @@ final class CinemaPanel {
         TextView link=action(connected()?"Open Jellyfin ↗":"Connect Jellyfin",connected()?"Open Jellyfin in browser":"Connect your Jellyfin server",true,()->{if(connected())open(null,result==null?"":result.server);else connection();});link.setEnabled(!busy);card.addView(link);
         WidgetBody.wrap(card,6,3,scrollY,true);
     }
+    private TextView marqueeAction(String label,String description,boolean active,Runnable run){
+        TextView b=cinemaInk(label,11,active?CREAM:PEACH,true);b.setGravity(Gravity.CENTER);b.setMinHeight(dp(32));b.setPadding(dp(2),dp(2),dp(2),dp(2));
+        b.setSingleLine(true);b.setEllipsize(TextUtils.TruncateAt.END);
+        b.setBackground(new RippleDrawable(ColorStateList.valueOf(0x44ffbf88),surface(active?0x997e421d:0x443d2218,active?0xffffb96d:0x886d4228,7),null));
+        b.setContentDescription(description);b.setFocusable(true);b.setOnClickListener(v->run.run());b.setEnabled(!busy);return b;
+    }
+    private void marqueeWeight(LinearLayout parent,View v){
+        LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(0,-2,1);lp.setMargins(dp(1),0,dp(1),0);parent.addView(v,lp);
+    }
+    private void renderArtwork(){
+        int scrollY=WidgetBody.position(card);card.removeAllViews();
+        LinearLayout tabs=horizontal();
+        for(int i=0;i<4;i++){
+            final int index=i;TextView b=marqueeAction(TABS[i],"Show "+TABS[i],tab==i,()->select(index));
+            b.setTextSize(10);b.setAutoSizeTextTypeUniformWithConfiguration(8,10,1,android.util.TypedValue.COMPLEX_UNIT_SP);marqueeWeight(tabs,b);
+        }
+        card.addView(tabs);gap(4);
+        LinearLayout filter=horizontal();
+        TextView lib=marqueeAction("▾ "+libraryName(),"Filter video libraries",false,this::chooseLibrary);marqueeWeight(filter,lib);
+        TextView shuffle=marqueeAction("⤨ Surprise me","Find random unwatched media",tab==4,()->select(4));shuffle.setTextSize(10);marqueeWeight(filter,shuffle);
+        String state=busy?"Checking the library…":failed?status:!connected()?"Connect your Jellyfin server":fresh()?"Refresh Jellyfin · synced":"Last fetched · refresh";
+        TextView reload=marqueeAction(busy?"…":"↻",state,false,()->refresh(true));reload.setTextSize(17);reload.setTooltipText(state);
+        if(failed)reload.setTextColor(0xffff9c86);filter.addView(reload,new LinearLayout.LayoutParams(dp(30),dp(32)));
+        card.addView(filter);gap(4);
+        boolean valid=matching();int count=valid?result.items.size():0;
+        int pages=Math.max(1,(count+2)/3);
+        if(busy||failed||!connected()||(valid&&!fresh())||!valid||count==0){
+            String message=busy?"Checking the library…":failed?status:!connected()?"Connect Jellyfin to get started ♡":!valid?"Refresh to load your media":count==0?"Nothing in this view yet ♡":"Last fetched · refresh";
+            TextView note=cinemaInk(message,11,failed?0xffff9c86:0xffe4b99a,false);note.setPadding(dp(3),dp(4),dp(3),dp(4));card.addView(note);
+        }
+        for(int i=0;i<3;i++){
+            int index=page*3+i;
+            if(valid&&index<count){card.addView(mediaRow(result.items.get(index),""),new LinearLayout.LayoutParams(-1,-2));gap(3);}
+        }
+        int footerCount=1;
+        if(pages>1){
+            LinearLayout pagination=horizontal();
+            TextView prev=marqueeAction("‹","Previous media",false,()->setPage(page-1));prev.setEnabled(!busy&&valid&&page>0);prev.setAlpha(prev.isEnabled()?1f:.35f);pagination.addView(prev,new LinearLayout.LayoutParams(dp(32),dp(32)));
+            TextView countLabel=cinemaInk((page+1)+" / "+pages,11,0xffe4b99a,true);countLabel.setGravity(Gravity.CENTER);pagination.addView(countLabel,new LinearLayout.LayoutParams(0,-2,1));
+            TextView next=marqueeAction("›","Next media",false,()->setPage(page+1));next.setEnabled(!busy&&valid&&page+1<pages);next.setAlpha(next.isEnabled()?1f:.35f);pagination.addView(next,new LinearLayout.LayoutParams(dp(32),dp(32)));
+            card.addView(pagination);gap(3);footerCount+=2;
+        }
+        TextView link=marqueeAction(connected()?"Open Jellyfin ↗":"Connect Jellyfin",connected()?"Open Jellyfin in browser":"Connect your Jellyfin server",true,()->{if(connected())open(null,result==null?"":result.server);else connection();});
+        card.addView(link);
+        WidgetBody.wrap(card,4,footerCount,scrollY,false);
+        WidgetBody body=WidgetBody.bodyOf(card);if(body!=null)body.setOverScrollMode(View.OVER_SCROLL_IF_CONTENT_SCROLLS);
+    }
     private View mediaRow(CinemaClient.Item item,String placeholder){
         // Fixed row height for all tabs, placeholders and long titles; scale for accessibility.
-        int rowHeight=Math.max(dp(100),dp(96*activity.getResources().getConfiguration().fontScale));
-        LinearLayout row=horizontal();row.setPadding(dp(6),dp(4),dp(8),dp(4));row.setMinimumHeight(rowHeight);row.setBackground(surface(0xff392b3c,0xff594259,13));
-        FrameLayout poster=new FrameLayout(activity);poster.setBackground(surface(0xff514052,0,9));poster.setClipToOutline(true);
+        int rowHeight=artwork?Math.max(dp(75),dp(72*activity.getResources().getConfiguration().fontScale)):Math.max(dp(100),dp(96*activity.getResources().getConfiguration().fontScale));
+        LinearLayout row=horizontal();row.setPadding(dp(artwork?3:6),dp(4),dp(artwork?3:8),dp(4));row.setMinimumHeight(rowHeight);row.setBackground(artwork?surface(0x443b2018,0x557e4a2e,7):surface(0xff392b3c,0xff594259,13));
+        FrameLayout poster=new FrameLayout(activity);poster.setBackground(surface(artwork?0xff513123:0xff514052,0,artwork?5:9));poster.setClipToOutline(true);
         android.graphics.Bitmap art=item==null||result==null?null:result.art.get(item.image);
         if(art!=null){ImageView img=new ImageView(activity);img.setScaleType(ImageView.ScaleType.CENTER_CROP);img.setImageBitmap(art);poster.addView(img,new FrameLayout.LayoutParams(-1,-1));}
-        else{TextView mark=text("▷",25,PURPLE,true);mark.setGravity(Gravity.CENTER);poster.addView(mark,new FrameLayout.LayoutParams(-1,-1));}
-        row.addView(poster,new LinearLayout.LayoutParams(dp(58),rowHeight-dp(8)));
-        LinearLayout copy=vertical();copy.setGravity(Gravity.CENTER_VERTICAL);copy.setPadding(dp(10),0,dp(5),0);
-        TextView name=text(item==null?placeholder:item.name,14,item==null?MUTED:CREAM,true);name.setLines(2);name.setGravity(Gravity.CENTER_VERTICAL);name.setEllipsize(TextUtils.TruncateAt.END);copy.addView(name);
+        else{TextView mark=text("▷",25,artwork?PEACH:PURPLE,true);mark.setGravity(Gravity.CENTER);poster.addView(mark,new FrameLayout.LayoutParams(-1,-1));}
+        row.addView(poster,new LinearLayout.LayoutParams(dp(artwork?44:58),rowHeight-dp(8)));
+        LinearLayout copy=vertical();copy.setGravity(Gravity.CENTER_VERTICAL);copy.setPadding(dp(artwork?5:10),0,dp(artwork?2:5),0);
+        TextView name=cinemaInk(item==null?placeholder:item.name,artwork?12:14,item==null?MUTED:CREAM,true);if(artwork)name.setMaxLines(2);else name.setLines(2);name.setGravity(Gravity.CENTER_VERTICAL);name.setEllipsize(TextUtils.TruncateAt.END);copy.addView(name);
         String description=item==null?" ":item.detail;
         if(item!=null&&tab==0&&item.left>=0)description=item.left+" min left · "+description;
-        TextView detail=text(description,11,MUTED,false);detail.setSingleLine(true);detail.setEllipsize(TextUtils.TruncateAt.END);copy.addView(detail);
-        ProgressBar progress=new ProgressBar(activity,null,android.R.attr.progressBarStyleHorizontal);progress.setMax(100);progress.setProgress(item==null?0:item.progress);progress.setProgressTintList(ColorStateList.valueOf(PEACH));progress.setProgressBackgroundTintList(ColorStateList.valueOf(0xff655064));LinearLayout.LayoutParams pp=new LinearLayout.LayoutParams(-1,dp(5));pp.topMargin=dp(5);copy.addView(progress,pp);progress.setVisibility(item!=null&&tab==0?View.VISIBLE:View.INVISIBLE);
+        TextView detail=cinemaInk(description,artwork?9:11,artwork?0xffe4b99a:MUTED,false);if(artwork)detail.setMaxLines(2);else detail.setSingleLine(true);detail.setEllipsize(TextUtils.TruncateAt.END);copy.addView(detail);
+        ProgressBar progress=new ProgressBar(activity,null,android.R.attr.progressBarStyleHorizontal);progress.setMax(100);progress.setProgress(item==null?0:item.progress);progress.setProgressTintList(ColorStateList.valueOf(PEACH));progress.setProgressBackgroundTintList(ColorStateList.valueOf(artwork?0xff68402d:0xff655064));LinearLayout.LayoutParams pp=new LinearLayout.LayoutParams(-1,dp(5));pp.topMargin=dp(5);copy.addView(progress,pp);progress.setVisibility(item!=null&&tab==0?View.VISIBLE:artwork?View.GONE:View.INVISIBLE);
         row.addView(copy,new LinearLayout.LayoutParams(0,-2,1));
-        TextView arrow=text(item==null?" ":"↗",16,PURPLE,true);row.addView(arrow,new LinearLayout.LayoutParams(dp(20),-2));
+        TextView arrow=text(item==null?" ":"↗",artwork?13:16,artwork?PEACH:PURPLE,true);row.addView(arrow,new LinearLayout.LayoutParams(dp(artwork?14:20),-2));
         if(item!=null){row.setContentDescription(item.name+", "+description+", open in Jellyfin");row.setFocusable(true);row.setOnClickListener(v->open(item.id,result==null?"":result.server));}
         return row;
     }
