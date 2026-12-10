@@ -111,7 +111,7 @@ final class CinemaPanel {
         if(url.isEmpty()){connection();return;}
         try{activity.startActivity(new Intent(Intent.ACTION_VIEW,Uri.parse(url)).addCategory(Intent.CATEGORY_BROWSABLE));}catch(RuntimeException e){Toast.makeText(activity,"No browser available.",Toast.LENGTH_SHORT).show();}
     }
-    View view(){card=vertical();card.setPadding(dp(12),dp(10),dp(12),dp(10));GradientDrawable bg=new GradientDrawable(GradientDrawable.Orientation.TL_BR,new int[]{0xff4b3349,0xff33242f,0xff251e29});bg.setCornerRadius(dp(22));bg.setStroke(dp(1),0xff956b8e);card.setBackground(bg);render();return card;}
+    View view(){card=vertical();card.setPadding(dp(12),dp(10),dp(12),dp(10));GradientDrawable bg=new GradientDrawable(GradientDrawable.Orientation.TL_BR,new int[]{0xff4b3349,0xff33242f,0xff251e29});bg.setCornerRadius(dp(22));bg.setStroke(dp(1),0xff956b8e);card.setBackground(MikanTheme.house(activity)?MikanTheme.houseSurface(activity,22):bg);render();return card;}
     private int dp(float n){return Math.round(n*activity.getResources().getDisplayMetrics().density);}
     private LinearLayout vertical(){LinearLayout l=new LinearLayout(activity);l.setOrientation(LinearLayout.VERTICAL);return l;}
     private LinearLayout horizontal(){LinearLayout l=new LinearLayout(activity);l.setGravity(Gravity.CENTER_VERTICAL);return l;}

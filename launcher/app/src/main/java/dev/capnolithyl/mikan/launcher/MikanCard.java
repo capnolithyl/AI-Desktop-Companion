@@ -87,6 +87,7 @@ final class MikanCard {
         setRemark(null);
     }
     View view(){return root;}
+    void useScene(){picture.setVisibility(View.INVISIBLE);root.setBackground(null);root.setElevation(0);root.setClipToOutline(false);}
     void embed(){root.setBackground(null);root.setElevation(0);root.setClipToOutline(false);root.setMinimumHeight(0);}
     /** Fit the character and copy into the actual grid rectangle, not an
      * intrinsic 172dp card inside a ScrollView. Section mode remains natural. */

@@ -100,6 +100,9 @@ public class HomeActivity extends Activity {
     private boolean checkingWeb;
     private HomeFolders folders;
     private int homePage=0;
+    private boolean houseSceneActive;
+    boolean houseSceneActive(){return houseSceneActive;}
+    private HouseScenes houseScenes(){return new HouseScenes(this,prefs);}
     private boolean editingHome,editingMixed;
     private int mixedScrollY;
     private ScrollView mixedScroll;
@@ -271,16 +274,19 @@ public class HomeActivity extends Activity {
     }
     private Drawable homeWallpaper(){String name=prefs.getString("wallpaper","reading-nook.webp");Drawable d="custom".equals(name)?wallpaperArt.get():asset(name);return d!=null?d:asset("reading-nook.webp");}
     private void createPage(){createPage(false);}
-    private void createPage(boolean compactHome){
+    private void createPage(boolean compactHome){createPage(compactHome,false);}
+    private void createPage(boolean compactHome,boolean sceneAllowed){
+        Drawable scene=sceneAllowed&&prefs.getBoolean("houseMode",false)?houseScenes().art(homePage):null;
+        houseSceneActive=scene!=null;
         final int top=compactHome?5:10,bottom=compactHome?4:10;
         driveVisible=false;resetPageGesture();pageMotion.finish();homeScroll=null;homeViewport=null;
         nativeWidgets.detach();tasks.detach();briefing.detach();contacts.detach();feast.detach();cinema.detach();beholder.detach();chatGpt.detach();
         closeQuickSearch();mixedScroll=null;mixedGrid=null;results=null;drawerAdapter=null;drawerIndex=null;drawerSortButton=null;drawerCategoryButton=null;systemStats=null;deviceBattery=null;deviceMemory=null;deviceCharge=null;handler.removeCallbacks(statsRefresh);
         badgeViews.clear();music=null;mikanCard=null;workDashboard=null;clock=null;date=null;greeting=null;ampm=null;dashboard.detach();
         root=new FrameLayout(this);root.setBackgroundColor(0xff191417);
-        ImageView bg=new ImageView(this);bg.setScaleType(ImageView.ScaleType.CENTER_CROP);bg.setImageDrawable(homeWallpaper());
+        ImageView bg=new ImageView(this);bg.setScaleType(ImageView.ScaleType.CENTER_CROP);bg.setImageDrawable(houseSceneActive?scene:homeWallpaper());
         root.addView(bg,new FrameLayout.LayoutParams(-1,-1));
-        View shade=new View(this);shade.setBackground(new GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM,new int[]{0xb0191417,0x80221a1a,0xe0191417}));
+        View shade=new View(this);shade.setBackground(new GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM,houseSceneActive?new int[]{0x70191417,0x15221a1a,0x80191417}:new int[]{0xb0191417,0x80221a1a,0xe0191417}));
         root.addView(shade,new FrameLayout.LayoutParams(-1,-1));
         page=vertical();page.setPadding(dp(16),dp(top),dp(16),dp(bottom));
         root.addView(page,new FrameLayout.LayoutParams(-1,-1));
@@ -362,7 +368,7 @@ public class HomeActivity extends Activity {
         boolean mixed=prefs.getBoolean("mixedHome",false);
         boolean compactSpacing=prefs.getBoolean("compactHomeSpacing",true);
         long buildStarted=android.os.SystemClock.elapsedRealtime();
-        drawer=false;settings=false;search=null;results=null;homePage=Math.max(0,Math.min(homePage,pageCount()-1));createPage(compactSpacing);
+        drawer=false;settings=false;search=null;results=null;homePage=Math.max(0,Math.min(homePage,pageCount()-1));createPage(compactSpacing,!editingMixed);
         LinearLayout header=horizontal();
         TextView brand=text("Mikan OS",15,CREAM,true);
         ImageView mark=new ImageView(this);mark.setImageDrawable(new MikanMark(MikanMark.CAT,PEACH));LinearLayout.LayoutParams markParams=new LinearLayout.LayoutParams(dp(23),dp(23));markParams.rightMargin=dp(7);header.addView(mark,markParams);
@@ -436,15 +442,17 @@ public class HomeActivity extends Activity {
         }
         if(!mixed)for(NativeWidgets.Entry entry:nativeWidgets.onPage(homePage+1))appendNativeWidget(body,entry,false);
         int dockCount=prefs.getInt("dockCount",5);ArrayList<App> pinned=new ArrayList<>();for(String key:favorites){App app=find(key);if(app!=null)pinned.add(app);}
-        LinearLayout dock=horizontal();dock.setOnLongClickListener(v->{openHomeEditor();return true;});dock.setPadding(0,dp(compactSpacing?1:3),0,dp(compactSpacing?1:3));if(!prefs.getBoolean("floatingDock",true)){dock.setBackground(panelShape(24));dock.setElevation(dp(2));}
+        LinearLayout dock=horizontal();dock.setOnLongClickListener(v->{openHomeEditor();return true;});dock.setPadding(0,dp(compactSpacing?1:3),0,dp(compactSpacing?1:3));if(!houseSceneActive&&!prefs.getBoolean("floatingDock",true)){dock.setBackground(panelShape(24));dock.setElevation(dp(2));}
         for(int i=0;i<dockCount;i++){
             App item=prefs.contains("homeSlotsV1")?(i<favorites.size()?find(favorites.get(i)):null):(i<pinned.size()?pinned.get(i):null);
             final int dockSlot=i;
             if(item!=null){View cell=tile(item,false);if(editingMixed){cell.setOnClickListener(v->chooseDockSlot(dockSlot));cell.setOnLongClickListener(v->{chooseDockSlot(dockSlot);return true;});cell.setOnDragListener(null);}dock.addView(cell,new LinearLayout.LayoutParams(0,-2,1));}
             else{View blank=new View(this);if(editingMixed)blank.setOnClickListener(v->chooseDockSlot(dockSlot));blank.setOnLongClickListener(v->{openHomeEditor();return true;});dock.addView(blank,new LinearLayout.LayoutParams(0,dp(56),1));}
         }
+        LinearLayout footer=houseSceneActive?vertical():page;
+        if(houseSceneActive){footer.setBackground(MikanTheme.houseSurface(this,24));footer.setPadding(dp(4),dp(3),dp(4),dp(3));page.addView(footer,new LinearLayout.LayoutParams(-1,-2));}
         LinearLayout nav=horizontal();nav.setGravity(Gravity.CENTER);int count=pageCount();
-        if(spatialPages()){page.addView(spatialNavigation());gap(page,compactSpacing?1:4);}
+        if(spatialPages()){footer.addView(spatialNavigation());gap(footer,compactSpacing?1:4);}
         else if(count>1){
         LinearLayout dots=horizontal();dots.setGravity(Gravity.CENTER);
         if(count>8){
@@ -460,9 +468,9 @@ public class HomeActivity extends Activity {
             hit.setOnClickListener(v->goToPage(target));
         }
         nav.addView(dots,new LinearLayout.LayoutParams(-2,dp(36)));
-        page.addView(nav);gap(page,compactSpacing?1:4);}
-        page.addView(dock);gap(page,compactSpacing?3:7);
-        if(editingMixed)page.addView(action("Manage pages & apps",this::openPageManager),new LinearLayout.LayoutParams(-1,dp(50)));else page.addView(searchBar(),new LinearLayout.LayoutParams(-1,dp(50)));
+        footer.addView(nav);gap(footer,compactSpacing?1:4);}
+        footer.addView(dock);gap(footer,compactSpacing?3:7);
+        if(editingMixed)footer.addView(action("Manage pages & apps",this::openPageManager),new LinearLayout.LayoutParams(-1,dp(50)));else footer.addView(searchBar(),new LinearLayout.LayoutParams(-1,dp(50)));
         updateClock();perf.record("home view build",buildStarted);queueExtras();
     }
     private void startDriveObservation(){
@@ -575,7 +583,7 @@ public class HomeActivity extends Activity {
         ImageView v=new ImageView(this);v.setImageDrawable(new MikanMark(kind,PEACH));v.setScaleType(ImageView.ScaleType.FIT_CENTER);v.setPadding(dp(11),dp(11),dp(11),dp(11));v.setContentDescription(description);v.setFocusable(true);v.setBackground(MikanTheme.ripple(this,18));v.setOnClickListener(w->run.run());return v;
     }
     private View searchBar(){
-        LinearLayout bar=horizontal();bar.setBackground(MikanTheme.panel(this,26));bar.setPadding(dp(4),0,dp(4),0);
+        LinearLayout bar=horizontal();bar.setBackground(houseSceneActive?MikanTheme.houseInset(this,20):MikanTheme.panel(this,26));bar.setPadding(dp(4),0,dp(4),0);
         bar.addView(markButton(MikanMark.SEARCH,"Search installed apps",this::openAppSearch),new LinearLayout.LayoutParams(dp(42),-1));
         TextView hint=text("Find an app...",13,MUTED,false);hint.setGravity(Gravity.CENTER_VERTICAL);hint.setSingleLine(true);hint.setEllipsize(android.text.TextUtils.TruncateAt.END);hint.setOnClickListener(v->openAppSearch());bar.addView(hint,new LinearLayout.LayoutParams(0,-1,1));
         bar.addView(markButton(MikanMark.GLOBE,"Search web",()->webSearchDialog("")),new LinearLayout.LayoutParams(dp(42),-1));
@@ -1001,6 +1009,10 @@ public class HomeActivity extends Activity {
         switch(settingsSection){
             case HUB: break;
             case APPEARANCE:
+                settingsUi.heading(body,"MIKAN'S HOUSE · EXPERIMENTAL");
+                settingsUi.toggle(body,"Immersive rooms","Use local room artwork and integrated surfaces; Classic stays intact",prefs.getBoolean("houseMode",false),on->{prefs.edit().putBoolean("houseMode",on).apply();showSettings();});
+                settingsUi.row(body,"Room artwork","Assign an image to any home page",this::chooseHousePage);
+                settingsUi.note(body,"Use one portrait image containing the room and Mikan. Pages without artwork keep Classic. Existing widget positions are retained.");
                 settingsUi.wallpapers(body,prefs.getString("wallpaper","reading-nook.webp"),asset("reading-nook.webp"),asset("study-nook.webp"),name->{prefs.edit().putString("wallpaper",name).apply();showSettings();});
                 settingsUi.row(body,"Import custom wallpaper","From an image on your phone",()->pickImage(76));
                 if(wallpaperArt.get()!=null){settingsUi.artPreview(body,wallpaperArt.get(),"Custom wallpaper");settingsUi.row(body,"Use custom wallpaper",prefs.getString("wallpaper","").equals("custom")?"Selected":"Tap to apply",()->{prefs.edit().putString("wallpaper","custom").apply();showSettings();});}
@@ -1314,6 +1326,17 @@ public class HomeActivity extends Activity {
         else{if(left!=null)body.addView(left,new LinearLayout.LayoutParams(-1,-2));if(left!=null&&right!=null)gap(body,8);if(right!=null)body.addView(right,new LinearLayout.LayoutParams(-1,-2));}
     }
     @Override public void onRequestPermissionsResult(int request,String[] permissions,int[] grants){super.onRequestPermissionsResult(request,permissions,grants);if(request==DashboardCards.CALENDAR_REQUEST&&dashboard!=null){dashboard.calendarPermissionChanged();if(settings)showSettings();}}
+    private void chooseHousePage(){
+        int count=Math.min(HomePageMap.CAPACITY,Math.max(1,pageCount()));String[] labels=new String[count];
+        for(int i=0;i<count;i++)labels[i]=pageLabel(i)+(houseScenes().has(i)?" · artwork saved":" · Classic");
+        new AlertDialog.Builder(this).setTitle("Choose room").setItems(labels,(d,i)->housePageOptions(i)).setNegativeButton("Cancel",null).show();
+    }
+    private void housePageOptions(int index){
+        new AlertDialog.Builder(this).setTitle(pageLabel(index)).setItems(new String[]{"Import / replace room artwork","Remove room artwork"},(d,i)->{
+            if(i==0)pickImage(HouseScenes.IMPORT_BASE+index);
+            else new AlertDialog.Builder(this).setTitle("Remove room artwork?").setMessage("Only the locally imported room image will be removed.").setNegativeButton("Cancel",null).setPositiveButton("Remove",(dd,w)->{houseScenes().remove(index);showSettings();}).show();
+        }).setNegativeButton("Cancel",null).show();
+    }
     private void pickPortrait(){pickImage(73);}
     private void pickImage(int request){
         Intent i=new Intent(Intent.ACTION_OPEN_DOCUMENT).setType("image/*").addCategory(Intent.CATEGORY_OPENABLE);
@@ -1321,6 +1344,11 @@ public class HomeActivity extends Activity {
     }
     @Override protected void onActivityResult(int request,int result,Intent data){
         super.onActivityResult(request,result,data);
+        if(HouseScenes.isImport(request)){
+            if(result!=RESULT_OK||data==null||data.getData()==null||fileBusy)return;
+            fileBusy=true;final int index=request-HouseScenes.IMPORT_BASE;final android.net.Uri roomUri=data.getData();final HouseScenes rooms=houseScenes();
+            new Thread(()->{boolean ok=rooms.importArt(index,roomUri);runOnUiThread(()->{fileBusy=false;if(isFinishing()||isDestroyed())return;Toast.makeText(this,ok?"Room artwork saved locally ♡":"Could not read room artwork.",Toast.LENGTH_SHORT).show();if(settings)showSettings();else refreshScreen();});},"mikan-room-import").start();return;
+        }
         if(nativeWidgets.result(request,result))return;
         if(contacts.result(request,result,data))return;
         if(request==75){if(result==RESULT_OK&&data!=null){ArrayList<String> words=data.getStringArrayListExtra(android.speech.RecognizerIntent.EXTRA_RESULTS);if(words!=null&&!words.isEmpty())webSearchDialog(words.get(0));}return;}
@@ -1805,6 +1833,7 @@ public class HomeActivity extends Activity {
         for(String key:WIDGET_PAGES)if(widgetPage(key)==homePage+1){Toast.makeText(this,"Move the widgets off this page first.",Toast.LENGTH_SHORT).show();return;}
         if(!nativeWidgets.onPage(homePage+1).isEmpty()){Toast.makeText(this,"Move Android widgets off this page first.",Toast.LENGTH_SHORT).show();return;}
         nativeWidgets.removePage(homePage+1);
+        houseScenes().removePage(homePage,count);
         homeSlots.removeEmptyPage(homePage,slotCapacity());SharedPreferences.Editor changes=prefs.edit().putInt("minPages",count-1);
         if(count<=HomePageMap.CAPACITY)changes.putString("spatialMapV1",HomePageMap.resolve(prefs.getString("spatialMapV1",""),count).without(homePage));
         HomePageMap.Names names=pageNames();names.remove(homePage);changes.putString("homePageNamesV1",names.encode());
@@ -1814,6 +1843,7 @@ public class HomeActivity extends Activity {
     private void swapEditorPage(int direction){
         int other=homePage+direction;if(other<0||other>=editorPageCount())return;
         nativeWidgets.swapPages(homePage+1,other+1);
+        houseScenes().swap(homePage,other);
         homeSlots.swapPages(homePage,other,slotCapacity());SharedPreferences.Editor changes=prefs.edit().putInt("minPages",editorPageCount());
         HomePageMap.Names names=pageNames();names.swap(homePage,other);changes.putString("homePageNamesV1",names.encode());
         for(String key:WIDGET_PAGES){int value=widgetPage(key);if(value==homePage+1)changes.putInt(key,other+1);else if(value==other+1)changes.putInt(key,homePage+1);}
@@ -1870,7 +1900,7 @@ public class HomeActivity extends Activity {
     }
     private View spatialNavigation(){
         LinearLayout row=horizontal();row.setGravity(Gravity.CENTER);
-        LinearLayout pill=horizontal();pill.setGravity(Gravity.CENTER_VERTICAL);pill.setPadding(dp(8),0,dp(10),0);pill.setBackground(panelShape(14));pill.setForeground(MikanTheme.ripple(this,14));
+        LinearLayout pill=horizontal();pill.setGravity(Gravity.CENTER_VERTICAL);pill.setPadding(dp(8),0,dp(10),0);if(!houseSceneActive)pill.setBackground(panelShape(14));pill.setForeground(MikanTheme.ripple(this,14));
         HomeMapMiniature mini=new HomeMapMiniature(this,spatialMap().miniature(homePage));
         pill.addView(mini,new LinearLayout.LayoutParams(dp(30),dp(30)));
         int count=pageCount();HomePageMap.Names names=pageNames();
@@ -1978,8 +2008,8 @@ public class HomeActivity extends Activity {
     }
     /** One surface, with the original clock/weather/character actions and live data. */
     private View cozyDashboard(){
-        LinearLayout card=vertical();card.setBackground(MikanTheme.panel(this,25));card.setClipToOutline(true);
-        LinearLayout top=horizontal();top.setPadding(dp(16),dp(5),dp(12),dp(3));top.setBaselineAligned(false);
+        LinearLayout card=vertical();if(!houseSceneActive){card.setBackground(MikanTheme.panel(this,25));card.setClipToOutline(true);}
+        LinearLayout top=horizontal();if(houseSceneActive)top.setBackground(MikanTheme.houseSurface(this,22));top.setPadding(dp(16),dp(5),dp(12),dp(3));top.setBaselineAligned(false);
         card.addView(top,new LinearLayout.LayoutParams(-1,0,1.05f));
         LinearLayout time=vertical();time.setGravity(Gravity.CENTER_VERTICAL);time.setPadding(0,0,dp(5),0);top.addView(time,new LinearLayout.LayoutParams(0,-1,1));
         compactClock=true;LinearLayout clockLine=horizontal();
@@ -1989,7 +2019,7 @@ public class HomeActivity extends Activity {
         widgetLink(time,"Open clock app",()->openWidgetApp("clock"));
         View divider=new View(this);divider.setBackgroundColor(0x447f5740);top.addView(divider,new LinearLayout.LayoutParams(dp(1),dp(58)));
         top.addView(dashboard.weatherView(true),new LinearLayout.LayoutParams(0,-1,1));
-        View rule=new View(this);rule.setBackgroundColor(0x447f5740);LinearLayout.LayoutParams ruleParams=new LinearLayout.LayoutParams(-1,dp(1));ruleParams.leftMargin=dp(14);ruleParams.rightMargin=dp(14);card.addView(rule,ruleParams);
+        View rule=new View(this);rule.setBackgroundColor(0x447f5740);LinearLayout.LayoutParams ruleParams=new LinearLayout.LayoutParams(-1,dp(1));ruleParams.leftMargin=dp(14);ruleParams.rightMargin=dp(14);if(!houseSceneActive)card.addView(rule,ruleParams);
         mikanCard=createMikanCard();mikanCard.embed();
         card.addView(mikanCard.view(),new LinearLayout.LayoutParams(-1,0,1.95f));
         return card;
@@ -1997,7 +2027,8 @@ public class HomeActivity extends Activity {
     private MikanCard createMikanCard(){
         boolean dynamic=prefs.getBoolean("mikanExpressions",true);
         Drawable cutout=dynamic?null:characterArt.get();
-        return new MikanCard(this,cutout!=null?cutout:portraits.get(),cutout!=null,pocketAvailable()?"Open Pocket Mikan":"Open Mikan Web",this::openMikan,this::openRemark,dynamic?expressionArt::get:null);
+        MikanCard result=new MikanCard(this,houseSceneActive?null:cutout!=null?cutout:portraits.get(),houseSceneActive||cutout!=null,pocketAvailable()?"Open Pocket Mikan":"Open Mikan Web",this::openMikan,this::openRemark,houseSceneActive?null:dynamic?expressionArt::get:null);
+        if(houseSceneActive)result.useScene();return result;
     }
     private void refreshMikanRemark(boolean notificationAccess){
         if(mikanCard==null||!foreground||closed)return;

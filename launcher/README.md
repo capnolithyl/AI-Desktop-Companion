@@ -1,4 +1,8 @@
-# Mikan Launcher v0.11.1
+# Mikan Launcher
+
+## v1.8.0 — Mikan’s House preview
+
+Optional immersive rooms in Settings > Appearance: import one portrait scene per page, then enable Immersive rooms. Classic remains default; pages without artwork keep Classic. The room image already includes Mikan; live Mikan remarks, app icons, clock, weather and controls are rendered separately. Shared translucent surfaces and unified footer are first-pass styling, not a fixed illustrated layout. No asset bundle is shipped yet; save the Home artwork to your phone and import it. Layouts stay unchanged, image files remain local and are not included in settings backup. CI and device validation pending; remaining room art and material-specific widgets are future work.
 
 **Living reference:** [Feature inventory and verification status](FEATURES.md). Read [launcher maintenance rules](AGENTS.md) before making changes. Update the feature inventory in the same change as every launcher feature, fix or release; distinguish implementation from tested behavior.
 

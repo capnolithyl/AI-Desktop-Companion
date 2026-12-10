@@ -1,6 +1,6 @@
 # Mikan Launcher — living feature reference
 
-**Source baseline:** v1.7.9 (versionCode 85), recently installed drawer sort, 2026-11-30.
+**Source baseline:** v1.8.0 (versionCode 86), experimental Mikan’s House, 2026-12-10.
 **Development:** [PR #117](https://github.com/capnolithyl/AI-Desktop-Companion/pull/117), branch `feature/mikan-launcher-v01`. Check current branch and Gradle version before changing this document.
 **Purpose:** a free, personal, offline-first Android launcher inspired by the Mikan OS home-screen mockup. Separate from Pocket Mikan, desktop Mikan and the NAS. This document tracks the launcher only.
 
@@ -11,6 +11,10 @@
 - **Planned:** not implemented. Design targets are not current features.
 
 Build success, release publication, installation and individual feature verification are distinct. Do not promote a status without evidence.
+
+## v1.8.0 — Mikan’s House (experimental foundation)
+
+Settings > Appearance > Immersive rooms (off by default) and Room artwork import one local portrait image per logical page, with Mikan baked into the scene. Uses existing bounded PortraitStore image decoding/cache and Android document picker; no permissions, animation, network, or extra service. Missing/undecodable scene or disabled mode falls back to untouched Classic; settings, drawer, editor, Drive and lockscreen stay Classic. Imported room artwork follows page swaps/removals and not spatial cell moves; images and local mappings are excluded from portable backup, mode toggle is included. Scene pages use lighter wallpaper shade, translucent shared widget surfaces, an integrated dock/search/footer, and live Mikan text/action without duplicate portrait. Existing widget spans/positions and all controls remain; dense content can cover artwork and custom nested surfaces are not yet redesigned. Import the approved Home artwork manually; other rooms, per-widget material styling and scene-aware placement are next milestones, not shipped. Source committed; CI, APK publication and device visual/interaction/rollback checks pending.
 
 ## 1. Home, navigation and apps
 
