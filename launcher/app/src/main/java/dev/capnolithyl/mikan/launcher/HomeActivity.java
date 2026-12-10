@@ -377,7 +377,8 @@ public class HomeActivity extends Activity {
         boolean artworkKitchen=!editingMixed&&kitchenArtworkBlocker(homePage,houseArtwork)==null;
         boolean artworkWorkshop=!editingMixed&&workshopArtworkBlocker(homePage,houseArtwork)==null;
         boolean artworkCinema=!editingMixed&&cinemaArtworkBlocker(homePage,houseArtwork)==null;
-        artworkHomeActive=(!editingMixed&&homePage==0&&artworkHomeBlocker(houseArtwork)==null)||artworkBriefing||artworkKitchen||artworkWorkshop||artworkCinema;
+        boolean artworkOracle=!editingMixed&&oracleArtworkBlocker(homePage,houseArtwork)==null;
+        artworkHomeActive=(!editingMixed&&homePage==0&&artworkHomeBlocker(houseArtwork)==null)||artworkBriefing||artworkKitchen||artworkWorkshop||artworkCinema||artworkOracle;
         LinearLayout header=horizontal();
         TextView brand=text("Mikan OS",15,CREAM,true);
         ImageView mark=new ImageView(this);mark.setImageDrawable(new MikanMark(MikanMark.CAT,PEACH));LinearLayout.LayoutParams markParams=new LinearLayout.LayoutParams(dp(23),dp(23));markParams.rightMargin=dp(7);header.addView(mark,markParams);
@@ -404,7 +405,7 @@ public class HomeActivity extends Activity {
             String companionLabel=pocketAvailable()?"Open Pocket Mikan":"Open Mikan Web";
             mark.setOnClickListener(v->openMikan());mark.setFocusable(true);mark.setContentDescription(companionLabel);
             brand.setOnClickListener(v->openMikan());brand.setFocusable(true);brand.setContentDescription(companionLabel+". Hold for Home editor.");
-            if(artworkCinema)renderArtworkCinema(header);else if(artworkWorkshop)renderArtworkWorkshop(header);else if(artworkKitchen)renderArtworkKitchen(header);else if(artworkBriefing)renderArtworkBriefing(header);else renderArtworkHome(header);
+            if(artworkOracle)renderArtworkOracle(header);else if(artworkCinema)renderArtworkCinema(header);else if(artworkWorkshop)renderArtworkWorkshop(header);else if(artworkKitchen)renderArtworkKitchen(header);else if(artworkBriefing)renderArtworkBriefing(header);else renderArtworkHome(header);
             updateClock();perf.record("artwork room build",buildStarted);queueExtras();return;
         }
         page.addView(header);
@@ -621,6 +622,34 @@ public class HomeActivity extends Activity {
         int index=widgetPage("tasksPage")-1;
         String blocker=workshopArtworkBlocker(index,index<1?null:houseScenes().art(index));
         return blocker==null?"Ready: artwork renderer on "+pageLabel(index)+".":"Workshop: "+blocker;
+    }
+    private String oracleArtworkBlocker(int index,Drawable art){
+        if(!prefs.getBoolean("houseMode",false)||!prefs.getBoolean("houseComposition",true))return "Enable Immersive rooms and Scenic composition.";
+        if(!prefs.getBoolean("houseArtworkOracle",false))return "Enable Artwork-aligned Oracle.";
+        if(!prefs.getBoolean("houseSharedFooter",false))return "Enable Shared illustrated dock.";
+        if(index<=0||widgetPage("chatGptPage")!=index+1)return "Assign ChatGPT to a non-Home page.";
+        if(art==null||!HouseArtworkProfile.isTall(art.getIntrinsicWidth(),art.getIntrinsicHeight()))return "Import the blank 9:20 Oracle artwork on that page.";
+        android.content.res.Configuration c=getResources().getConfiguration();
+        if(c.orientation==android.content.res.Configuration.ORIENTATION_LANDSCAPE||c.screenWidthDp<320)return "Portrait screen at least 320 dp required.";
+        if(!nativeWidgets.onPage(index+1).isEmpty())return "Move Android widgets off Oracle.";
+        for(String key:WIDGET_PAGES)if(!"chatGptPage".equals(key)&&widgetPage(key)==index+1)return "Move "+key.replace("Page","")+" off Oracle.";
+        if(!sceneApps(index).isEmpty())return "Move app shortcuts off Oracle.";
+        int dock=prefs.getInt("dockCount",5);if(dock<3||dock>5)return "Choose three to five dock shortcuts.";
+        return null;
+    }
+    private String oracleArtworkStatus(){
+        int index=widgetPage("chatGptPage")-1;
+        String blocker=oracleArtworkBlocker(index,index<1?null:houseScenes().art(index));
+        return blocker==null?"Ready: artwork renderer on "+pageLabel(index)+".":"Oracle: "+blocker;
+    }
+    private void renderArtworkOracle(LinearLayout header){
+        ArtworkHomeLayout scene=installArtworkScene(header,true);
+        // Blank Oracle reference, 832 x 1849: keep clear of celestial crest,
+        // gilded frame and Mikan's overlapping ear at the lower left.
+        scene.anchor(chatGpt.artworkView(),91,255,741,932);
+        View character=new View(this);character.setFocusable(true);character.setContentDescription("Open Pocket Mikan or Mikan Web");
+        character.setOnClickListener(v->openMikan());scene.anchor(character,18,1000,350,1430);
+        renderArtworkFooter(scene,true);
     }
     private String cinemaArtworkBlocker(int index,Drawable art){
         if(!prefs.getBoolean("houseMode",false)||!prefs.getBoolean("houseComposition",true))return "Enable Immersive rooms and Scenic composition.";
@@ -1308,6 +1337,8 @@ public class HomeActivity extends Activity {
                 settingsUi.note(body,workshopArtworkStatus());
                 settingsUi.toggle(body,"Artwork-aligned Cinema","Use the wooden cinema marquee and cozy theater room",prefs.getBoolean("houseArtworkCinema",false),on->{prefs.edit().putBoolean("houseArtworkCinema",on).apply();showSettings();});
                 settingsUi.note(body,cinemaArtworkStatus());
+                settingsUi.toggle(body,"Artwork-aligned Oracle","Use the enchanted ChatGPT board and parchment correspondence cards",prefs.getBoolean("houseArtworkOracle",false),on->{prefs.edit().putBoolean("houseArtworkOracle",on).apply();showSettings();});
+                settingsUi.note(body,oracleArtworkStatus());
                 settingsUi.toggle(body,"Full-width kitchen artwork","Use the new stacked menu board and full-width weekly clipboard; leave off for the original side-by-side art",prefs.getBoolean("houseKitchenWide",false),on->{prefs.edit().putBoolean("houseKitchenWide",on).apply();showSettings();});
                 settingsUi.toggle(body,"Shared illustrated dock","Fixed page selector, app dock and search across artwork rooms. Use room images without baked-in footers.",prefs.getBoolean("houseSharedFooter",false),on->{prefs.edit().putBoolean("houseSharedFooter",on).apply();showSettings();});
                 settingsUi.note(body,"Replace both Home and Briefing artwork with footer-free versions before enabling the shared dock. Turn off to use the original image-aligned footer again.");
