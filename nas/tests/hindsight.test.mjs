@@ -199,7 +199,7 @@ test("broader capture requires local backend and lock; standard behavior and con
   const queries=[],items=[];
   const client={health:async()=>({status:"healthy",database:"connected"}),recall:async(bank,query)=>{queries.push(query);return {results:[]};},retain:async(bank,rows)=>{items.push(...rows);return {success:true,items_count:rows.length};}};
   try{
-    assert.throws(()=>createHindsightRouter({db,legacyClient:client,localClient:client,personalMemory:true}),/Arli lock/);
+    assert.throws(()=>createHindsightRouter({db,legacyClient:client,localClient:client,personalMemory:true}),/approved inference lock/);
     const standard=createHindsightRouter({db,legacyClient:client,localClient:client});
     const prefs={backend:"local",mode:"hindsight",capture:true,captureCharacter:true,dreams:false,dailyBatches:4,dailyDreams:0};
     await standard.save(prefs);
@@ -244,4 +244,36 @@ test("Dungeon recall stays in a dedicated fixed bank and excludes observations a
   assert.deepEqual(result.excerpts,[{text:"Pumpkin guards the library.",context:"obsidian",document_id:"note-1"}]);
   await assert.rejects(search("custom-secret-1234"),/Invalid Dungeon query/);
   assert.equal(calls.length,1);
+});
+
+test("local private capture holds queued owner text when disabled and never queues private assistant replies",async()=>{
+  const {openStore}=await import("../storage.mjs");
+  const {markFoundationChat}=await import("../foundation.mjs");
+  const store=openStore(":memory:");
+  try{
+    const c=store.newConversation();
+    const u=store.append(c.id,"user","I prefer green tea.");
+    const assistant=store.append(c.id,"assistant","PRIVATE_ASSISTANT_OR_FOUNDATION_TEXT");
+    markFoundationChat(store.db,c.id);
+    const retained=[];
+    const client={health:async()=>({status:"healthy",database:"connected"}),retain:async(bank,items)=>{retained.push({bank,items});return {success:true};}};
+    const opts={db:store.db,client,namespace:"local",personalMemory:true};
+    const prefs={mode:"hindsight",capture:true,captureCharacter:true,dreams:false,dailyBatches:4,dailyDreams:0};
+    const enabled=createHindsight({...opts,foundationOwnerCapture:true});
+    await enabled.save(prefs);
+    assert.equal(enabled.enqueue(u,c.id,false),false);
+    assert.equal(enabled.enqueue(assistant,c.id,true,"mikan-experimental-character"),false);
+    assert.equal(enabled.enqueue(assistant,c.id,true),false);
+    assert.equal(enabled.enqueue(u,c.id,true),true);
+    const disabled=createHindsight(opts);
+    await disabled.tick({idleMs:61000,consent:true,characterConsent:true});
+    assert.equal(disabled.status().queued,1);
+    assert.equal(retained.length,0);
+    await enabled.tick({idleMs:61000,consent:true,characterConsent:true});
+    assert.equal(retained.length,1);
+    assert.equal(retained[0].bank,"mikan-experimental-user");
+    assert.equal(retained[0].items[0].content,u.content);
+    assert.doesNotMatch(JSON.stringify(retained),/PRIVATE_ASSISTANT_OR_FOUNDATION_TEXT/);
+    assert.equal(enabled.status().queued,0);
+  }finally{store.db.close();}
 });

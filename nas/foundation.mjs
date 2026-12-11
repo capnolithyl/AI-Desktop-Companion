@@ -24,6 +24,17 @@ export function foundationPlan(db,id,{enabled,provider,localInference=false,mode
   if(!approved)throw blocked("foundation-provider","Foundation context requires the approved Arli or host-pinned local provider.");
   return true;
 }
+// Private capture is deliberately narrower than ordinary capture. Only owner
+// messages in completed, reference-free, host-pinned local turns qualify.
+export function foundationOwnerCaptureAllowed({enabled=false,selected,mode,backend,prefs,researched,user,history=[]}){
+  const referenceUsed=m=>m?.privateSearchOffered===true||m?.inference?.dungeonUsed===true||
+    (m?.inference?.sources?.length??0)>0||(m?.inference?.agentEvidence?.length??0)>0;
+  return enabled===true&&selected?.provider==="custom"&&selected.localInference===true&&
+    mode==="off"&&backend==="local"&&prefs?.mode==="hindsight"&&prefs.capture===true&&
+    user?.role==="user"&&researched?.foundationUsed===true&&!researched.truncated&&
+    !researched.dungeonUsed&&!(researched.sources?.length)&&!(researched.agentEvidence?.length)&&
+    !referenceUsed(user)&&!history.some(referenceUsed);
+}
 function readBounded(path){
   const fd=openSync(path,constants.O_RDONLY|constants.O_NOFOLLOW|constants.O_NONBLOCK);
   try{

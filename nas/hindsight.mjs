@@ -1,6 +1,7 @@
 import {createHash} from "node:crypto";
 import {COMPANION_TIME_ZONE,deviceLocalCalendarDate} from "../src/runtime-context.ts";
 import {eligibleTurn} from "./learning.mjs";
+import {ensureFoundationPrivacy,isFoundationChat} from "./foundation.mjs";
 import {containsCredential} from "./companion-agent.mjs";
 import {failureDiagnostic,quotaHeaders} from "./providers.mjs";
 import {createHindsightImporter,CHARACTER_BANK} from "./hindsight-import.mjs";
@@ -163,11 +164,13 @@ export async function recallContext(client,bank,query,base,{signal,strict=false,
   }catch(e){const diagnostic=e?.hindsightDiagnostic??failureDiagnostic(e,{elapsedMs:performance.now()-started,signal});outcome(diagnostic.kind==="timeout"?"timeout":diagnostic.kind==="cancelled"?"cancelled":Number.isInteger(e?.status)?"http-"+e.status:"error",0,diagnostic);if(strict||signal?.aborted)throw e;return null;}
 }
 
-export function createHindsight({db,client=createHindsightClient(),now=Date.now,namespace="legacy",personalMemory=false,secretCheck=()=>false}){
+export function createHindsight({db,client=createHindsightClient(),now=Date.now,namespace="legacy",personalMemory=false,foundationOwnerCapture=false,secretCheck=()=>false}){
   if(personalMemory&&namespace!=="local")throw Error("Personal memory requires local Hindsight");
   const eligible=(text,scope="owner")=>personalMemory&&scope==="owner"?personalMemoryEligible(text,secretCheck):safe(text)&&!secretCheck(text);
   if(!["legacy","local"].includes(namespace))throw Error("Invalid Hindsight namespace");
   const rawDb=db;
+  ensureFoundationPrivacy(rawDb);
+  if(foundationOwnerCapture&&namespace!=="local")throw Error("Private owner capture requires local Hindsight");
   if(namespace==="local"){const raw=db;const sql=s=>s.replaceAll("nas_hindsight_","nas_hindsight_local_");db={exec:s=>raw.exec(sql(s)),prepare:s=>raw.prepare(sql(s))};}
   db.exec("CREATE TABLE IF NOT EXISTS nas_hindsight_config (id INTEGER PRIMARY KEY CHECK(id=1),mode TEXT NOT NULL DEFAULT 'sqlite',capture INTEGER NOT NULL DEFAULT 0,dreams INTEGER NOT NULL DEFAULT 0,daily_batches INTEGER NOT NULL DEFAULT 12,daily_dreams INTEGER NOT NULL DEFAULT 1); INSERT OR IGNORE INTO nas_hindsight_config(id) VALUES(1);"+
     "CREATE TABLE IF NOT EXISTS nas_hindsight_queue (user_id TEXT PRIMARY KEY REFERENCES messages(id) ON DELETE CASCADE,conversation_id TEXT NOT NULL REFERENCES conversations(id) ON DELETE CASCADE,created_at INTEGER NOT NULL,status TEXT NOT NULL DEFAULT 'queued',batch TEXT);"+
@@ -215,6 +218,10 @@ export function createHindsight({db,client=createHindsightClient(),now=Date.now,
   }
   function enqueue(user,conversationId,consent,bank=BANK){
     const c=config();
+    if(isFoundationChat(rawDb,conversationId)){
+      // Check the persisted author, not just the caller-supplied message.
+      if(!foundationOwnerCapture||bank!==BANK||rawDb.prepare("SELECT role FROM messages WHERE id=? AND conversation_id=?").get(user.id,conversationId)?.role!=="user")return false;
+    }
     if(![BANK,CHARACTER_BANK].includes(bank)||c.mode!=="hindsight"||!(bank===CHARACTER_BANK?c.captureCharacter:c.capture)||!consent||!eligible(user.content,bank===CHARACTER_BANK?"character":"owner"))return false;
     return !!db.prepare("INSERT OR IGNORE INTO nas_hindsight_queue(user_id,conversation_id,created_at,bank) VALUES(?,?,?,?)").run(user.id,conversationId,Number.isFinite(user.createdAt)?user.createdAt:now(),bank).changes;
   }
@@ -270,7 +277,9 @@ export function createHindsight({db,client=createHindsightClient(),now=Date.now,
       if(!c.capture||!consent)db.prepare("DELETE FROM nas_hindsight_queue WHERE status='queued' AND bank=?").run(BANK);
       if(!c.captureCharacter||!characterConsent)db.prepare("DELETE FROM nas_hindsight_queue WHERE status='queued' AND bank=?").run(CHARACTER_BANK);
       if((c.capture&&consent||c.captureCharacter&&characterConsent)&&idleMs>=60000&&count("retain")<c.dailyBatches){
-        const head=db.prepare("SELECT bank,conversation_id FROM nas_hindsight_queue WHERE status='queued' ORDER BY created_at LIMIT 1").get();
+        // Hold marked private-chat rows if this host has not enabled local-only capture.
+        // This also blocks earlier queued character rows if a chat became private.
+        const head=db.prepare("SELECT q.bank,q.conversation_id FROM nas_hindsight_queue q WHERE q.status='queued' AND (NOT EXISTS (SELECT 1 FROM nas_foundation_private_chats f WHERE f.conversation_id=q.conversation_id) OR (?=1 AND q.bank=?)) ORDER BY q.created_at LIMIT 1").get(+foundationOwnerCapture,BANK);
         const rows=head?db.prepare("SELECT q.*,m.content FROM nas_hindsight_queue q JOIN messages m ON m.id=q.user_id WHERE q.status='queued' AND q.bank=? AND q.conversation_id=? ORDER BY q.created_at LIMIT 4").all(head.bank,head.conversation_id):[];
         if(rows.length){
           const selected=rows.filter(r=>r.conversation_id===rows[0].conversation_id&&r.bank===rows[0].bank&&eligible(r.content,r.bank===CHARACTER_BANK?"character":"owner"));
@@ -317,10 +326,11 @@ export function createHindsight({db,client=createHindsightClient(),now=Date.now,
 }
 
 /** Independent queue, history and mental model operation state for each index. */
-export function createHindsightRouter({db,legacyClient=createHindsightClient(),localClient=createHindsightClient({url:"http://hindsight-local:8888"}),now=Date.now,localOnly=false,personalMemory=false,secretCheck=()=>false}){
-  if(personalMemory&&!localOnly)throw Error("Personal memory requires the Arli lock");
+export function createHindsightRouter({db,legacyClient=createHindsightClient(),localClient=createHindsightClient({url:"http://hindsight-local:8888"}),now=Date.now,localOnly=false,personalMemory=false,foundationOwnerCapture=false,secretCheck=()=>false}){
+  if(personalMemory&&!localOnly)throw Error("Personal memory requires the approved inference lock");
+  if(foundationOwnerCapture&&!localOnly)throw Error("Private owner capture requires locked local Hindsight");
   const legacy=createHindsight({db,client:legacyClient,now,secretCheck});
-  const local=createHindsight({db,client:localClient,now,namespace:"local",personalMemory,secretCheck});
+  const local=createHindsight({db,client:localClient,now,namespace:"local",personalMemory,foundationOwnerCapture,secretCheck});
   const workers={legacy,local};
   db.exec("CREATE TABLE IF NOT EXISTS nas_hindsight_selection(id INTEGER PRIMARY KEY CHECK(id=1),backend TEXT NOT NULL DEFAULT 'legacy'); INSERT OR IGNORE INTO nas_hindsight_selection(id) VALUES(1)");
   const backend=()=>db.prepare("SELECT backend FROM nas_hindsight_selection WHERE id=1").get().backend==="local"?"local":"legacy";
