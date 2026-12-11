@@ -14,12 +14,14 @@ export function markFoundationChat(db,id){
 }
 // Existing Web research Off is the explicit private-chat boundary. Once a chat
 // has seen private context, never route its history into a public tool planner.
-export function foundationPlan(db,id,{enabled,provider,mode}){
+export function approvedPrivateProvider(config){return config?.provider==="arli"||config?.provider==="custom"&&config?.localInference===true;}
+export function foundationPlan(db,id,{enabled,provider,localInference=false,mode}){
+  const approved=approvedPrivateProvider({provider,localInference});
   const marked=isFoundationChat(db,id);
-  if(marked&&(!enabled||provider!=="arli"||mode!=="off"))
-    throw blocked("foundation-private-chat","This private Foundation conversation requires Arli and Web research Off. Use a new chat for public research.");
+  if(marked&&(!enabled||!approved||mode!=="off"))
+    throw blocked("foundation-private-chat","This private Foundation conversation requires approved Arli or host-pinned local inference and Web research Off. Use a new chat for public research.");
   if(!enabled||mode!=="off")return false;
-  if(provider!=="arli")throw blocked("foundation-provider","Foundation context requires the approved Arli provider.");
+  if(!approved)throw blocked("foundation-provider","Foundation context requires the approved Arli or host-pinned local provider.");
   return true;
 }
 function readBounded(path){

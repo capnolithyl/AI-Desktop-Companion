@@ -1,3 +1,4 @@
+import {approvedPrivateProvider} from "./foundation.mjs";
 import {retrieveNasMemory} from "./memory-library.mjs";
 import {runtimeAwareness} from "./runtime-awareness.mjs";
 import {communicationGuidance} from "../src/communication-preferences.ts";
@@ -121,12 +122,12 @@ export async function companionTurn({store,conversationId,question,history,rawHi
   const transcript=[...initial],sources=[],publicSources=[],handles=new Map(),ids=new Set(memory.ids),auditLines=[...memory.auditLines];
   let recalledEngine=memory.engine;
   let dungeonUsed=rawHistory.some(m=>m.inference?.dungeonUsed===true);
-  if(foundation&&selected.provider!=="arli")throw Object.assign(Error("Private Foundation requires Arli"),{code:"foundation-provider"});
+  if(foundation&&!approvedPrivateProvider(selected))throw Object.assign(Error("Private Foundation requires approved Arli or host-pinned local inference"),{code:"foundation-provider"});
   const privateChat=!!foundation;
   const webAllowed=!privateChat&&mode!=="off"&&!webDeclined(question)&&!containsCredential(question)&&!dungeonUsed;
-  const canUseFiles=privateChat&&selected.provider==="arli"&&typeof dungeonFiles==="function";
-  const canPropose=privateChat&&selected.provider==="arli"&&typeof dungeonPropose==="function";
-  const canUseDungeon=!canUseFiles&&typeof dungeonSearch==="function"&&selected.provider==="arli";
+  const canUseFiles=privateChat&&approvedPrivateProvider(selected)&&typeof dungeonFiles==="function";
+  const canPropose=privateChat&&approvedPrivateProvider(selected)&&typeof dungeonPropose==="function";
+  const canUseDungeon=!canUseFiles&&typeof dungeonSearch==="function"&&approvedPrivateProvider(selected);
   const canUseRecall=!privateChat||typeof memoryEngine==="function";
   const canUseKnowledge=!privateChat&&!!knowledge;
   // The per-turn opt-in allows a proposal, never an outbound request. The approval gate enforces consent; let the model interpret conversational intent.

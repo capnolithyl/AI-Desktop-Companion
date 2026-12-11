@@ -15,7 +15,19 @@ const effortOptions=(provider,model)=>["groq","cerebras"].includes(provider)?["l
 const keyValid=key=>typeof key==="string"&&key.length>=12&&key.length<=512&&!/\s/.test(key);
 export function providerSettings({initial,env={},file="",db,now=Date.now,fetchImpl=fetch}){
   const inferenceProviderLock=env.MIKAN_INFERENCE_PROVIDER_LOCK||null;
-  if(inferenceProviderLock!==null&&inferenceProviderLock!=="arli")throw Error("Unsupported MIKAN_INFERENCE_PROVIDER_LOCK");
+  if(inferenceProviderLock!==null&&!["arli","custom"].includes(inferenceProviderLock))throw Error("Unsupported MIKAN_INFERENCE_PROVIDER_LOCK");
+  // A private custom lock is host-configured, never a browser-selected cloud endpoint.
+  // The operator must restrict Tailscale Serve to Beholder and verify its target.
+  const localInference=inferenceProviderLock==="custom";
+  let localBase="",localModel="",localKey="";
+  if(localInference){
+    localBase=customBaseUrl(env.MIKAN_LOCAL_INFERENCE_BASE_URL);
+    const u=new URL(localBase);
+    if(!u.hostname.endsWith(".ts.net")||u.pathname!=="/v1")throw Error("Local inference requires a trusted Tailscale HTTPS /v1 endpoint");
+    localModel=env.MIKAN_LOCAL_INFERENCE_MODEL||"qwen4-35b-a3b-ud-q4_k_xl";
+    localKey=env.MIKAN_LOCAL_INFERENCE_API_KEY||"";
+    if(!modelValid("custom",localModel)||localKey&&(!keyValid(localKey)||localBase.includes(localKey)||localModel.includes(localKey)))throw Error("Invalid host local inference configuration");
+  }
   const initialProvider=initial?.provider??env.MIKAN_PROVIDER??"nvidia";
   if(!PROVIDERS.includes(initialProvider))throw Error("Unsupported MIKAN_PROVIDER");
   const defaults={...DEFAULT_MODELS,[initialProvider]:initial?.model??env.MIKAN_MODEL??DEFAULT_MODELS[initialProvider]};
@@ -44,8 +56,8 @@ export function providerSettings({initial,env={},file="",db,now=Date.now,fetchIm
       if(ARLI_PROGRESS_TIMEOUT_OPTIONS.includes(disk.arliStreamIdleSeconds))saved.arliStreamIdleSeconds=disk.arliStreamIdleSeconds;
     }catch(e){if(e.code!=="ENOENT")throw Error("Could not read NAS provider settings");}
   }
-  const credential=(p,s=saved)=>s.keys[p]||inherited[p]||"";
-  const configured=(p,s=saved)=>keyValid(credential(p,s))&&(p!=="custom"||!!s.customBaseUrl);
+  const credential=(p,s=saved)=>localInference&&p==="custom"?localKey:s.keys[p]||inherited[p]||"";
+  const configured=(p,s=saved)=>localInference&&p==="custom"?true:keyValid(credential(p,s))&&(p!=="custom"||!!s.customBaseUrl);
   db.exec("CREATE TABLE IF NOT EXISTS nas_arli_catalog(id INTEGER PRIMARY KEY CHECK(id=1),credential_fingerprint TEXT NOT NULL,models_json TEXT NOT NULL)");
   const fingerprint=key=>createHash("sha256").update(key).digest("hex");
   const validArliCatalog=(values,key)=>[...new Set(values.filter(m=>modelValid("arli",m)&&!m.includes(key)))].sort().slice(0,1000);
@@ -54,7 +66,8 @@ export function providerSettings({initial,env={},file="",db,now=Date.now,fetchIm
   if(cached&&configured("arli")&&cached.credential_fingerprint===fingerprint(credential("arli"))){
     try{const values=JSON.parse(cached.models_json);if(Array.isArray(values))arliCatalog=validArliCatalog(values,credential("arli"));}catch{/* Refresh manually if cache is corrupt. */}
   }else if(cached)db.exec("DELETE FROM nas_arli_catalog");
-  const models=p=>p==="custom"?[...new Set([saved.models.custom,...saved.customCatalog].filter(Boolean))]:p==="arli"?[...new Set([saved.models.arli,...arliCatalog])]:p==="nvidia"?[...new Set([...NVIDIA_MODELS,defaults.nvidia,saved.models.nvidia])]:p==="groq"?GROQ_MODELS:p==="cerebras"?["gpt-oss-120b"]:[saved.models[p]];
+  const modelFor=p=>localInference&&p==="custom"?localModel:saved.models[p];
+  const models=p=>localInference&&p==="custom"?[localModel]:p==="custom"?[...new Set([saved.models.custom,...saved.customCatalog].filter(Boolean))]:p==="arli"?[...new Set([saved.models.arli,...arliCatalog])]:p==="nvidia"?[...new Set([...NVIDIA_MODELS,defaults.nvidia,saved.models.nvidia])]:p==="groq"?GROQ_MODELS:p==="cerebras"?["gpt-oss-120b"]:[saved.models[p]];
   async function refreshArliModels(){
     if(!configured("arli"))throw invalid("Save your Arli API key first",400);
     const key=credential("arli");
@@ -80,6 +93,7 @@ export function providerSettings({initial,env={},file="",db,now=Date.now,fetchIm
     }
   }
   async function refreshCustomModels(){
+    if(localInference)throw invalid("Local inference endpoint and model are pinned by the NAS host",409);
     if(!configured("custom"))throw invalid("Save the custom API base URL and key first");
     const key=credential("custom"),base=saved.customBaseUrl;
     let result;
@@ -98,19 +112,20 @@ export function providerSettings({initial,env={},file="",db,now=Date.now,fetchIm
   const effectiveProvider=()=>inferenceProviderLock??saved.provider;
   function view(){
     const provider=effectiveProvider();
-    return {inferenceProviderLock,provider,model:saved.models[provider],historyChars:saved.historyChars,nativeStreaming:saved.nativeStreaming,arliCompletionTokens:saved.arliCompletionTokens,arliTimeoutSeconds:saved.arliTimeoutSeconds,arliFirstOutputSeconds:saved.arliFirstOutputSeconds,arliStreamIdleSeconds:saved.arliStreamIdleSeconds,cerebrasTier:saved.cerebrasTier,reasoningEffort:effortOptions(provider,saved.models[provider]).includes(saved.efforts[provider])?saved.efforts[provider]:null,reasoningOptions:effortOptions(provider,saved.models[provider]),
-      providers:PROVIDERS.map(provider=>({provider,model:saved.models[provider],models:models(provider),configured:configured(provider),credentialSource:saved.keys[provider]?"nas":configured(provider)?"environment":"missing",imageInput:"unsupported",nativeTools:"unverified",...(provider==="custom"?{baseUrl:saved.customBaseUrl,customNativeTools:saved.customNativeTools}:{})}))};
+    return {inferenceProviderLock,provider,model:modelFor(provider),historyChars:saved.historyChars,nativeStreaming:saved.nativeStreaming,arliCompletionTokens:saved.arliCompletionTokens,arliTimeoutSeconds:saved.arliTimeoutSeconds,arliFirstOutputSeconds:saved.arliFirstOutputSeconds,arliStreamIdleSeconds:saved.arliStreamIdleSeconds,cerebrasTier:saved.cerebrasTier,reasoningEffort:effortOptions(provider,saved.models[provider]).includes(saved.efforts[provider])?saved.efforts[provider]:null,reasoningOptions:effortOptions(provider,saved.models[provider]),
+      providers:PROVIDERS.map(provider=>({provider,model:modelFor(provider),models:models(provider),configured:configured(provider),credentialSource:localInference&&provider==="custom"?"environment":saved.keys[provider]?"nas":configured(provider)?"environment":"missing",imageInput:"unsupported",nativeTools:"unverified",...(provider==="custom"?{baseUrl:localInference?localBase:saved.customBaseUrl,customNativeTools:localInference?true:saved.customNativeTools}:{})}))};
   }
-  function active(){const p=effectiveProvider();return configFor(p,saved.models[p]);}
+  function active(){const p=effectiveProvider();return configFor(p,modelFor(p));}
   function configFor(p,model){
     if(!PROVIDERS.includes(p)||!models(p).includes(model))throw invalid("Select an approved configured model");
     if(!configured(p))throw invalid("Configure the selected provider API key in Models & providers.",503);
     if(!modelValid(p,model))throw invalid("Select an approved cloud model.",400);
-    return {provider:p,model,key:credential(p),historyChars:saved.historyChars,nativeStreaming:saved.nativeStreaming,...(p==="arli"?{arliCompletionTokens:saved.arliCompletionTokens,arliTimeoutSeconds:saved.arliTimeoutSeconds,arliFirstOutputSeconds:saved.arliFirstOutputSeconds,arliStreamIdleSeconds:saved.arliStreamIdleSeconds}:{}),...(p==="custom"?{baseUrl:saved.customBaseUrl,customNativeTools:saved.customNativeTools}:{}),...(effortOptions(p,model).includes(saved.efforts[p])?{reasoningEffort:saved.efforts[p]}:{})};
+    return {provider:p,model,key:credential(p),historyChars:saved.historyChars,nativeStreaming:saved.nativeStreaming,...(p==="arli"?{arliCompletionTokens:saved.arliCompletionTokens,arliTimeoutSeconds:saved.arliTimeoutSeconds,arliFirstOutputSeconds:saved.arliFirstOutputSeconds,arliStreamIdleSeconds:saved.arliStreamIdleSeconds}:{}),...(p==="custom"?{baseUrl:localInference?localBase:saved.customBaseUrl,customNativeTools:localInference?true:saved.customNativeTools,...(localInference?{localInference:true}:{})}:{}),...(effortOptions(p,model).includes(saved.efforts[p])?{reasoningEffort:saved.efforts[p]}:{})};
   }
   function save(patch){
     const p=patch?.provider;
     if(!PROVIDERS.includes(p))throw invalid("Unknown cloud provider");
+    if(localInference&&p==="custom"&&["baseUrl","customNativeTools","model","apiKey","clearKey","select"].some(field=>patch[field]!==undefined))throw invalid("Local inference endpoint, model and key are pinned by the NAS host",409);
     const next={...saved,models:{...saved.models},keys:{...saved.keys},efforts:{...saved.efforts}};
     if(patch.baseUrl!==undefined||patch.customNativeTools!==undefined){
       if(p!=="custom")throw invalid("Custom connection settings require the custom provider");
@@ -166,7 +181,7 @@ export function providerSettings({initial,env={},file="",db,now=Date.now,fetchIm
       next.historyChars=patch.historyChars;
     }
     if(patch.select===true){
-      if(inferenceProviderLock&&p!==inferenceProviderLock)throw invalid("NAS inference is locked to Arli",409);
+      if(inferenceProviderLock&&p!==inferenceProviderLock)throw invalid("NAS inference is locked to "+(localInference?"local Strata":"Arli"),409);
       if(!configured(p,next))throw invalid("Configure a key before selecting this provider");
       if(!modelValid(p,next.models[p]))throw invalid("Select an approved cloud model");
       next.provider=p;

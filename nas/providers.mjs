@@ -133,7 +133,7 @@ async function generateCloudReply({config, system, history, onDelta=()=>{}, onMo
     : groq?"https://api.groq.com/openai/v1/chat/completions":cerebras?"https://api.cerebras.ai/v1/chat/completions":provider==="arli"?"https://api.arliai.com/v1/chat/completions":"https://openrouter.ai/api/v1/chat/completions";
   const response = await fetchImpl(url,{
     method:"POST",...(provider==="custom"?{redirect:"error"}:{}),
-    headers:{"Authorization":"Bearer "+key,"Content-Type":"application/json",
+    headers:{...(config.localInference&&!key?{}:{"Authorization":"Bearer "+key}),"Content-Type":"application/json",
       ...(provider==="openrouter"?{"HTTP-Referer":"https://github.com/capnolithyl/AI-Desktop-Companion","X-Title":"Mikan NAS"}:{})},
     body:JSON.stringify({model,stream:!structuredTool&&(!agentTools||agentStream),...(provider==="arli"?{n:1,parallel_tool_calls:false,hide_thinking:true,include_reasoning:false}:{}),...(groq?{max_completion_tokens:maxTokens,reasoning_effort:groqEffort,include_reasoning:false,parallel_tool_calls:false}:cerebras?{max_completion_tokens:maxTokens,reasoning_effort:groqEffort,reasoning_format:"hidden",parallel_tool_calls:false}:provider==="arli"?{max_completion_tokens:maxTokens}:{max_tokens:maxTokens}),temperature,
       ...(agentTools?{tools:agentTools,tool_choice:agentToolChoice,...(agentStream&&!groq&&!cerebras?{stream_options:{include_usage:true}}:{})}:structuredTool?{tools:[structuredTool],tool_choice:"required"}:groq||cerebras?{}:{stream_options:{include_usage:true}}),
