@@ -1089,15 +1089,18 @@ public class HomeActivity extends Activity {
         return cell;
     }
     private void showHomeShortcutMenu(View anchor,App app,boolean home){
-        PopupMenu menu=new PopupMenu(this,anchor);
+        PopupMenu menu=new PopupMenu(new android.view.ContextThemeWrapper(this,R.style.MikanAppMenu),anchor);
         menu.getMenu().add(0,1,0,home?"Remove from Home":"Remove from dock");
         menu.getMenu().add(0,2,1,"Move / edit layout");
         menu.getMenu().add(0,3,2,app.folderKey==null?"App options":"Folder options");
+        if(app.folderKey==null){menu.getMenu().add(0,4,3,"App info");if(canRequestUninstall(app))menu.getMenu().add(0,5,4,"Uninstall");}
         menu.setOnMenuItemClickListener(item->{
             switch(item.getItemId()){
                 case 1:removeHomeShortcut(app.key());return true;
                 case 2:openHomeEditor();return true;
                 case 3:appOptions(app);return true;
+                case 4:openAppInfo(app);return true;
+                case 5:requestAppUninstall(app);return true;
                 default:return false;
             }
         });menu.show();
@@ -1257,13 +1260,44 @@ public class HomeActivity extends Activity {
             else new AlertDialog.Builder(this).setTitle("Clear launch history?").setMessage("Reset Mikan's recent and frequent app suggestions. No system usage history is accessed.").setNegativeButton("Cancel",null).setPositiveButton("Clear",(dd,j)->{prefs.edit().remove("quickRecentApps").remove("drawerLaunchCountsV1").apply();reloadDrawer();}).show();
         }).setNegativeButton("Cancel",null).show();
     }
+    private boolean canRequestUninstall(App app){
+        if(app==null||app.component==null||app.component.getPackageName().equals(getPackageName()))return false;
+        try{
+            android.content.pm.ApplicationInfo info=getPackageManager().getApplicationInfo(app.component.getPackageName(),0);
+            return (info.flags & android.content.pm.ApplicationInfo.FLAG_SYSTEM)==0;
+        }catch(android.content.pm.PackageManager.NameNotFoundException|RuntimeException e){return false;}
+    }
+    private void openAppInfo(App app){
+        if(app==null||app.component==null)return;
+        hideKeyboard();
+        try{startActivity(new Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS,android.net.Uri.fromParts("package",app.component.getPackageName(),null)));}
+        catch(RuntimeException e){Toast.makeText(this,"Android app info is unavailable.",Toast.LENGTH_SHORT).show();}
+    }
+    private void requestAppUninstall(App app){
+        if(!canRequestUninstall(app)){openAppInfo(app);return;}
+        hideKeyboard();
+        // Android owns confirmation and policy checks. Never remove launcher slots optimistically.
+        try{startActivity(new Intent(Intent.ACTION_DELETE,android.net.Uri.fromParts("package",app.component.getPackageName(),null)));}
+        catch(RuntimeException e){
+            Toast.makeText(this,"Use Android App info to uninstall this app.",Toast.LENGTH_LONG).show();
+            openAppInfo(app);
+        }
+    }
     private void drawerAppOptions(App app){
-        new AlertDialog.Builder(this).setTitle(app.label).setItems(new String[]{"App options","Assign category","Hide from drawer"},(d,i)->{
-            if(i==0)appOptions(app);
-            else if(i==1)assignDrawerCategory(app);
-            else new AlertDialog.Builder(this).setTitle("Hide "+app.label+"?").setMessage("Hidden from the app drawer and drawer search. Home shortcuts and quick search stay available.").setNegativeButton("Cancel",null).setPositiveButton("Hide",(dd,j)->{
-                LinkedHashSet<String> hidden=hiddenDrawerApps();if(hidden.size()>=1000&&!hidden.contains(app.key()))return;hidden.add(app.key());prefs.edit().putString("drawerHiddenV1",String.join("\n",hidden)).apply();reloadDrawer();
-            }).show();
+        if(app.folderKey!=null){folderOptions(app.folderKey);return;}
+        ArrayList<String> options=new ArrayList<>(Arrays.asList("App options","App info","Assign category","Hide from drawer"));
+        if(canRequestUninstall(app))options.add("Uninstall");
+        new AlertDialog.Builder(this,R.style.MikanAppDialog).setTitle(app.label).setItems(options.toArray(new String[0]),(d,i)->{
+            switch(options.get(i)){
+                case "App options":appOptions(app);break;
+                case "App info":openAppInfo(app);break;
+                case "Assign category":assignDrawerCategory(app);break;
+                case "Uninstall":requestAppUninstall(app);break;
+                case "Hide from drawer":
+                    new AlertDialog.Builder(this,R.style.MikanAppDialog).setTitle("Hide "+app.label+"?").setMessage("Hidden from the app drawer and drawer search. Home shortcuts and quick search stay available.").setNegativeButton("Cancel",null).setPositiveButton("Hide",(dd,k)->{
+                        LinkedHashSet<String> hidden=hiddenDrawerApps();if(hidden.size()>=1000&&!hidden.contains(app.key()))return;hidden.add(app.key());prefs.edit().putString("drawerHiddenV1",String.join("\n",hidden)).apply();reloadDrawer();
+                    }).show();break;
+            }
         }).setNegativeButton("Cancel",null).show();
     }
     private void manageDrawerHidden(){
@@ -1284,9 +1318,9 @@ public class HomeActivity extends Activity {
     private void assignDrawerCategory(App app){
         LinkedHashMap<String,String> categories=drawerCategories();TreeSet<String> names=new TreeSet<>(categories.values());
         ArrayList<String> options=new ArrayList<>();options.add("No category");options.add("New category…");options.addAll(names);
-        new AlertDialog.Builder(this).setTitle(app.label+" · category").setItems(options.toArray(new String[0]),(d,i)->{
+        new AlertDialog.Builder(this,R.style.MikanAppDialog).setTitle(app.label+" · category").setItems(options.toArray(new String[0]),(d,i)->{
             if(i==1){EditText input=new EditText(this);input.setSingleLine(true);input.setFilters(new android.text.InputFilter[]{new android.text.InputFilter.LengthFilter(40)});input.setHint("e.g. Games");
-                new AlertDialog.Builder(this).setTitle("New category").setView(input).setNegativeButton("Cancel",null).setPositiveButton("Save",(dd,j)->{
+                new AlertDialog.Builder(this,R.style.MikanAppDialog).setTitle("New category").setView(input).setNegativeButton("Cancel",null).setPositiveButton("Save",(dd,j)->{
                     String name=input.getText().toString().trim();if(!DrawerData.validCategory(name)){Toast.makeText(this,"Enter a valid category name.",Toast.LENGTH_SHORT).show();return;}
                     setDrawerCategory(app,name);
                 }).show();
@@ -1680,14 +1714,22 @@ public class HomeActivity extends Activity {
     private void appOptions(App app){
         if(app.folderKey!=null){folderOptions(app.folderKey);return;}
         boolean pinned=favorites.contains(app.key());
-        if(!pinned){new AlertDialog.Builder(this).setTitle(app.label).setItems(new String[]{"Pin to favorites","Add to folder","Customize icon"},(d,i)->{if(i==0)toggle(app);else if(i==1)addToFolder(app);else iconOptions(app);}).show();return;}
-        new AlertDialog.Builder(this).setTitle(app.label).setItems(new String[]{"Unpin","Move to front of dock","Move earlier","Move later","Move to end of home","Move to next page","Move to previous page","Add to folder","Customize icon"},(d,i)->{
+        if(!pinned){
+            ArrayList<String> options=new ArrayList<>(Arrays.asList("Pin to favorites","Add to folder","Customize icon","App info"));
+            if(canRequestUninstall(app))options.add("Uninstall");
+            new AlertDialog.Builder(this,R.style.MikanAppDialog).setTitle(app.label).setItems(options.toArray(new String[0]),(d,i)->{if(i==0)toggle(app);else if(i==1)addToFolder(app);else if(i==2)iconOptions(app);else if(i==3)openAppInfo(app);else requestAppUninstall(app);}).setNegativeButton("Cancel",null).show();return;
+        }
+        ArrayList<String> options=new ArrayList<>(Arrays.asList("Unpin","Move to front of dock","Move earlier","Move later","Move to end of home","Move to next page","Move to previous page","Add to folder","Customize icon","App info"));
+        if(canRequestUninstall(app))options.add("Uninstall");
+        new AlertDialog.Builder(this,R.style.MikanAppDialog).setTitle(app.label).setItems(options.toArray(new String[0]),(d,i)->{
+            if(i==9){openAppInfo(app);return;}
+            if(i==10){requestAppUninstall(app);return;}
             if(i==8){iconOptions(app);return;}
             if(i==7){addToFolder(app);return;}
             if(i==0){favorites.remove(app.key());saveFavorites();}
             else{int old=favorites.indexOf(app.key());int target=i==1?0:i==2?Math.max(0,old-1):i==3?Math.min(favorites.size()-1,old+1):i==5?Math.min(favorites.size()-1,old+prefs.getInt("columns",4)*prefs.getInt("homeRows",2)):i==6?Math.max(prefs.getInt("dockCount",5),old-prefs.getInt("columns",4)*prefs.getInt("homeRows",2)):favorites.size()-1;target=Math.max(0,Math.min(favorites.size()-1,target));favorites.remove(old);favorites.add(target,app.key());saveFavorites();resetSlotOrder();}
             if(settings)showSettings();else if(drawer)renderResults(search.getText().toString());else showHome();
-        }).show();
+        }).setNegativeButton("Cancel",null).show();
     }
     private Drawable themedIcon(App app){
         if(app.folderKey!=null)return folders.icon(this,app.folderKey,key->{App item=find(key);return item==null?null:themedIcon(item);});

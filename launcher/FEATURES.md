@@ -1,6 +1,6 @@
 # Mikan Launcher — living feature reference
 
-**Source baseline:** v1.14.0 (versionCode 108), Runagaldr editorial archive, 2026-12-10.
+**Source baseline:** v1.14.1 (versionCode 109), app management shortcuts, 2026-12-10.
 **Development:** [PR #117](https://github.com/capnolithyl/AI-Desktop-Companion/pull/117), branch `feature/mikan-launcher-v01`. Check current branch and Gradle version before changing this document.
 **Purpose:** a free, personal, offline-first Android launcher inspired by the Mikan OS home-screen mockup. Separate from Pocket Mikan, desktop Mikan and the NAS. This document tracks the launcher only.
 
@@ -12,9 +12,13 @@
 
 Build success, release publication, installation and individual feature verification are distinct. Do not promote a status without evidence.
 
+## v1.14.1 — App management shortcuts and warm menus
+
+Long-press a drawer app, Home shortcut or dock app for App info and, on non-system apps, Uninstall. The App options submenu also exposes both actions. App info opens the Android package settings; Uninstall invokes the standard package-delete intent, with Android confirmation/policy checks and App info fallback if the intent cannot launch. Adds normal manifest permission REQUEST_DELETE_PACKAGES; no silent uninstall or privileged deletion. System apps have App info only, folders retain their existing controls, launcher itself is excluded. Existing package-change receiver refreshes the catalog; no optimistic removal or changes to retained shortcut positions. Drawer app menus, app options, category and hide dialogs use the warm amber/brown Mikan theme, and Home/dock popup uses matching themed context. Device confirmation, cancel, system-app handling, catalog refresh and visual checks pending.
+
 ## v1.14.0 — Runagaldr editorial archive
 
-Optional Runagaldr widget and room (Settings > Widgets > Runagaldr > Add Runagaldr room, then Appearance > Room artwork). Three independent measured anchors on the approved blank 9:20 artwork: correspondence, readership, and four verified editorial shortcuts. Shared dock, gestures and other room placement preserved. Mail connects to contact@runagaldr.com using direct Hostinger IMAPS with certificate/hostname validation, read-only folder, unread/recent tabs, bounded newest 40 envelopes per view and header preview; full body/reply/attachments are webmail-only. Password encrypted with Android Keystore and excluded from portable backup; headers and analytics only in memory, foreground refresh at two-minute intervals or explicit refresh, errors displayed. Readership requests authenticated aggregate JSON from Runagaldr using an app-local WebView dashboard session, seven completed days with missing-day coverage, visits (not unique visitors), page views and a compact trend chart. Browser shortcut login is independent. No new Android permissions. Image remains manually imported like other rooms; not bundled. New JavaMail dependencies; source/build and live phone/endpoint validation not yet confirmed.
+Optional Runagaldr widget and room (Settings > Widgets > Runagaldr > Add Runagaldr room, then Appearance > Room artwork). Three independent measured anchors on the approved blank 9:20 artwork: correspondence, readership, and four verified editorial shortcuts. Shared dock, gestures and other room placement preserved. Mail connects to contact@runagaldr.com using direct Hostinger IMAPS with certificate/hostname validation, read-only folder, unread/recent tabs, bounded newest 40 envelopes per view and header preview; full body/reply/attachments are webmail-only. Password encrypted with Android Keystore and excluded from portable backup; headers and analytics only in memory, foreground refresh at two-minute intervals or explicit refresh, errors displayed. Readership requests authenticated aggregate JSON from Runagaldr using an app-local WebView dashboard session, seven completed days with missing-day coverage, visits (not unique visitors), page views and a compact trend chart. Browser shortcut login is independent. No new Android permissions. Image remains manually imported like other rooms; not bundled. New JavaMail dependencies. Owner screenshot on 2026-12-10 confirms the room and all three panels render with the shared dock on page 7/7; mailbox and analytics login/data not yet validated on device. Runagaldr security fix PR #252 merged and production CI/FTPS upload succeeded (run 48689362012).
 
 ## v1.8.0 — Mikan’s House (experimental foundation)
 
@@ -228,6 +232,8 @@ Weather card also exposes refresh, city, units and clear location. No full-scree
 
 ## 6. Release history
 
+- v1.14.1 (109): App info, user-confirmed uninstall and warm app management menus. CI/device verification pending.
+
 | Version | Main additions | Verification |
 | --- | --- | --- |
 | 0.1 | Home role, clock, static portrait, local favorites/dock and drawer | Owner installed and screenshot observed. |
@@ -417,6 +423,8 @@ Weather card also exposes refresh, city, units and clear location. No full-scree
 - [ ] v1.0.8 verify charging shows system ETA or explicit unavailable state, including plugged-paused, full/unplugged, battery toggle, minute refresh and two-column layout. Compare stock Pixel estimate with Mikan if system API provides no value; exact cause not confirmed on device. Charge eligibility tests expanded; CI/device pending.
 
 ## 8. Roadmap (not implemented)
+
+App management shortcuts implemented in v1.14.1; verify uninstall confirmation/cancel, app info, system apps, folder controls and drawer/shortcut refresh on device. Runagaldr room layout observed; verify IMAP and authenticated readership data.
 
 Planned milestones; version targets flexible. See [Trello roadmap](https://trello.com/c/VEk6xVz6). No arbitrary deadlines.
 
