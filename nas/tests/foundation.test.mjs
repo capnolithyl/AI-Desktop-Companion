@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import {mkdtempSync,writeFileSync,symlinkSync,rmSync} from "node:fs";
 import {tmpdir} from "node:os";
 import {join} from "node:path";
-import {createFoundationLoader,parseFoundation,foundationPlan,isFoundationChat} from "../foundation.mjs";
+import {createFoundationLoader,parseFoundation,foundationPlan,isFoundationChat,foundationOwnerCaptureAllowed} from "../foundation.mjs";
 import {openStore} from "../storage.mjs";
 import {executeNasTurn} from "../turn.mjs";
 
@@ -182,4 +182,19 @@ test("private search denial is conveyed as denial, not empty search results",asy
       }});
     assert.equal(requests,1);assert.equal(calls,2);assert.equal(r.researched.sources.length,0);assert.equal(r.researched.foundationUsed,true);
   }finally{store.db.close();}
+});
+
+test("private owner capture opt-in is limited to local reference-free completed turns",()=>{
+  const base={enabled:true,selected:{provider:"custom",localInference:true},mode:"off",backend:"local",
+    prefs:{mode:"hindsight",capture:true},researched:{foundationUsed:true,sources:[]},user:{role:"user"},history:[]};
+  assert.equal(foundationOwnerCaptureAllowed(base),true);
+  for(const override of [
+    {enabled:false},{selected:{provider:"arli"}},{selected:{provider:"custom"}},{mode:"strict"},{backend:"legacy"},
+    {prefs:{mode:"sqlite",capture:true}},{prefs:{mode:"hindsight",capture:false}},{user:{role:"assistant"}},
+    {user:{role:"user",privateSearchOffered:true}},{researched:{foundationUsed:false}},
+    {researched:{foundationUsed:true,truncated:true}},{researched:{foundationUsed:true,dungeonUsed:true}},
+    {researched:{foundationUsed:true,sources:[{}]}},{researched:{foundationUsed:true,agentEvidence:[{}]}},
+    {history:[{inference:{dungeonUsed:true}}]},{history:[{privateSearchOffered:true}]},
+    {history:[{inference:{sources:[{}]}}]},{history:[{inference:{agentEvidence:[{}]}}]}
+  ])assert.equal(foundationOwnerCaptureAllowed({...base,...override}),false,JSON.stringify(override));
 });
