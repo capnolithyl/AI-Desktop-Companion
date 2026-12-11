@@ -90,7 +90,11 @@ export function makeServer({store,config,key,musicCatalogFile="/data/music-libra
   };
   const operations=()=>({memoryEngine:hindsight.config().mode,hindsightBackend:hindsight.backend?.()??"legacy",busy:foregroundUnavailable(),memoryBusy:store.learning.isRunning()||!!memoryTask,activeChat:activeChat?{id:activeChat.id,stopping:activeChat.controller.signal.aborted}:null});
   const requestModel=async(args,source="chat")=>{
-    if(models.inferenceProviderLock&&args.config.provider!==models.inferenceProviderLock)throw Object.assign(Error("NAS inference is locked to Arli"),{status:409});
+    if(models.inferenceProviderLock&&args.config.provider!==models.inferenceProviderLock)throw Object.assign(Error("NAS inference is locked to "+(models.inferenceProviderLock==="custom"?"local Strata":"Arli")),{status:409});
+    if(models.inferenceProviderLock==="custom"){
+      const pinned=models.active();
+      if(!args.config.localInference||args.config.baseUrl!==pinned.baseUrl||args.config.model!==pinned.model||args.config.key!==pinned.key)throw Object.assign(Error("Local inference must use the host-pinned endpoint"),{status:409});
+    }
     const timeoutMs=120000;
     const progressTimeouts=source==="chat"&&args.config.provider==="arli"?{firstOutputMs:(args.config.arliFirstOutputSeconds??90)*1000,idleMs:(args.config.arliStreamIdleSeconds??60)*1000}:undefined;
     const startedAt=Date.now();let usage=null,failed=true,headersMs=null,firstOutputMs=null,actualModel=null,streamed=null,responseMetadata=null;
@@ -153,7 +157,7 @@ export function makeServer({store,config,key,musicCatalogFile="/data/music-libra
       if(path==="/api/dungeon-proposals"){
         if(req.method==="GET")return json(res,200,dungeonProposals?.list()??{enabled:false,canPublish:false,items:[]});
         if(req.method!=="POST")return json(res,405,{error:"Invalid proposal operation"});
-        if(!dungeonProposals||models.inferenceProviderLock!=="arli"||!foundationLoader)return json(res,409,{error:"Private Dungeon proposals are disabled"});
+        if(!dungeonProposals||!models.inferenceProviderLock||!foundationLoader)return json(res,409,{error:"Private Dungeon proposals are disabled"});
         if(foregroundUnavailable()||activeWrites>1)return json(res,409,{error:"Wait for the current operation"});
         const body=await readJson(req,2048);
         if(body?.action==="dismiss")return json(res,200,dungeonProposals.dismiss(body.id));
@@ -280,7 +284,7 @@ export function makeServer({store,config,key,musicCatalogFile="/data/music-libra
         return json(res,202,updates.queue(body?.action));
       }
       if (req.method==="GET" && path==="/api/status")
-        return json(res,200,{...models.view(),...operations(),build:BUILD,privateSearchAvailable:!!foundationLoader&&models.inferenceProviderLock==="arli"&&research.get()==="off"});
+        return json(res,200,{...models.view(),...operations(),build:BUILD,privateSearchAvailable:!!foundationLoader&&!!models.inferenceProviderLock&&research.get()==="off"});
       if(req.method==="GET"&&path==="/api/operations")return json(res,200,operations());
       if(req.method==="POST"&&path==="/api/chat/private-search/decision"){
         const body=await readJson(req,1024);
@@ -450,9 +454,9 @@ export function makeServer({store,config,key,musicCatalogFile="/data/music-libra
         ].slice(-10):[];
         const selected=models.active(),mode=research.get();
         if(body.privateSearch!==undefined&&typeof body.privateSearch!=="boolean")return json(res,400,{error:"Invalid private search option"});
-        if(body.privateSearch===true&&(!foundationLoader||models.inferenceProviderLock!=="arli"||selected.provider!=="arli"||mode!=="off"))return json(res,409,{error:"Approved private search requires Arli-only Foundation mode with Web research Off."});
+        if(body.privateSearch===true&&(!foundationLoader||!models.inferenceProviderLock||selected.provider!==models.inferenceProviderLock||mode!=="off"))return json(res,409,{error:"Approved private search requires locked private Foundation mode with Web research Off."});
         const timeoutMetadata=selected.provider==="arli"?{firstOutputTimeoutMs:(selected.arliFirstOutputSeconds??90)*1000,streamIdleTimeoutMs:(selected.arliStreamIdleSeconds??60)*1000}:{requestTimeoutMs:120000};
-        try{foundationPlan(store.db,conversationId,{enabled:!!foundationLoader,provider:selected.provider,mode});}catch(e){return json(res,e.status??409,{error:e.message});}
+        try{foundationPlan(store.db,conversationId,{enabled:!!foundationLoader,provider:selected.provider,localInference:selected.localInference,mode});}catch(e){return json(res,e.status??409,{error:e.message});}
         if(!models.available(selected.provider))return json(res,429,{error:"NAS cloud request budget reached. Try again later or select another provider."});
         busy=true;lastInteractionAt=Date.now();
         const controller=new AbortController(),signal=controller.signal;
@@ -478,7 +482,7 @@ export function makeServer({store,config,key,musicCatalogFile="/data/music-libra
             privateSearchGate=createPrivateSearchGate({search,secretCheck:auditSecretCheck,validate:q=>validateAgentQuery(q,privateIdentityFacts(store.listMemories(2000))),signal,onPending:request=>{if(res.destroyed||res.writableEnded)throw Error("Approval channel closed");sse(res,"private-search",{request});}});
             activeChat.privateSearchGate=privateSearchGate;
           }
-          const {answer,memory,researched}=await executeNasTurn({store,conversationId,question,selected,mode,promptFile,requestModel,trace,signal,foundationLoader,privateSearch:privateSearchGate?.request,dungeonFiles:models.inferenceProviderLock==="arli"?dungeonFiles:undefined,dungeonPropose:models.inferenceProviderLock==="arli"&&dungeonProposals?drafts=>dungeonProposals.stage(conversationId,drafts):undefined,runtime:{memoryMode:hindsight.config().mode,memoryBackend:hindsight.backend?.()??"legacy"},publicAgent:research.engine()==="native",search,read:(url,opts)=>knowledge.cachedRead(url,opts),knowledge,dungeonSearch:models.inferenceProviderLock==="arli"&&hindsight.backend?.()==="local"?dungeonSearch:undefined,privateMemoryEngine:models.inferenceProviderLock==="arli"&&hindsight.backend?.()==="local"&&hindsight.config().mode==="hindsight"?args=>hindsight.context(args):undefined,memoryEngine:hindsight.config().mode==="hindsight"?args=>hindsight.context(args):undefined,retrievalStrategy:hindsight.config().retrievalStrategy,
+          const {answer,memory,researched}=await executeNasTurn({store,conversationId,question,selected,mode,promptFile,requestModel,trace,signal,foundationLoader,privateSearch:privateSearchGate?.request,dungeonFiles:!!models.inferenceProviderLock?dungeonFiles:undefined,dungeonPropose:!!models.inferenceProviderLock&&dungeonProposals?drafts=>dungeonProposals.stage(conversationId,drafts):undefined,runtime:{memoryMode:hindsight.config().mode,memoryBackend:hindsight.backend?.()??"legacy"},publicAgent:research.engine()==="native",search,read:(url,opts)=>knowledge.cachedRead(url,opts),knowledge,dungeonSearch:!!models.inferenceProviderLock&&hindsight.backend?.()==="local"?dungeonSearch:undefined,privateMemoryEngine:!!models.inferenceProviderLock&&hindsight.backend?.()==="local"&&hindsight.config().mode==="hindsight"?args=>hindsight.context(args):undefined,memoryEngine:hindsight.config().mode==="hindsight"?args=>hindsight.context(args):undefined,retrievalStrategy:hindsight.config().retrievalStrategy,
             canRequest:(slots=1)=>models.available(selected.provider,slots),reserve:()=>models.reserve(selected.provider),
             streamNative:body.streamNative===true&&selected.nativeStreaming!==false&&["arli","nvidia","groq","cerebras","custom"].includes(selected.provider),onPreview:part=>sse(res,"preview",{text:part}),onDelta:part=>sse(res,"delta",{text:part}),activity:event=>{try{store.learning.recordSearch(conversationId,user.id,event);}catch{console.error("Could not record NAS research activity");}}});
           signal.throwIfAborted();
@@ -553,7 +557,7 @@ export function startServer(env=process.env) {
   const knowledge=createKnowledge({db:store.db,read:readWeb,file:join(dirname(env.MIKAN_DB_PATH||"/data/mikan-memory.sqlite3"),".mikan-notion-secret")});
   const personalMemory=env.MIKAN_HINDSIGHT_PERSONAL_MEMORY==="1";
   if(env.MIKAN_HINDSIGHT_PERSONAL_MEMORY&&env.MIKAN_HINDSIGHT_PERSONAL_MEMORY!=="0"&&!personalMemory)throw Error("Invalid MIKAN_HINDSIGHT_PERSONAL_MEMORY");
-  if(personalMemory&&models.inferenceProviderLock!=="arli")throw Error("Personal memory requires Arli-only inference");
+  if(personalMemory&&!models.inferenceProviderLock)throw Error("Personal memory requires approved locked inference");
   const secretCheck=value=>{
     if(typeof value!=="string")return false;
     if([env.MIKAN_REMOTE_KEY,env.MIKAN_HINDSIGHT_KEY,env.MIKAN_HINDSIGHT_LOCAL_KEY].some(k=>typeof k==="string"&&k.length>=12&&value.includes(k)))return true;
@@ -562,20 +566,20 @@ export function startServer(env=process.env) {
   };
   const foundationEnabled=env.MIKAN_FOUNDATION_ENABLED==="1";
   if(env.MIKAN_FOUNDATION_ENABLED&&env.MIKAN_FOUNDATION_ENABLED!=="0"&&!foundationEnabled)throw Error("Invalid MIKAN_FOUNDATION_ENABLED");
-  if(foundationEnabled&&models.inferenceProviderLock!=="arli")throw Error("Private Foundation requires Arli-only inference");
+  if(foundationEnabled&&!models.inferenceProviderLock)throw Error("Private Foundation requires approved locked inference");
   const dungeonFilesEnabled=env.MIKAN_DUNGEON_FILES_ENABLED==="1";
   if(env.MIKAN_DUNGEON_FILES_ENABLED&&env.MIKAN_DUNGEON_FILES_ENABLED!=="0"&&!dungeonFilesEnabled)throw Error("Invalid MIKAN_DUNGEON_FILES_ENABLED");
-  if(dungeonFilesEnabled&&(!foundationEnabled||models.inferenceProviderLock!=="arli"))throw Error("Original Dungeon files require private Foundation and Arli-only inference");
+  if(dungeonFilesEnabled&&(!foundationEnabled||!models.inferenceProviderLock))throw Error("Original Dungeon files require private Foundation and approved locked inference");
   const proposalsEnabled=env.MIKAN_DUNGEON_PROPOSALS_ENABLED==="1";
   const publishEnabled=env.MIKAN_DUNGEON_PUBLISH_ENABLED==="1";
   for(const name of ["MIKAN_DUNGEON_PROPOSALS_ENABLED","MIKAN_DUNGEON_PUBLISH_ENABLED"])if(env[name]&&!["0","1"].includes(env[name]))throw Error("Invalid "+name);
-  if(proposalsEnabled&&(!foundationEnabled||!dungeonFilesEnabled||models.inferenceProviderLock!=="arli"))throw Error("Dungeon proposals require original notes, private Foundation and Arli-only inference");
+  if(proposalsEnabled&&(!foundationEnabled||!dungeonFilesEnabled||!models.inferenceProviderLock))throw Error("Dungeon proposals require original notes, private Foundation and approved locked inference");
   if(publishEnabled&&!proposalsEnabled)throw Error("Dungeon publishing requires proposals");
   const dungeonProposals=proposalsEnabled?createDungeonProposals({db:store.db,outputRoot:publishEnabled?"/dungeon-approved-drafts":null,secretCheck}):undefined;
   const dungeonEnabled=env.MIKAN_DUNGEON_ENABLED==="1";
-  if(dungeonEnabled&&models.inferenceProviderLock!=="arli")throw Error("Dungeon requires Arli-only inference");
+  if(dungeonEnabled&&!models.inferenceProviderLock)throw Error("Dungeon requires approved locked inference");
   const localClient=createHindsightClient({url:env.MIKAN_HINDSIGHT_LOCAL_URL||"http://hindsight-local:8888",key:env.MIKAN_HINDSIGHT_LOCAL_KEY||""});
-  const hindsight=createHindsightRouter({db:store.db,localOnly:models.inferenceProviderLock==="arli",personalMemory,secretCheck,legacyClient:createHindsightClient({url:env.MIKAN_HINDSIGHT_URL||"http://hindsight-test:8888",key:env.MIKAN_HINDSIGHT_KEY||""}),localClient});
+  const hindsight=createHindsightRouter({db:store.db,localOnly:!!models.inferenceProviderLock,personalMemory,secretCheck,legacyClient:createHindsightClient({url:env.MIKAN_HINDSIGHT_URL||"http://hindsight-test:8888",key:env.MIKAN_HINDSIGHT_KEY||""}),localClient});
   const server=makeServer({store,models,knowledge,hindsight,dungeonProposals,dungeonFiles:dungeonFilesEnabled?createDungeonFileSearch({maxBytes:dungeonByteBudget(env.MIKAN_DUNGEON_MAX_BYTES),secretCheck}):undefined,foundationLoader:foundationEnabled?createFoundationLoader({secretCheck:value=>containsCredential(value)||secretCheck(value)}):undefined,dungeonSearch:dungeonEnabled?createDungeonSearch({client:localClient,secretCheck}):undefined,research:researchSettings(store.db),key:env.MIKAN_REMOTE_KEY,
     promptFile:env.MIKAN_SYSTEM_PROMPT_FILE||"/data/persona.txt"});
   const port=Number(env.PORT||3847);

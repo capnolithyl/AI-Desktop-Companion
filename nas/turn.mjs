@@ -48,7 +48,7 @@ export function turnTrace(mode){
 // Shared executor: caller owns authentication, admission, persistence and quota.
 export async function executeNasTurn({store,conversationId,question,selected,mode,promptFile="",requestModel,reserve,canRequest,search,read,trace=turnTrace(mode),onDelta=()=>{},activity=()=>{},signal,knowledge,publicAgent=process.env.MIKAN_PUBLIC_AGENT==="1",agentDiagnostics=false,now=new Date(),memoryEngine,dungeonSearch,retrievalStrategy="automatic",onPreview,streamNative=false,foundationLoader,privateMemoryEngine,dungeonFiles,dungeonPropose,privateSearch,runtime={}}){
   signal?.throwIfAborted();
-  if(foundationPlan(store.db,conversationId,{enabled:!!foundationLoader,provider:selected.provider,mode})){
+  if(foundationPlan(store.db,conversationId,{enabled:!!foundationLoader,provider:selected.provider,localInference:selected.localInference,mode})){
     const foundation=await trace.measure("foundation-context",()=>foundationLoader());
     // Mark before any private inference, including failed turns. The local
     // recall service receives only bounded owner-authored text, never model
@@ -63,7 +63,7 @@ export async function executeNasTurn({store,conversationId,question,selected,mod
     const localMemory=typeof privateMemoryEngine==="function"?args=>privateMemoryEngine({...args,question:ownerQuery,history:ownerHistory}):undefined;
     const localDungeon=typeof dungeonSearch==="function"?(_query,signal)=>dungeonSearch(ownerQuery,signal):undefined;
     const privateTools=!!(localMemory||localDungeon||dungeonFiles||dungeonPropose||privateSearch);
-    activity({title:"Private Foundation",detail:"2 approved notes; "+foundation.bytes+" body bytes; Arli only; "+(privateTools?"local read-only recall available":"tools disabled")+(dungeonPropose?"; private draft review available":""),lines:[]});
+    activity({title:"Private Foundation",detail:"2 approved notes; "+foundation.bytes+" body bytes; "+(selected.localInference?"local inference only":"Arli only")+"; "+(privateTools?"local read-only recall available":"tools disabled")+(dungeonPropose?"; private draft review available":""),lines:[]});
     if(privateTools){
       return companionTurn({store,conversationId,question,history,rawHistory,memory,profile,selected,mode:"off",foundation,
         memoryEngine:localMemory,dungeonSearch:localDungeon,dungeonFiles,dungeonPropose,privateSearch,requestModel,reserve,canRequest,trace,onDelta,activity,signal,now,onPreview,streamNative,runtime});

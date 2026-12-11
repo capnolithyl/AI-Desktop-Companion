@@ -51,7 +51,7 @@ export function createMemoryAuditor({db,hindsight,now=Date.now,secretCheck=conta
   };
   function save(v){
     if(running)fail("Audit operation in progress",409);
-    if(!v||typeof v.enabled!=="boolean"||!["nvidia","groq","active","arli"].includes(v.provider)||providerLock&&v.provider!==providerLock||!Number.isInteger(v.dailyBatches)||v.dailyBatches<1||v.dailyBatches>24||v.enabled&&v.consent!==true)fail("Choose a reviewer, daily limit and explicitly approve sending private evidence to that provider");
+    if(!v||typeof v.enabled!=="boolean"||!["nvidia","groq","active","arli",...(providerLock==="custom"?["custom"]:[])].includes(v.provider)||providerLock&&v.provider!==providerLock||!Number.isInteger(v.dailyBatches)||v.dailyBatches<1||v.dailyBatches>24||v.enabled&&v.consent!==true)fail("Choose a reviewer, daily limit and explicitly approve sending private evidence to that provider");
     db.prepare("INSERT INTO nas_audit_settings VALUES(?,?,?,?) ON CONFLICT(backend) DO UPDATE SET enabled=excluded.enabled,provider=excluded.provider,daily_batches=excluded.daily_batches").run(backend(),+v.enabled,v.provider,v.dailyBatches);
     clearRetry(backend());return status();
   }
@@ -124,7 +124,7 @@ export function createMemoryAuditor({db,hindsight,now=Date.now,secretCheck=conta
         if(!b.records.length){defer(selected,3600000);return;}
         assertActive(b.backend);signal?.throwIfAborted();
         runId=db.prepare("INSERT INTO nas_audit_runs VALUES(?,?,'submitted')").run(b.backend,now()).lastInsertRowid;
-        const output=await generate({system:AUDIT_PROMPT,history:[{role:"user",content:JSON.stringify({records:b.records})}],temperature:0.1,maxTokens:["nvidia","arli"].includes(reviewer)?8192:2600,onDelta:()=>{},signal});
+        const output=await generate({system:AUDIT_PROMPT,history:[{role:"user",content:JSON.stringify({records:b.records})}],temperature:0.1,maxTokens:["nvidia","arli","custom"].includes(reviewer)?8192:2600,onDelta:()=>{},signal});
         signal?.throwIfAborted();assertActive(b.backend);
         let parsed;try{parsed=JSON.parse((typeof output==="string"?output:output?.content??"").trim().replace(/^\x60\x60\x60(?:json)?\s*|\s*\x60\x60\x60$/g,""));}catch{fail("Reviewer did not return valid JSON");}
         const decisions=validateDecisions(b,parsed);if(secretCheck(JSON.stringify(decisions)))fail("Review contains a configured credential");commit(b,decisions,reviewer);
