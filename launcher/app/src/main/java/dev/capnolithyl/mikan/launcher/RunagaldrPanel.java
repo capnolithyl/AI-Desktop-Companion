@@ -75,7 +75,7 @@ final class RunagaldrPanel {
     private final SharedPreferences prefs;
     private final ExecutorService worker=Executors.newSingleThreadExecutor();
     private final ExecutorService previewWorker=Executors.newSingleThreadExecutor();
-    private AlertDialog previewDialog;
+    private android.app.Dialog previewDialog;
     private boolean previewBusy;
     private LinearLayout inboxRoot,analyticsRoot;
     private boolean compactInbox,compactAnalytics,closed,busy;
@@ -274,14 +274,40 @@ final class RunagaldrPanel {
         if(secret.isEmpty()){mailSettings();return;}
         if(item.uid<=0||item.uidValidity<=0){Toast.makeText(activity,"Refresh the inbox first.",Toast.LENGTH_SHORT).show();return;}
         final int ticket=generation;
-        LinearLayout body=column();body.setPadding(dp(18),dp(12),dp(18),dp(12));
-        TextView sender=text(item.from,15,GOLD,true);sender.setTextIsSelectable(true);body.addView(sender);
-        TextView date=text(item.date,12,MUTED,false);date.setPadding(0,dp(5),0,dp(12));body.addView(date);
-        TextView copy=text("Loading message…",15,0xffffe9d5,false);copy.setTypeface(Typeface.DEFAULT);copy.setLineSpacing(dp(3),1f);copy.setTextIsSelectable(true);body.addView(copy);
-        ScrollView scroll=new ScrollView(activity);scroll.addView(body);
-        AlertDialog dialog=new AlertDialog.Builder(activity,R.style.MikanAppDialog).setTitle(item.subject).setView(scroll).setNegativeButton("Close",null).setNeutralButton("Webmail ↗",(d,i)->open(WEBMAIL)).create();
+        android.app.Dialog dialog=new android.app.Dialog(activity);
+        dialog.requestWindowFeature(android.view.Window.FEATURE_NO_TITLE);
+        LinearLayout paper=column();
+        android.graphics.Bitmap texture=android.graphics.BitmapFactory.decodeResource(activity.getResources(),R.drawable.runagaldr_mail_parchment);
+        if(texture!=null)paper.setBackground(new ParchmentDrawable(texture,dp(46)));
+        else paper.setBackground(box(0xfff1d29a,0xff9d6a35));
+        paper.setPadding(dp(30),dp(30),dp(30),dp(24));
+        LinearLayout body=column();
+        TextView title=text(item.subject,19,0xff422813,true);title.setTextIsSelectable(true);title.setPadding(0,0,0,dp(12));body.addView(title);
+        TextView sender=text(item.from,14,INK,true);sender.setTextIsSelectable(true);body.addView(sender);
+        TextView date=text(item.date,12,0xff79502d,false);date.setPadding(0,dp(4),0,dp(10));body.addView(date);
+        View rule=new View(activity);rule.setBackgroundColor(0x55855b2f);body.addView(rule,new LinearLayout.LayoutParams(-1,dp(1)));
+        TextView copy=text("Loading message…",15,0xff422813,false);copy.setTypeface(Typeface.DEFAULT);copy.setPadding(0,dp(12),0,dp(12));copy.setLineSpacing(dp(3),1f);copy.setTextIsSelectable(true);copy.setHighlightColor(0x66b88239);body.addView(copy);
+        ScrollView scroll=new ScrollView(activity);scroll.setFillViewport(false);scroll.addView(body);
+        paper.addView(scroll,new LinearLayout.LayoutParams(-1,0,1));
+        View footerRule=new View(activity);footerRule.setBackgroundColor(0x55855b2f);paper.addView(footerRule,new LinearLayout.LayoutParams(-1,dp(1)));
+        LinearLayout footer=row();
+        footer.addView(paperAction("Webmail ↗",()->{dialog.dismiss();open(WEBMAIL);}),new LinearLayout.LayoutParams(0,dp(48),1));
+        footer.addView(paperAction("Close",dialog::dismiss),new LinearLayout.LayoutParams(0,dp(48),1));
+        paper.addView(footer,new LinearLayout.LayoutParams(-1,-2));
+        dialog.setContentView(paper);
+        dialog.setCanceledOnTouchOutside(true);
         previewDialog=dialog;dialog.setOnDismissListener(d->{if(previewDialog==dialog)previewDialog=null;copy.setText("");});
-        dialog.show();previewBusy=true;
+        dialog.show();
+        android.view.Window window=dialog.getWindow();
+        if(window!=null){
+            window.setBackgroundDrawable(new android.graphics.drawable.ColorDrawable(android.graphics.Color.TRANSPARENT));
+            window.addFlags(android.view.WindowManager.LayoutParams.FLAG_DIM_BEHIND);window.setDimAmount(.62f);
+            View decor=activity.getWindow().getDecorView();
+            int width=decor.getWidth()>0?decor.getWidth():activity.getResources().getDisplayMetrics().widthPixels;
+            int height=decor.getHeight()>0?decor.getHeight():activity.getResources().getDisplayMetrics().heightPixels;
+            window.setLayout(Math.min(dp(520),Math.max(1,width-dp(12))),Math.min(dp(760),Math.max(1,(int)(height*.80f))));
+        }
+        previewBusy=true;
         previewWorker.execute(()->{
             String result;
             try{result=loadMessage(decrypt(secret),item);}catch(PreviewException e){result=e.getMessage();}catch(Exception e){result="Could not load this message. Refresh the inbox or open webmail.";}
@@ -292,6 +318,33 @@ final class RunagaldrPanel {
                 copy.setText(message);
             });
         });
+    }
+    private android.widget.Button paperAction(String label,Runnable action){
+        android.widget.Button button=new android.widget.Button(activity);
+        button.setText(label);button.setTextColor(INK);button.setTextSize(14);button.setAllCaps(false);button.setTypeface(Typeface.create("serif",Typeface.BOLD));button.setMinWidth(0);button.setPadding(dp(2),0,dp(2),0);
+        button.setBackground(new android.graphics.drawable.RippleDrawable(android.content.res.ColorStateList.valueOf(0x3379502d),null,new android.graphics.drawable.ColorDrawable(android.graphics.Color.WHITE)));
+        button.setOnClickListener(v->action.run());return button;
+    }
+    /** Nine-slice paper texture: keeps decorative corners proportionate at different sizes. */
+    private static final class ParchmentDrawable extends android.graphics.drawable.Drawable{
+        private final android.graphics.Bitmap bitmap;
+        private final int edge;
+        private final Paint paint=new Paint(Paint.ANTI_ALIAS_FLAG|Paint.FILTER_BITMAP_FLAG);
+        ParchmentDrawable(android.graphics.Bitmap bitmap,int edge){this.bitmap=bitmap;this.edge=edge;}
+        @Override public void draw(Canvas canvas){
+            android.graphics.Rect bounds=getBounds();
+            if(bounds.isEmpty())return;
+            int w=bitmap.getWidth(),h=bitmap.getHeight(),sx=Math.max(1,w/4),sy=Math.max(1,h/5);
+            int dx=Math.min(edge,bounds.width()/3),dy=Math.min(edge,bounds.height()/3);
+            int[] xs={0,sx,w-sx,w},ys={0,sy,h-sy,h};
+            int[] xd={bounds.left,bounds.left+dx,bounds.right-dx,bounds.right},yd={bounds.top,bounds.top+dy,bounds.bottom-dy,bounds.bottom};
+            for(int y=0;y<3;y++)for(int x=0;x<3;x++){
+                canvas.drawBitmap(bitmap,new android.graphics.Rect(xs[x],ys[y],xs[x+1],ys[y+1]),new android.graphics.Rect(xd[x],yd[y],xd[x+1],yd[y+1]),paint);
+            }
+        }
+        @Override public void setAlpha(int alpha){paint.setAlpha(alpha);invalidateSelf();}
+        @Override public void setColorFilter(android.graphics.ColorFilter filter){paint.setColorFilter(filter);invalidateSelf();}
+        @Override public int getOpacity(){return android.graphics.PixelFormat.TRANSLUCENT;}
     }
     private static final class PreviewException extends IOException{
         PreviewException(String message){super(message);}

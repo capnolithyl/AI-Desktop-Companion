@@ -1,6 +1,6 @@
 # Mikan Launcher — living feature reference
 
-**Source baseline:** v1.14.2 (versionCode 110), Runagaldr message overlay and line chart, 2026-12-10.
+**Source baseline:** v1.14.3 (versionCode 111), Runagaldr parchment correspondence, 2026-12-10.
 **Development:** [PR #117](https://github.com/capnolithyl/AI-Desktop-Companion/pull/117), branch `feature/mikan-launcher-v01`. Check current branch and Gradle version before changing this document.
 **Purpose:** a free, personal, offline-first Android launcher inspired by the Mikan OS home-screen mockup. Separate from Pocket Mikan, desktop Mikan and the NAS. This document tracks the launcher only.
 
@@ -12,9 +12,13 @@
 
 Build success, release publication, installation and individual feature verification are distinct. Do not promote a status without evidence.
 
+## v1.14.3 — Runagaldr parchment correspondence
+
+Email preview uses a native transparent-window dialog over the dimmed room, with the generated decorative parchment bundled as a compact alpha WebP (150×200, 2542 bytes). Nine-slice drawing preserves edge and corner proportions across window sizes; a cream fallback is used if decoding fails. Sepia subject/sender/date and selectable dark body text scroll together, with Close and Webmail actions fixed at the bottom. The dialog is bounded to 80% of the current screen height (maximum 760 dp), with width capped at 520 dp. No change to mail retrieval, security, sessions, other rooms, or permissions. Owner screenshot confirms v1.14.2 actual message body preview works; new parchment appearance, long text scroll, selection and dismissal pending CI/device validation. No new artwork import required.
+
 ## v1.14.2 — Runagaldr readership line chart and message overlay
 
-Replaces the seven-day page-view bars with an ink-brown line and point markers, preserving gaps for missing snapshots, with a compact single-line heading and unchanged visits/views totals. Tap an inbox row for a themed scrollable native overlay with sender, subject, date and on-demand read-only message text. Fetch by IMAP UID plus UIDVALIDITY, verified TLS, READ_ONLY and PEEK; cap raw MIME at 512 KiB and displayed text at 60,000 characters. Plain text preferred; HTML converted to unlinked text locally, no WebView, images, remote resources, attachments, reply, or flag changes. Large/deleted/unreadable messages have explicit fallback to webmail. Preview is transient, not stored or sent to AI; separate single worker, one in-flight preview and no stale result shown after dismissal or connection change. Existing mailbox/session and room artwork retained, no new permissions or dependencies. Owner screenshot confirms v1.14.0 mailbox envelopes and readership aggregates displayed; line chart, preview and cancellation still require CI/device testing.
+Replaces the seven-day page-view bars with an ink-brown line and point markers, preserving gaps for missing snapshots, with a compact single-line heading and unchanged visits/views totals. Tap an inbox row for a themed scrollable native overlay with sender, subject, date and on-demand read-only message text. Fetch by IMAP UID plus UIDVALIDITY, verified TLS, READ_ONLY and PEEK; cap raw MIME at 512 KiB and displayed text at 60,000 characters. Plain text preferred; HTML converted to unlinked text locally, no WebView, images, remote resources, attachments, reply, or flag changes. Large/deleted/unreadable messages have explicit fallback to webmail. Preview is transient, not stored or sent to AI; separate single worker, one in-flight preview and no stale result shown after dismissal or connection change. Existing mailbox/session and room artwork retained, no new permissions or dependencies. Owner screenshot confirms v1.14.0 mailbox envelopes and readership aggregates displayed; owner screenshot now confirms a real message body opens in the overlay. Line chart, unread preservation and cancellation not independently verified.
 
 ## v1.14.1 — App management shortcuts and warm menus
 
@@ -236,6 +240,8 @@ Weather card also exposes refresh, city, units and clear location. No full-scree
 
 ## 6. Release history
 
+- v1.14.3 (111): Transparent parchment email dialog, nine-slice frame, scrolling ink text and fixed footer. CI/device validation pending.
+
 - v1.14.2 (110): Runagaldr line graph and UID-validated read-only email body overlay. CI/device testing pending.
 
 - v1.14.1 (109): App info, user-confirmed uninstall and warm app management menus. CI/device verification pending.
@@ -429,6 +435,8 @@ Weather card also exposes refresh, city, units and clear location. No full-scree
 - [ ] v1.0.8 verify charging shows system ETA or explicit unavailable state, including plugged-paused, full/unplugged, battery toggle, minute refresh and two-column layout. Compare stock Pixel estimate with Mikan if system API provides no value; exact cause not confirmed on device. Charge eligibility tests expanded; CI/device pending.
 
 ## 8. Roadmap (not implemented)
+
+Runagaldr parchment preview implemented in v1.14.3; verify paper edges, font scale, scroll and action buttons on device.
 
 App management shortcuts implemented in v1.14.1; verify uninstall confirmation/cancel, app info, system apps, folder controls and drawer/shortcut refresh on device. Runagaldr room layout, IMAP envelope retrieval and authenticated readership totals observed; verify new line chart, full message preview, missing/oversized messages, unread preservation and offline behavior.
 
