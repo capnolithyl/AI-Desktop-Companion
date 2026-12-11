@@ -1583,7 +1583,7 @@ public class HomeActivity extends Activity {
                 settingsUi.heading(body,"CONNECTIONS");
                 settingsUi.row(body,"Runagaldr mailbox","Read-only Hostinger IMAP",runagaldr::mailSettings);
                 settingsUi.row(body,"Readership","Sign in to Runagaldr analytics",runagaldr::analyticsLogin);
-                settingsUi.note(body,"Mail headers only, no read flags, remote images or attachments. Mail and readership refresh only while the room is visible.");
+                settingsUi.note(body,"Mail headers refresh while visible; tap a message for a read-only text preview. No read flags, remote images or attachment loading.");
                 break;
             case W_CHATGPT:
                 settingsUi.heading(body,"PLACEMENT");

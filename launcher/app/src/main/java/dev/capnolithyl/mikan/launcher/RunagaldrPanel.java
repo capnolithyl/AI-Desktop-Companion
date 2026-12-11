@@ -26,7 +26,9 @@ import android.widget.LinearLayout;
 import android.widget.ScrollView;
 import android.widget.TextView;
 import android.widget.Toast;
+import java.io.ByteArrayInputStream;
 import java.io.ByteArrayOutputStream;
+import java.io.IOException;
 import java.io.InputStream;
 import java.net.URL;
 import java.nio.charset.StandardCharsets;
@@ -50,6 +52,11 @@ import javax.mail.FetchProfile;
 import javax.mail.Flags;
 import javax.mail.Folder;
 import javax.mail.Message;
+import javax.mail.Multipart;
+import javax.mail.Part;
+import javax.mail.UIDFolder;
+import javax.mail.internet.MimeMessage;
+import com.sun.mail.imap.IMAPMessage;
 import javax.mail.Session;
 import javax.mail.Store;
 import javax.mail.internet.InternetAddress;
@@ -62,10 +69,14 @@ import org.json.JSONObject;
 final class RunagaldrPanel {
     private static final String SITE="https://runagaldr.com", WEBMAIL="https://mail.hostinger.com/", MAILBOX="contact@runagaldr.com";
     private static final String SECRET="runagaldrMailboxSecret", KEY="mikan-runagaldr-imap-v1";
+    private static final int MAX_MESSAGE_BYTES=512*1024, MAX_PREVIEW_CHARS=60000;
     private static final int INK=0xff513217, GOLD=0xffffdeb0, MUTED=0xffe2ba93;
     private final Activity activity;
     private final SharedPreferences prefs;
     private final ExecutorService worker=Executors.newSingleThreadExecutor();
+    private final ExecutorService previewWorker=Executors.newSingleThreadExecutor();
+    private AlertDialog previewDialog;
+    private boolean previewBusy;
     private LinearLayout inboxRoot,analyticsRoot;
     private boolean compactInbox,compactAnalytics,closed,busy;
     private boolean unreadOnly=true;
@@ -76,7 +87,7 @@ final class RunagaldrPanel {
     private String mailStatus="Connect mailbox",statsStatus="Sign in to analytics";
     RunagaldrPanel(Activity a,SharedPreferences p){activity=a;prefs=p;}
     void detach(){inboxRoot=null;analyticsRoot=null;}
-    void close(){closed=true;generation++;detach();worker.shutdownNow();}
+    void close(){closed=true;generation++;detach();if(previewDialog!=null)previewDialog.dismiss();worker.shutdownNow();previewWorker.shutdownNow();}
     private int dp(float value){return Math.round(value*activity.getResources().getDisplayMetrics().density);}
     private LinearLayout column(){LinearLayout l=new LinearLayout(activity);l.setOrientation(LinearLayout.VERTICAL);return l;}
     private LinearLayout row(){LinearLayout l=new LinearLayout(activity);l.setGravity(Gravity.CENTER_VERTICAL);return l;}
@@ -130,7 +141,7 @@ final class RunagaldrPanel {
             LinearLayout entry=column();entry.setPadding(dp(2),dp(4),dp(2),dp(3));
             TextView sender=text((item.unread?"• ":"")+item.from,bodySize,GOLD,true);sender.setSingleLine();sender.setEllipsize(TextUtils.TruncateAt.END);entry.addView(sender);
             TextView subject=text(item.subject,bodySize,MUTED,false);subject.setSingleLine();subject.setEllipsize(TextUtils.TruncateAt.END);entry.addView(subject);
-            entry.setFocusable(true);entry.setOnClickListener(v->new AlertDialog.Builder(activity).setTitle(item.subject).setMessage(item.from+"\n"+item.date+"\n\nRead the full message in webmail.").setNegativeButton("Close",null).setPositiveButton("Webmail",(d,i)->open(WEBMAIL)).show());
+            entry.setFocusable(true);entry.setOnClickListener(v->showMessage(item));
             messages.addView(entry);View line=new View(activity);line.setBackgroundColor(0x55b78a5a);messages.addView(line,new LinearLayout.LayoutParams(-1,dp(1)));
         }
         TextView web=button("Open webmail ↗",bodySize,false,()->open(WEBMAIL));root.addView(web);
@@ -138,7 +149,7 @@ final class RunagaldrPanel {
     private void drawAnalytics(){
         if(analyticsRoot==null)return;
         LinearLayout root=analyticsRoot;root.removeAllViews();int size=compactAnalytics?11:14;
-        TextView title=text("Readership · 7 days",compactAnalytics?13:17,INK,true);title.setGravity(Gravity.CENTER);root.addView(title);
+        TextView title=text("Readership · 7 days",compactAnalytics?11:16,INK,true);title.setSingleLine();title.setEllipsize(TextUtils.TruncateAt.END);title.setGravity(Gravity.CENTER);root.addView(title);
         if(stats==null){
             TextView status=text(statsStatus,size,INK,false);status.setGravity(Gravity.CENTER);root.addView(status,new LinearLayout.LayoutParams(-1,0,1));
             status.setOnClickListener(v->analyticsLogin());status.setFocusable(true);
@@ -151,12 +162,23 @@ final class RunagaldrPanel {
         JSONArray days=stats.optJSONArray("days");View chart=new View(activity){
             final Paint paint=new Paint(Paint.ANTI_ALIAS_FLAG);
             @Override protected void onDraw(Canvas c){
-                if(days==null||days.length()==0)return;
-                float w=getWidth()/(float)days.length();long max=1;
+                if(days==null||days.length()==0||getWidth()<=dp(8)||getHeight()<=dp(8))return;
+                float pad=dp(4), width=getWidth()-2*pad,height=getHeight()-2*pad;
+                long max=1;
                 for(int i=0;i<days.length();i++){JSONObject d=days.optJSONObject(i);if(d!=null&&!d.isNull("pageViews"))max=Math.max(max,d.optLong("pageViews"));}
-                for(int i=0;i<days.length();i++){JSONObject d=days.optJSONObject(i);if(d==null||d.isNull("pageViews"))continue;long n=d.optLong("pageViews");paint.setColor(0xff855b2f);float height=Math.max(dp(1),getHeight()*(float)n/max);c.drawRect(i*w+w*.2f,getHeight()-height,(i+1)*w-w*.2f,getHeight(),paint);}
+                paint.setColor(0x40855b2f);paint.setStrokeWidth(dp(1));c.drawLine(pad,pad+height,pad+width,pad+height,paint);
+                paint.setColor(0xff805025);paint.setStrokeWidth(dp(2));paint.setStrokeCap(Paint.Cap.ROUND);
+                boolean previous=false;float lastX=0,lastY=0;
+                for(int i=0;i<days.length();i++){
+                    JSONObject d=days.optJSONObject(i);
+                    if(d==null||d.isNull("pageViews")){previous=false;continue;}
+                    float x=pad+(days.length()==1?width/2:width*i/(days.length()-1));
+                    float y=pad+height*(1f-Math.max(0,d.optLong("pageViews"))/(float)max);
+                    if(previous)c.drawLine(lastX,lastY,x,y,paint);
+                    c.drawCircle(x,y,dp(2),paint);previous=true;lastX=x;lastY=y;
+                }
             }
-        };chart.setContentDescription("Daily page views for available days");root.addView(chart,new LinearLayout.LayoutParams(-1,0,1));
+        };chart.setContentDescription("Seven-day page views line graph; missing dates have gaps");root.addView(chart,new LinearLayout.LayoutParams(-1,0,1));
         String footer=statsStatus.isEmpty()?(available==7?"Open analytics ↗":available+"/7 days available ↗"):statsStatus;
         TextView link=text(footer,compactAnalytics?10:12,INK,false);link.setGravity(Gravity.CENTER);link.setSingleLine();link.setEllipsize(TextUtils.TruncateAt.END);link.setOnClickListener(v->open(SITE+"/dashboard/analytics/"));root.addView(link);
     }
@@ -182,7 +204,7 @@ final class RunagaldrPanel {
     void mailSettings(){
         EditText password=new EditText(activity);password.setSingleLine(true);password.setInputType(InputType.TYPE_CLASS_TEXT|InputType.TYPE_TEXT_VARIATION_PASSWORD);password.setHint("Mailbox password");
         LinearLayout content=column();content.setPadding(dp(16),dp(8),dp(16),dp(8));content.addView(text(MAILBOX,15,GOLD,true));content.addView(password);
-        new AlertDialog.Builder(activity).setTitle("Runagaldr mailbox").setMessage("Connect directly to Hostinger over verified TLS. Only message headers are fetched; messages remain unread. Password stays encrypted on this device.").setView(content).setNegativeButton("Cancel",null).setNeutralButton("Disconnect",(d,i)->{generation++;prefs.edit().remove(SECRET).apply();mail=null;mailStatus="Connect mailbox";drawInbox();}).setPositiveButton("Connect",(d,i)->{
+        new AlertDialog.Builder(activity).setTitle("Runagaldr mailbox").setMessage("Connect directly to Hostinger over verified TLS. Message headers are refreshed automatically; opening a message fetches a read-only text preview. Messages remain unread. Password stays encrypted on this device.").setView(content).setNegativeButton("Cancel",null).setNeutralButton("Disconnect",(d,i)->{generation++;prefs.edit().remove(SECRET).apply();mail=null;mailStatus="Connect mailbox";drawInbox();}).setPositiveButton("Connect",(d,i)->{
             String value=password.getText().toString();password.setText("");if(value.isEmpty())return;
             try{prefs.edit().putString(SECRET,encrypt(value)).apply();generation++;mail=null;mailStatus="Connecting…";drawInbox();refresh(true);}catch(Exception e){Toast.makeText(activity,"Could not save encrypted mailbox credentials.",Toast.LENGTH_LONG).show();}
         }).show();
@@ -213,17 +235,15 @@ final class RunagaldrPanel {
         return new String(c.doFinal(Base64.decode(pieces[1],Base64.NO_WRAP)),StandardCharsets.UTF_8);
     }
     private static final class MailItem {
-        final String from,subject,date;final boolean unread;
-        MailItem(String f,String s,String d,boolean u){from=f;subject=s;date=d;unread=u;}
+        final String from,subject,date;final boolean unread;final long uid,uidValidity;
+        MailItem(String f,String s,String d,boolean u,long id,long validity){from=f;subject=s;date=d;unread=u;uid=id;uidValidity=validity;}
     }
     private static final class Mail {
         final int unread;final List<MailItem> news,recent;
         Mail(int n,List<MailItem> u,List<MailItem> r){unread=n;news=u;recent=r;}
     }
     private static Mail loadMail(String password)throws Exception{
-        Properties p=new Properties();p.put("mail.imaps.ssl.enable","true");p.put("mail.imaps.ssl.checkserveridentity","true");
-        p.put("mail.imaps.connectiontimeout","10000");p.put("mail.imaps.timeout","12000");p.put("mail.imaps.writetimeout","12000");p.put("mail.imaps.peek","true");
-        Session session=Session.getInstance(p);Store store=session.getStore("imaps");Folder folder=null;
+        Session session=mailSession();Store store=session.getStore("imaps");Folder folder=null;
         try{
             store.connect("imap.hostinger.com",993,MAILBOX,password);folder=store.getFolder("INBOX");folder.open(Folder.READ_ONLY);
             int count=folder.getMessageCount();Message[] recent=count==0?new Message[0]:folder.getMessages(Math.max(1,count-39),count);
@@ -234,12 +254,99 @@ final class RunagaldrPanel {
     }
     private static List<MailItem> headers(Folder folder,Message[] messages)throws Exception{
         List<MailItem> out=new ArrayList<>();if(messages.length==0)return out;
-        FetchProfile fetch=new FetchProfile();fetch.add(FetchProfile.Item.ENVELOPE);fetch.add(FetchProfile.Item.FLAGS);folder.fetch(messages,fetch);
+        UIDFolder uids=(UIDFolder)folder;long validity=uids.getUIDValidity();
+        FetchProfile fetch=new FetchProfile();fetch.add(FetchProfile.Item.ENVELOPE);fetch.add(FetchProfile.Item.FLAGS);fetch.add(UIDFolder.FetchProfileItem.UID);folder.fetch(messages,fetch);
         for(int i=messages.length-1;i>=0;i--){Message msg=messages[i];Address[] from=msg.getFrom();String sender="Unknown sender";
             if(from!=null&&from.length>0){Address first=from[0];sender=first instanceof InternetAddress?((InternetAddress)first).toUnicodeString():first.toString();}
             String subject=msg.getSubject();Date date=msg.getReceivedDate();if(date==null)date=msg.getSentDate();
-            out.add(new MailItem(sender,subject==null?"(No subject)":subject,date==null?"":DateFormat.getDateTimeInstance().format(date),!msg.isSet(Flags.Flag.SEEN)));
+            out.add(new MailItem(sender,subject==null?"(No subject)":subject,date==null?"":DateFormat.getDateTimeInstance().format(date),!msg.isSet(Flags.Flag.SEEN),uids.getUID(msg),validity));
         }return out;
+    }
+    private static Session mailSession(){
+        Properties p=new Properties();p.put("mail.imaps.ssl.enable","true");p.put("mail.imaps.ssl.checkserveridentity","true");
+        p.put("mail.imaps.connectiontimeout","10000");p.put("mail.imaps.timeout","12000");p.put("mail.imaps.writetimeout","12000");p.put("mail.imaps.peek","true");
+        return Session.getInstance(p);
+    }
+    private void showMessage(MailItem item){
+        if(closed||previewDialog!=null)return;
+        if(previewBusy){Toast.makeText(activity,"Previous preview is still closing.",Toast.LENGTH_SHORT).show();return;}
+        String secret=prefs.getString(SECRET,"");
+        if(secret.isEmpty()){mailSettings();return;}
+        if(item.uid<=0||item.uidValidity<=0){Toast.makeText(activity,"Refresh the inbox first.",Toast.LENGTH_SHORT).show();return;}
+        final int ticket=generation;
+        LinearLayout body=column();body.setPadding(dp(18),dp(12),dp(18),dp(12));
+        TextView sender=text(item.from,15,GOLD,true);sender.setTextIsSelectable(true);body.addView(sender);
+        TextView date=text(item.date,12,MUTED,false);date.setPadding(0,dp(5),0,dp(12));body.addView(date);
+        TextView copy=text("Loading message…",15,0xffffe9d5,false);copy.setTypeface(Typeface.DEFAULT);copy.setLineSpacing(dp(3),1f);copy.setTextIsSelectable(true);body.addView(copy);
+        ScrollView scroll=new ScrollView(activity);scroll.addView(body);
+        AlertDialog dialog=new AlertDialog.Builder(activity,R.style.MikanAppDialog).setTitle(item.subject).setView(scroll).setNegativeButton("Close",null).setNeutralButton("Webmail ↗",(d,i)->open(WEBMAIL)).create();
+        previewDialog=dialog;dialog.setOnDismissListener(d->{if(previewDialog==dialog)previewDialog=null;copy.setText("");});
+        dialog.show();previewBusy=true;
+        previewWorker.execute(()->{
+            String result;
+            try{result=loadMessage(decrypt(secret),item);}catch(PreviewException e){result=e.getMessage();}catch(Exception e){result="Could not load this message. Refresh the inbox or open webmail.";}
+            final String message=result;
+            activity.runOnUiThread(()->{
+                previewBusy=false;if(closed||previewDialog!=dialog||!dialog.isShowing())return;
+                if(ticket!=generation){copy.setText("Connection changed. Close and reopen this message.");return;}
+                copy.setText(message);
+            });
+        });
+    }
+    private static final class PreviewException extends IOException{
+        PreviewException(String message){super(message);}
+    }
+    private static String loadMessage(String password,MailItem item)throws Exception{
+        Session session=mailSession();Store store=session.getStore("imaps");Folder folder=null;
+        try{
+            store.connect("imap.hostinger.com",993,MAILBOX,password);folder=store.getFolder("INBOX");folder.open(Folder.READ_ONLY);
+            UIDFolder uids=(UIDFolder)folder;
+            if(uids.getUIDValidity()!=item.uidValidity)throw new PreviewException("Mailbox changed. Refresh the inbox and try again.");
+            Message message=uids.getMessageByUID(item.uid);
+            if(!(message instanceof IMAPMessage)||message.isExpunged())throw new PreviewException("This message is no longer in the inbox. Refresh the list.");
+            int size=message.getSize();
+            if(size>MAX_MESSAGE_BYTES)throw new PreviewException("This message is too large for a local preview (512 KB limit). Open webmail to read it.");
+            IMAPMessage remote=(IMAPMessage)message;remote.setPeek(true);
+            byte[] raw;
+            try(InputStream in=remote.getMimeStream();ByteArrayOutputStream out=new ByteArrayOutputStream()){
+                byte[] buffer=new byte[8192];int n;
+                while((n=in.read(buffer))!=-1){if(out.size()+n>MAX_MESSAGE_BYTES)throw new PreviewException("This message is too large for a local preview (512 KB limit). Open webmail to read it.");out.write(buffer,0,n);}
+                raw=out.toByteArray();
+            }
+            // Parse locally from the bounded MIME source. Never use WebView, remote images,
+            // clickable HTML, or attachment viewers for untrusted email.
+            MimeMessage local=new MimeMessage(session,new ByteArrayInputStream(raw));
+            String body=bodyText(local,0,new int[]{0});
+            if(body==null||body.trim().isEmpty())return "No readable message text. Open webmail for attachments or other content.";
+            body=body.trim();
+            return body.length()>MAX_PREVIEW_CHARS?body.substring(0,MAX_PREVIEW_CHARS)+"\n\n[Preview truncated. Open webmail for the rest.]":body;
+        }finally{try{if(folder!=null&&folder.isOpen())folder.close(false);}finally{if(store.isConnected())store.close();}}
+    }
+    private static String bodyText(Part part,int depth,int[] count)throws Exception{
+        if(depth>10||++count[0]>100)return null;
+        if(Part.ATTACHMENT.equalsIgnoreCase(part.getDisposition())||part.getFileName()!=null)return null;
+        if(part.isMimeType("text/plain")||part.isMimeType("text/html")){
+            Object content=part.getContent();
+            if(!(content instanceof String))return null;
+            String value=(String)content;
+            if(part.isMimeType("text/html")){
+                // Html.fromHtml uses no network without an ImageGetter. Remove active and
+                // decorative elements and discard all spans, including URL and image spans.
+                value=value.replaceAll("(?is)<(script|style|head)\\b[^>]*>.*?</\\1\\s*>","").replaceAll("(?is)<img\\b[^>]*>","");
+                value=android.text.Html.fromHtml(value,android.text.Html.FROM_HTML_MODE_LEGACY).toString();
+            }
+            return value;
+        }
+        if(part.isMimeType("multipart/*")){
+            Object content=part.getContent();if(!(content instanceof Multipart))return null;
+            Multipart multi=(Multipart)content;
+            if(part.isMimeType("multipart/alternative")){
+                // Prefer actual plain-text alternatives; otherwise use the readable HTML text.
+                for(int i=0;i<multi.getCount()&&count[0]<100;i++){Part child=multi.getBodyPart(i);if(child.isMimeType("text/plain")){String v=bodyText(child,depth+1,count);if(v!=null&&!v.trim().isEmpty())return v;}}
+            }
+            for(int i=0;i<multi.getCount()&&count[0]<100;i++){String v=bodyText(multi.getBodyPart(i),depth+1,count);if(v!=null&&!v.trim().isEmpty())return v;}
+        }
+        return null;
     }
     private static JSONObject loadStats(String cookie)throws Exception{
         HttpsURLConnection c=(HttpsURLConnection)new URL(SITE+"/api/launcher-readership.php").openConnection();
