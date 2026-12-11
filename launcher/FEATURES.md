@@ -1,6 +1,6 @@
 # Mikan Launcher — living feature reference
 
-**Source baseline:** v1.13.0 (versionCode 107), illustrated Oracle room, 2026-12-10.
+**Source baseline:** v1.14.0 (versionCode 108), Runagaldr editorial archive, 2026-12-10.
 **Development:** [PR #117](https://github.com/capnolithyl/AI-Desktop-Companion/pull/117), branch `feature/mikan-launcher-v01`. Check current branch and Gradle version before changing this document.
 **Purpose:** a free, personal, offline-first Android launcher inspired by the Mikan OS home-screen mockup. Separate from Pocket Mikan, desktop Mikan and the NAS. This document tracks the launcher only.
 
@@ -11,6 +11,10 @@
 - **Planned:** not implemented. Design targets are not current features.
 
 Build success, release publication, installation and individual feature verification are distinct. Do not promote a status without evidence.
+
+## v1.14.0 — Runagaldr editorial archive
+
+Optional Runagaldr widget and room (Settings > Widgets > Runagaldr > Add Runagaldr room, then Appearance > Room artwork). Three independent measured anchors on the approved blank 9:20 artwork: correspondence, readership, and four verified editorial shortcuts. Shared dock, gestures and other room placement preserved. Mail connects to contact@runagaldr.com using direct Hostinger IMAPS with certificate/hostname validation, read-only folder, unread/recent tabs, bounded newest 40 envelopes per view and header preview; full body/reply/attachments are webmail-only. Password encrypted with Android Keystore and excluded from portable backup; headers and analytics only in memory, foreground refresh at two-minute intervals or explicit refresh, errors displayed. Readership requests authenticated aggregate JSON from Runagaldr using an app-local WebView dashboard session, seven completed days with missing-day coverage, visits (not unique visitors), page views and a compact trend chart. Browser shortcut login is independent. No new Android permissions. Image remains manually imported like other rooms; not bundled. New JavaMail dependencies; source/build and live phone/endpoint validation not yet confirmed.
 
 ## v1.8.0 — Mikan’s House (experimental foundation)
 

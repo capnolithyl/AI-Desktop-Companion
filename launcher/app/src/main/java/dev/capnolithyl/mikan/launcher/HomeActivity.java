@@ -88,6 +88,7 @@ public class HomeActivity extends Activity {
     private CinemaPanel cinema;
     private BeholderPanel beholder;
     private ChatGptPanel chatGpt;
+    private RunagaldrPanel runagaldr;
     private BriefingPanel briefing;
     private QuickContacts contacts;
     private NativeWidgets nativeWidgets;
@@ -109,10 +110,10 @@ public class HomeActivity extends Activity {
     private int mixedScrollY;
     private ScrollView mixedScroll;
     private MixedHomeGrid mixedGrid;
-    private static final String[] WIDGET_NAMES={"Clock","Mikan","Music","Weather","Upcoming events","Device information","Tasks & reminders","Mikan daily briefing","Quick contacts","Heroes' Feast","Mikan Cinema","Beholder stats","ChatGPT","Work reminders"};
+    private static final String[] WIDGET_NAMES={"Clock","Mikan","Music","Weather","Upcoming events","Device information","Tasks & reminders","Mikan daily briefing","Quick contacts","Heroes' Feast","Mikan Cinema","Beholder stats","ChatGPT","Work reminders","Runagaldr"};
     private HomeSlots homeSlots;
     private int selectedSlot=-1;
-    private static final String[] WIDGET_PAGES={"clockPage","mikanPage","musicPage","weatherPage","agendaPage","devicePage","tasksPage","briefingPage","contactsPage","feastPage","cinemaPage","beholderPage","chatGptPage","workPage"};
+    private static final String[] WIDGET_PAGES={"clockPage","mikanPage","musicPage","weatherPage","agendaPage","devicePage","tasksPage","briefingPage","contactsPage","feastPage","cinemaPage","beholderPage","chatGptPage","workPage","runagaldrPage"};
     private MusicPanel music;
     private final DriveRules drive=new DriveRules();
     private DriveConnection driveConnection;
@@ -148,6 +149,7 @@ public class HomeActivity extends Activity {
         cinema=new CinemaPanel(this,prefs);
         beholder=new BeholderPanel(this,prefs);
         chatGpt=new ChatGptPanel(this,this::notificationAccess);
+        runagaldr=new RunagaldrPanel(this,prefs);
         nativeWidgets=new NativeWidgets(this,prefs,state!=null,this::refreshScreen);
         updater=new LauncherUpdater(this);
         portraits=new PortraitStore(this);expressionArt=new ExpressionArt(this);
@@ -195,7 +197,7 @@ public class HomeActivity extends Activity {
     @Override protected void onDestroy(){
         closed=true;foreground=false;stopDriveObservation();resetPageGesture();pageMotion.finish();closeQuickSearch();handler.removeCallbacksAndMessages(null);catalogWorker.shutdownNow();
         if(receiverRegistered)unregisterReceiver(packagesChanged);
-        if(chatGpt!=null)chatGpt.detach();if(beholder!=null)beholder.close();if(cinema!=null)cinema.close();if(feast!=null)feast.close();if(dashboard!=null)dashboard.close();if(contacts!=null)contacts.close();if(nativeWidgets!=null)nativeWidgets.detach();super.onDestroy();
+        if(runagaldr!=null)runagaldr.close();if(chatGpt!=null)chatGpt.detach();if(beholder!=null)beholder.close();if(cinema!=null)cinema.close();if(feast!=null)feast.close();if(dashboard!=null)dashboard.close();if(contacts!=null)contacts.close();if(nativeWidgets!=null)nativeWidgets.detach();super.onDestroy();
     }
     @Override protected void onNewIntent(Intent intent){
         super.onNewIntent(intent);setIntent(intent);
@@ -283,7 +285,7 @@ public class HomeActivity extends Activity {
         houseSceneActive=scene!=null;houseArtwork=scene;artworkHomeActive=false;
         final int top=compactHome?5:10,bottom=compactHome?4:10;
         driveVisible=false;resetPageGesture();pageMotion.finish();homeScroll=null;homeViewport=null;motionViewport=null;motionContent=null;
-        nativeWidgets.detach();tasks.detach();briefing.detach();contacts.detach();feast.detach();cinema.detach();beholder.detach();chatGpt.detach();
+        nativeWidgets.detach();tasks.detach();briefing.detach();contacts.detach();feast.detach();cinema.detach();beholder.detach();chatGpt.detach();runagaldr.detach();
         closeQuickSearch();mixedScroll=null;mixedGrid=null;results=null;drawerAdapter=null;drawerIndex=null;drawerSortButton=null;drawerCategoryButton=null;systemStats=null;deviceBattery=null;deviceMemory=null;deviceCharge=null;handler.removeCallbacks(statsRefresh);
         badgeViews.clear();music=null;mikanCard=null;workDashboard=null;clock=null;artworkClock=null;date=null;greeting=null;ampm=null;dashboard.detach();
         root=new FrameLayout(this);root.setBackgroundColor(0xff191417);
@@ -378,7 +380,8 @@ public class HomeActivity extends Activity {
         boolean artworkWorkshop=!editingMixed&&workshopArtworkBlocker(homePage,houseArtwork)==null;
         boolean artworkCinema=!editingMixed&&cinemaArtworkBlocker(homePage,houseArtwork)==null;
         boolean artworkOracle=!editingMixed&&oracleArtworkBlocker(homePage,houseArtwork)==null;
-        artworkHomeActive=(!editingMixed&&homePage==0&&artworkHomeBlocker(houseArtwork)==null)||artworkBriefing||artworkKitchen||artworkWorkshop||artworkCinema||artworkOracle;
+        boolean artworkRunagaldr=!editingMixed&&runagaldrArtworkBlocker(homePage,houseArtwork)==null;
+        artworkHomeActive=(!editingMixed&&homePage==0&&artworkHomeBlocker(houseArtwork)==null)||artworkBriefing||artworkKitchen||artworkWorkshop||artworkCinema||artworkOracle||artworkRunagaldr;
         LinearLayout header=horizontal();
         TextView brand=text("Mikan OS",15,CREAM,true);
         ImageView mark=new ImageView(this);mark.setImageDrawable(new MikanMark(MikanMark.CAT,PEACH));LinearLayout.LayoutParams markParams=new LinearLayout.LayoutParams(dp(23),dp(23));markParams.rightMargin=dp(7);header.addView(mark,markParams);
@@ -405,7 +408,7 @@ public class HomeActivity extends Activity {
             String companionLabel=pocketAvailable()?"Open Pocket Mikan":"Open Mikan Web";
             mark.setOnClickListener(v->openMikan());mark.setFocusable(true);mark.setContentDescription(companionLabel);
             brand.setOnClickListener(v->openMikan());brand.setFocusable(true);brand.setContentDescription(companionLabel+". Hold for Home editor.");
-            if(artworkOracle)renderArtworkOracle(header);else if(artworkCinema)renderArtworkCinema(header);else if(artworkWorkshop)renderArtworkWorkshop(header);else if(artworkKitchen)renderArtworkKitchen(header);else if(artworkBriefing)renderArtworkBriefing(header);else renderArtworkHome(header);
+            if(artworkRunagaldr)renderArtworkRunagaldr(header);else if(artworkOracle)renderArtworkOracle(header);else if(artworkCinema)renderArtworkCinema(header);else if(artworkWorkshop)renderArtworkWorkshop(header);else if(artworkKitchen)renderArtworkKitchen(header);else if(artworkBriefing)renderArtworkBriefing(header);else renderArtworkHome(header);
             updateClock();perf.record("artwork room build",buildStarted);queueExtras();return;
         }
         page.addView(header);
@@ -454,6 +457,7 @@ public class HomeActivity extends Activity {
         if(widgetHere("cinemaPage",0)){bottomWidgets.addView(cinema.view());gap(bottomWidgets,compactSpacing?5:10);}
         if(widgetHere("beholderPage",0)){bottomWidgets.addView(beholder.view());gap(bottomWidgets,compactSpacing?5:10);}
         if(widgetHere("chatGptPage",0)){bottomWidgets.addView(chatGpt.view());gap(bottomWidgets,compactSpacing?5:10);}
+        if(widgetHere("runagaldrPage",0)){bottomWidgets.addView(runagaldr.view());gap(bottomWidgets,compactSpacing?5:10);}
         if(widgetHere("workPage",0)){workDashboard=WorkReminders.widget(this);bottomWidgets.addView(workDashboard);gap(bottomWidgets,compactSpacing?5:10);}
         int order=prefs.getInt("sectionOrder",0);
         LinearLayout[] sections=order==1?new LinearLayout[]{topWidgets,characterBlock,bottomWidgets,appBlock}:order==2?new LinearLayout[]{appBlock,topWidgets,characterBlock,bottomWidgets}:new LinearLayout[]{topWidgets,characterBlock,appBlock,bottomWidgets};
@@ -622,6 +626,43 @@ public class HomeActivity extends Activity {
         int index=widgetPage("tasksPage")-1;
         String blocker=workshopArtworkBlocker(index,index<1?null:houseScenes().art(index));
         return blocker==null?"Ready: artwork renderer on "+pageLabel(index)+".":"Workshop: "+blocker;
+    }
+    private String runagaldrArtworkBlocker(int index,Drawable art){
+        if(!prefs.getBoolean("houseMode",false)||!prefs.getBoolean("houseComposition",true))return "Enable Immersive rooms and Scenic composition.";
+        if(!prefs.getBoolean("houseArtworkRunagaldr",true))return "Enable Artwork-aligned Runagaldr.";
+        if(!prefs.getBoolean("houseSharedFooter",false))return "Enable Shared illustrated dock.";
+        if(index<=0||widgetPage("runagaldrPage")!=index+1)return "Assign Runagaldr to a non-Home page.";
+        if(art==null||!HouseArtworkProfile.isTall(art.getIntrinsicWidth(),art.getIntrinsicHeight()))return "Import the blank 9:20 Runagaldr artwork on that page.";
+        android.content.res.Configuration c=getResources().getConfiguration();
+        if(c.orientation==android.content.res.Configuration.ORIENTATION_LANDSCAPE||c.screenWidthDp<320)return "Portrait screen at least 320 dp required.";
+        if(!nativeWidgets.onPage(index+1).isEmpty())return "Move Android widgets off Runagaldr.";
+        for(String key:WIDGET_PAGES)if(!"runagaldrPage".equals(key)&&widgetPage(key)==index+1)return "Move "+key.replace("Page","")+" off Runagaldr.";
+        if(!sceneApps(index).isEmpty())return "Move app shortcuts off Runagaldr.";
+        int dock=prefs.getInt("dockCount",5);if(dock<3||dock>5)return "Choose three to five dock shortcuts.";
+        return null;
+    }
+    private String runagaldrArtworkStatus(){
+        int index=widgetPage("runagaldrPage")-1;
+        String blocker=runagaldrArtworkBlocker(index,index<1?null:houseScenes().art(index));
+        return blocker==null?"Ready: artwork renderer on "+pageLabel(index)+".":"Runagaldr: "+blocker;
+    }
+    private void addRunagaldrRoom(){
+        if(widgetPage("runagaldrPage")>0){Toast.makeText(this,"Runagaldr already has a page.",Toast.LENGTH_SHORT).show();return;}
+        int count=pageCount();
+        if(count>=HomePageMap.CAPACITY){Toast.makeText(this,"Page limit reached.",Toast.LENGTH_SHORT).show();return;}
+        HomePageMap.Names names=pageNames();names.set(count,"Runagaldr");
+        prefs.edit().putInt("minPages",count+1).putInt("runagaldrPage",count+1).putBoolean("houseArtworkRunagaldr",true).putString("homePageNamesV1",names.encode()).apply();
+        showSettings();
+    }
+    private void renderArtworkRunagaldr(LinearLayout header){
+        ArtworkHomeLayout scene=installArtworkScene(header,true);
+        // Approved blank 9:20 Runagaldr illustration, normalized to 832 x 1849.
+        scene.anchor(runagaldr.inbox(true),65,459,420,833);
+        scene.anchor(runagaldr.readership(true),505,317,775,473);
+        scene.anchor(runagaldr.shortcuts(true),480,548,790,757);
+        View character=new View(this);character.setFocusable(true);character.setContentDescription("Open Pocket Mikan or Mikan Web");
+        character.setOnClickListener(v->openMikan());scene.anchor(character,150,880,415,1150);
+        renderArtworkFooter(scene,true);
     }
     private String oracleArtworkBlocker(int index,Drawable art){
         if(!prefs.getBoolean("houseMode",false)||!prefs.getBoolean("houseComposition",true))return "Enable Immersive rooms and Scenic composition.";
@@ -1339,6 +1380,8 @@ public class HomeActivity extends Activity {
                 settingsUi.note(body,cinemaArtworkStatus());
                 settingsUi.toggle(body,"Artwork-aligned Oracle","Use the enchanted ChatGPT board and parchment correspondence cards",prefs.getBoolean("houseArtworkOracle",false),on->{prefs.edit().putBoolean("houseArtworkOracle",on).apply();showSettings();});
                 settingsUi.note(body,oracleArtworkStatus());
+                settingsUi.toggle(body,"Artwork-aligned Runagaldr","Use the Nordic editorial archive",prefs.getBoolean("houseArtworkRunagaldr",true),on->{prefs.edit().putBoolean("houseArtworkRunagaldr",on).apply();showSettings();});
+                settingsUi.note(body,runagaldrArtworkStatus());
                 settingsUi.toggle(body,"Full-width kitchen artwork","Use the new stacked menu board and full-width weekly clipboard; leave off for the original side-by-side art",prefs.getBoolean("houseKitchenWide",false),on->{prefs.edit().putBoolean("houseKitchenWide",on).apply();showSettings();});
                 settingsUi.toggle(body,"Shared illustrated dock","Fixed page selector, app dock and search across artwork rooms. Use room images without baked-in footers.",prefs.getBoolean("houseSharedFooter",false),on->{prefs.edit().putBoolean("houseSharedFooter",on).apply();showSettings();});
                 settingsUi.note(body,"Replace both Home and Briefing artwork with footer-free versions before enabling the shared dock. Turn off to use the original image-aligned footer again.");
@@ -1417,6 +1460,7 @@ public class HomeActivity extends Activity {
                 widgetMenu(body,SettingsHub.Section.W_CONTACTS,"contactsPage");
                 widgetMenu(body,SettingsHub.Section.W_WORK,"workPage");
                 widgetMenu(body,SettingsHub.Section.W_CHATGPT,"chatGptPage");
+                widgetMenu(body,SettingsHub.Section.W_RUNAGALDR,"runagaldrPage");
                 settingsUi.heading(body,"HOME & SERVICES");
                 widgetMenu(body,SettingsHub.Section.W_FEAST,"feastPage");
                 widgetMenu(body,SettingsHub.Section.W_CINEMA,"cinemaPage");
@@ -1495,6 +1539,17 @@ public class HomeActivity extends Activity {
                 widgetSetting(body,"Work reminders","workPage",0);
                 settingsUi.heading(body,"REMINDERS");
                 settingsUi.row(body,"Configure work reminders","Clock-in, clock-out, days off and notification permissions",()->WorkReminders.manage(this));
+                break;
+            case W_RUNAGALDR:
+                settingsUi.heading(body,"PLACEMENT");
+                if(widgetPage("runagaldrPage")==0)settingsUi.row(body,"Add Runagaldr room","Append a dedicated page without moving other rooms",this::addRunagaldrRoom);
+                widgetSetting(body,"Runagaldr","runagaldrPage",0);
+                settingsUi.note(body,runagaldrArtworkStatus());
+                settingsUi.row(body,"Room artwork","Import the approved blank 9:20 Runagaldr image",this::chooseHousePage);
+                settingsUi.heading(body,"CONNECTIONS");
+                settingsUi.row(body,"Runagaldr mailbox","Read-only Hostinger IMAP",runagaldr::mailSettings);
+                settingsUi.row(body,"Readership","Sign in to Runagaldr analytics",runagaldr::analyticsLogin);
+                settingsUi.note(body,"Mail headers only, no read flags, remote images or attachments. Mail and readership refresh only while the room is visible.");
                 break;
             case W_CHATGPT:
                 settingsUi.heading(body,"PLACEMENT");
@@ -1823,7 +1878,7 @@ public class HomeActivity extends Activity {
 
     private boolean combinedHere(){return prefs.getBoolean("cozyDashboard",false)&&widgetHere("mikanPage",1);}
     private boolean widgetHere(String key,int def){return prefs.getInt(key,def)==homePage+1;}
-    private int widgetPage(String key){return prefs.getInt(key,("devicePage".equals(key)||"tasksPage".equals(key)||"briefingPage".equals(key)||"contactsPage".equals(key)||"feastPage".equals(key)||"cinemaPage".equals(key)||"beholderPage".equals(key)||"chatGptPage".equals(key)||"workPage".equals(key))?0:1);}
+    private int widgetPage(String key){return prefs.getInt(key,("devicePage".equals(key)||"tasksPage".equals(key)||"briefingPage".equals(key)||"contactsPage".equals(key)||"feastPage".equals(key)||"cinemaPage".equals(key)||"beholderPage".equals(key)||"chatGptPage".equals(key)||"workPage".equals(key)||"runagaldrPage".equals(key))?0:1);}
     private int pageCount(){
         int count=0;for(String key:favorites)if(find(key)!=null)count++;
         int cap=prefs.getInt("columns",4)*prefs.getInt("homeRows",2),dock=prefs.getInt("dockCount",5);
@@ -1855,7 +1910,7 @@ public class HomeActivity extends Activity {
         else if(key.equals("devicePage"))w=columns;
         else if(key.equals("workPage")){min=columns;w=columns;h=3;}
         else if(key.equals("tasksPage")||key.equals("briefingPage")||key.equals("contactsPage")){w=columns;h=3;}
-        else if(key.equals("feastPage")||key.equals("cinemaPage")||key.equals("beholderPage")||key.equals("chatGptPage")){min=columns;w=columns;h=5;}
+        else if(key.equals("feastPage")||key.equals("cinemaPage")||key.equals("beholderPage")||key.equals("chatGptPage")||key.equals("runagaldrPage")){min=columns;w=columns;h=5;}
         return new MixedLayout.Spec(widgetGridKey(key),min,key.equals("mikanPage")&&combinedHere()?4:WidgetSizing.adaptive(widgetGridKey(key))?3:key.equals("mikanPage")||key.equals("tasksPage")||key.equals("briefingPage")||key.equals("contactsPage")||key.equals("workPage")?2:1,w,h);
     }
     private void renderMixedHome(LinearLayout body){
@@ -1878,6 +1933,7 @@ public class HomeActivity extends Activity {
         if(widgetHere("cinemaPage",0))bottom.add(mixedWidgetSpec("cinemaPage",columns));
         if(widgetHere("beholderPage",0))bottom.add(mixedWidgetSpec("beholderPage",columns));
         if(widgetHere("chatGptPage",0))bottom.add(mixedWidgetSpec("chatGptPage",columns));
+        if(widgetHere("runagaldrPage",0))bottom.add(mixedWidgetSpec("runagaldrPage",columns));
         if(widgetHere("workPage",0))bottom.add(mixedWidgetSpec("workPage",columns));
         int order=prefs.getInt("sectionOrder",0);
         if(order==2)specs.addAll(shortcuts);specs.addAll(top);specs.addAll(middle);if(order==0)specs.addAll(shortcuts);specs.addAll(bottom);if(order==1)specs.addAll(shortcuts);
@@ -1964,6 +2020,7 @@ public class HomeActivity extends Activity {
             case "cinemaPage":return cinema.view();
             case "beholderPage":return beholder.view();
             case "chatGptPage":return chatGpt.view();
+            case "runagaldrPage":return runagaldr.view();
             case "workPage":workDashboard=WorkReminders.widget(this);return workDashboard;
             default:return null;
         }
@@ -2428,7 +2485,7 @@ public class HomeActivity extends Activity {
         boolean enabled=prefs.getBoolean("badges",false)&&access;
         if(mikanCard!=null)refreshMikanRemark(access&&hints);
         briefing.refreshNotifications();
-        chatGpt.tick();if(workDashboard!=null&&!editingMixed)workDashboard.refresh();
+        chatGpt.tick();if(!drawer&&!settings&&!driveVisible&&!editingHome&&!editingMixed&&widgetHere("runagaldrPage",0))runagaldr.tick();if(workDashboard!=null&&!editingMixed)workDashboard.refresh();
         for(Map.Entry<TextView,String> e:badgeViews.entrySet()){
             boolean show=false;
             if(enabled){App a=find(e.getValue());if(a!=null){if(a.folderKey!=null){for(String k:folders.members(a.folderKey)){App child=find(k);if(child!=null&&child.component!=null&&LauncherNotifications.has(child.component.getPackageName())){show=true;break;}}}else show=LauncherNotifications.has(a.component.getPackageName());}}

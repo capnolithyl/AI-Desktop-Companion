@@ -46,6 +46,7 @@ final class SettingsHub {
         W_CINEMA("Mikan Cinema","Jellyfin and remarks",MikanMark.WIDGET),
         W_BEHOLDER("Beholder stats","NAS connection and remarks",MikanMark.WIDGET),
         W_CHATGPT("ChatGPT","Workspace pins and alerts",MikanMark.WIDGET),
+        W_RUNAGALDR("Runagaldr","Editorial archive and inbox",MikanMark.WIDGET),
         W_WORK("Work reminders","Schedule and Paylocity",MikanMark.WIDGET),
         W_ANDROID("Android widgets","Add or manage installed app widgets",MikanMark.WIDGET),
         W_LAYOUT("Widget arrangement","Pairing, stacking and section order",MikanMark.GRID),

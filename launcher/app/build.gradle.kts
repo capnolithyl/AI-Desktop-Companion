@@ -11,8 +11,8 @@ android {
         applicationId = "dev.capnolithyl.mikan.launcher"
         minSdk = 26
         targetSdk = 35
-        versionCode = 107
-        versionName = "1.13.0"
+        versionCode = 108
+        versionName = "1.14.0"
     }
     signingConfigs {
         if (signing.isNotEmpty()) create("personal") {
@@ -23,6 +23,7 @@ android {
         }
     }
     buildTypes { getByName("debug") { if (signing.isNotEmpty()) signingConfig = signingConfigs.getByName("personal") } }
+    packaging { resources.excludes.addAll(listOf("META-INF/LICENSE*", "META-INF/NOTICE*")) }
     compileOptions { sourceCompatibility = JavaVersion.VERSION_17; targetCompatibility = JavaVersion.VERSION_17 }
     sourceSets.getByName("main").assets.srcDir(layout.buildDirectory.dir("generated/mikanAssets"))
 }
@@ -35,4 +36,8 @@ val copyMikanAssets by tasks.registering(Sync::class) {
 tasks.named("preBuild") { dependsOn(copyMikanAssets) }
 
 // Official phone-side Android Auto connection API (Android 14+ receiver compatible).
-dependencies { implementation("androidx.car.app:app:1.4.0") }
+dependencies {
+    implementation("androidx.car.app:app:1.4.0")
+    implementation("com.sun.mail:android-mail:1.6.7")
+    implementation("com.sun.mail:android-activation:1.6.7")
+}

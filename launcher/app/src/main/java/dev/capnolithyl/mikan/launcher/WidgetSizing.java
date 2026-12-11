@@ -33,5 +33,5 @@ final class WidgetSizing {
         }
         return count;
     }
-    static boolean adaptive(String key){return "widget:chatGptPage".equals(key)||"widget:feastPage".equals(key)||"widget:cinemaPage".equals(key)||"widget:beholderPage".equals(key);}
+    static boolean adaptive(String key){return "widget:runagaldrPage".equals(key)||"widget:chatGptPage".equals(key)||"widget:feastPage".equals(key)||"widget:cinemaPage".equals(key)||"widget:beholderPage".equals(key);}
 }
