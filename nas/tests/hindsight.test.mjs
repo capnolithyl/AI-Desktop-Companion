@@ -199,7 +199,7 @@ test("broader capture requires local backend and lock; standard behavior and con
   const queries=[],items=[];
   const client={health:async()=>({status:"healthy",database:"connected"}),recall:async(bank,query)=>{queries.push(query);return {results:[]};},retain:async(bank,rows)=>{items.push(...rows);return {success:true,items_count:rows.length};}};
   try{
-    assert.throws(()=>createHindsightRouter({db,legacyClient:client,localClient:client,personalMemory:true}),/Arli lock/);
+    assert.throws(()=>createHindsightRouter({db,legacyClient:client,localClient:client,personalMemory:true}),/approved inference lock/);
     const standard=createHindsightRouter({db,legacyClient:client,localClient:client});
     const prefs={backend:"local",mode:"hindsight",capture:true,captureCharacter:true,dreams:false,dailyBatches:4,dailyDreams:0};
     await standard.save(prefs);
