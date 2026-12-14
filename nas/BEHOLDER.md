@@ -31,3 +31,7 @@ Existing scheduled command remains unchanged. Physical SATA disks are discovered
 ## 0.9.83 DSM SMART argument correction
 
 Owner confirmed Synology smartctl 6.5 rejects `-n standby,3` with exit status 1 and explicitly accepts `standby`. Use plain `-n standby` in both SAT and auto queries, retain standby detection from command output, never retry a sleeping disk without standby protection. Invalidate pre-fix SMART cache using an internal probe revision so the first scheduled run after replacing the collector retries immediately. Actual supported command output and hardware standby behavior still require live validation. No schedule or API schema changes.
+
+## 0.9.84 DSM volume descriptions
+
+Owner verified the exact read-only SYNO.Core.Storage.Volume list command with version=1 limit=-1 offset=0 location=internal on DSM 7.2.1. The existing host collector queries it with a four-second timeout, joins optional bounded plain-text descriptions by volume_path to the existing mounted filesystem readings, and never persists the raw DSM response. Failure or missing descriptions leaves mount paths and usage intact. The scoped API adds optional description to each volume; schema, credentials, collector schedule and permissions are unchanged. Refresh the root-owned host collector after deploying the matching image. Both client updates are needed for display. No storage configuration changes.

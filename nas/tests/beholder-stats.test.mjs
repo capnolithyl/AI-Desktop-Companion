@@ -49,3 +49,19 @@ test("SMART warnings survive overall pass, stale and unavailable stay explicit",
  const raw={schema:1,sampledAt:1000,smart:{sampledAt:1000,disks:[{name:"sdb",status:"passed",pending:3,temperatureC:33,serial:"private"},{name:"sda",status:"passed",temperatureC:0}]},network:[{name:"eth0",rxBytesPerSecond:100,txBytesPerSecond:25}]};
  const h=normalizeHost(raw,1000);assert.equal(h.smart.disks[0].warning,true);assert.equal(h.smart.disks[0].serial,undefined);assert.equal(h.smart.disks[1].temperatureC,null);assert.equal(h.smart.disks[1].pending,null);assert.equal(h.network[0].rxBytesPerSecond,100);assert.equal(normalizeHost(raw,422000).smart.stale,true);
 });
+
+test("volume descriptions are optional, bounded plain text; mount paths stay stable",()=>{
+ const h=normalizeHost({schema:1,sampledAt:1000,volumes:[
+  {name:"/volume1",total:10,used:4,description:" Example's Volume "},
+  {name:"/volume2",total:10,used:4,description:"Films & Shows"},
+  {name:"/volume3",total:10,used:4,description:"bad\nline"},
+  {name:"/volume4",total:10,used:4},
+  {name:"/volume5",total:10,used:4,description:"x".repeat(200)}
+ ]},1000);
+ assert.equal(h.volumes[0].name,"/volume1");
+ assert.equal(h.volumes[0].description,"Example's Volume");
+ assert.equal(h.volumes[1].description,"Films & Shows");
+ assert.equal(h.volumes[2].description,undefined);
+ assert.equal(h.volumes[3].description,undefined);
+ assert.equal(h.volumes[4].description.length,100);
+});
