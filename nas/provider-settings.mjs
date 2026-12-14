@@ -201,7 +201,7 @@ export function providerSettings({initial,env={},file="",db,now=Date.now,fetchIm
   for(const [name,type] of [["headers_ms","INTEGER"],["first_output_ms","INTEGER"],["actual_model","TEXT"],["kind","TEXT"],["streamed","INTEGER"]])if(!usageCols.has(name))db.exec("ALTER TABLE nas_token_usage ADD COLUMN "+name+" "+type);
   const duration=v=>Number.isFinite(v)&&v>=0?Math.round(v):null;
   function recordUsage({provider,model,source,startedAt,usage,failed,headersMs,firstOutputMs,actualModel,kind,streamed}){
-    if(!PROVIDERS.includes(provider)||typeof model!=="string"||!["chat","brain-lab","memory"].includes(source))return;
+    if(!PROVIDERS.includes(provider)||typeof model!=="string"||!["chat","brain-lab","memory","briefing"].includes(source))return;
     const t=now();
     db.prepare("INSERT INTO nas_token_usage(provider,model,source,started_at,finished_at,input_tokens,output_tokens,reasoning_tokens,failed,headers_ms,first_output_ms,actual_model,kind,streamed) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?)").run(provider,model,source,startedAt,t,validTokens(usage?.inputTokens),validTokens(usage?.outputTokens),validTokens(usage?.reasoningTokens),failed?1:0,duration(headersMs),duration(firstOutputMs),typeof actualModel==="string"&&/^[\w./:-]{1,160}$/.test(actualModel)?actualModel:null,typeof kind==="string"&&/^[a-z-]{1,40}$/.test(kind)?kind:null,typeof streamed==="boolean"?+streamed:null);
     // Thirty days of numeric request metadata is plenty for rolling windows.
@@ -214,7 +214,7 @@ export function providerSettings({initial,env={},file="",db,now=Date.now,fetchIm
     const groups=Object.fromEntries(PROVIDERS.map(provider=>{
       const names=[...new Set([saved.models[provider],...db.prepare("SELECT DISTINCT model FROM nas_token_usage WHERE provider=? AND started_at>?").all(provider,t-86400000).map(r=>r.model)])];
       const aggregate=model=>Object.fromEntries(windows.map(([name,from])=>[name,sum(provider,model,from)]));
-      return [provider,{total:aggregate(null),models:Object.fromEntries(names.map(model=>[model,aggregate(model)])),sources:Object.fromEntries(["chat","brain-lab","memory"].map(source=>[source,sum(provider,saved.models[provider],t-86400000,source)])),quota:quota(provider)}];
+      return [provider,{total:aggregate(null),models:Object.fromEntries(names.map(model=>[model,aggregate(model)])),sources:Object.fromEntries(["chat","brain-lab","memory","briefing"].map(source=>[source,sum(provider,saved.models[provider],t-86400000,source)])),quota:quota(provider)}];
     }));
     return {observedAt:t,since,groups};
   }
