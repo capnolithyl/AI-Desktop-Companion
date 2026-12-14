@@ -15,3 +15,7 @@ python3 /path/collect-beholder.py --output /volume1/docker/mikan/nas/data/behold
 Optionally add --docker if already permitted. The snapshot includes only numeric metrics and allowlisted labels/status; keep the existing data directory private. Verify container can read the resulting file and the API reports host.sampledAt. Schedule the same command every minute via an existing trusted scheduler/DSM Task Scheduler or SSH-managed scheduling after validating ownership and persistence on DSM. No automatic scheduler installation or changes to managed updater. An unavailable collector is null, not healthy. If data is restored from backup, the old timestamp remains stale.
 
 Current scope: CPU, memory, swap, uptime, mounted volumes, Linux md RAID, optional Docker inventory. SMART temperatures/disk health, network counters and DSM-specific package health are phase 2, pending actual disk/tool inventory and permission review. RAID state describes md arrays, not complete Synology storage-pool health. No service restarts or disk tests.
+
+## 0.9.80 NAS compatibility correction
+
+On older DSM kernels without MemAvailable, both the host collector and container kernel fallback estimate available memory from MemFree + Buffers + Cached + SReclaimable - Shmem, bounded to total RAM. This is an approximation, not the kernel's MemAvailable calculation; the API marks it estimated. Incomplete input remains null. Refresh the trusted host copy of the collector after deploying the matching preview image. Existing scheduling, authentication and snapshot schema are unchanged.

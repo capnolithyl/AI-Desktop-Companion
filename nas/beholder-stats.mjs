@@ -17,8 +17,15 @@ export function cpuPercent(a,b){
 export function memoryBytes(text){
   const fields={};
   for(const line of text.split("\n")){const m=/^(\w+):\s+(\d+)\s+kB\s*$/.exec(line);if(m)fields[m[1]]=Number(m[2])*1024;}
-  const total=fields.MemTotal,available=fields.MemAvailable;
-  return Number.isSafeInteger(total)&&total>0&&Number.isSafeInteger(available)&&available>=0&&available<=total?{total,used:total-available}:null;
+  const total=fields.MemTotal;
+  if(!Number.isSafeInteger(total)||total<=0)return null;
+  let available=fields.MemAvailable,estimated=false;
+  // Older DSM kernels may not export MemAvailable. Approximate it conservatively.
+  if(available===undefined&&["MemFree","Buffers","Cached"].every(k=>Number.isSafeInteger(fields[k]))){
+    available=Math.max(0,Math.min(total,fields.MemFree+fields.Buffers+fields.Cached+(fields.SReclaimable??0)-(fields.Shmem??0)));
+    estimated=true;
+  }
+  return Number.isSafeInteger(available)&&available>=0&&available<=total?{total,used:total-available,...(estimated?{estimated:true}:{})}:null;
 }
 export function volumeBytes(s){
   if(!s)return null;
@@ -36,7 +43,7 @@ export function normalizeHost(v,now=Date.now()){
   if(v?.schema!==1||!integer(v.sampledAt)||v.sampledAt>now+30000)return null;
   return {sampledAt:v.sampledAt,stale:now-v.sampledAt>150000,
     cpuPercent:typeof v.cpuPercent==="number"&&v.cpuPercent>=0&&v.cpuPercent<=100?v.cpuPercent:null,
-    memory:usage(v.memory),swap:usage(v.swap),uptimeSeconds:integer(v.uptimeSeconds)?v.uptimeSeconds:null,
+    memory:usage(v.memory)?{...usage(v.memory),...(v.memory.estimated===true?{estimated:true}:{})}:null,swap:usage(v.swap),uptimeSeconds:integer(v.uptimeSeconds)?v.uptimeSeconds:null,
     volumes:list(v.volumes,x=>{const n=name(x?.name),u=usage(x);return n&&u?{name:n,...u}:null;}),
     raid:list(v.raid,x=>{const n=name(x?.name);return n?{name:n,state:state(x.state,["healthy","degraded","recovering","unknown"])}:null;}),
     containers:list(v.containers,x=>{const n=name(x?.name);return n?{name:n,state:state(x.state,["running","exited","paused","restarting","created","dead","removing"]),health:state(x.health,["healthy","unhealthy","starting","unknown"])}:null;})};

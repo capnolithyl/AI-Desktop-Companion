@@ -36,3 +36,11 @@ test("missing host collector does not break legacy launcher response",async()=>{
   const s=createBeholderStats({read:async()=>{throw Error("missing")},filesystem:async()=>null,host:async()=>{throw Error("missing")},wait:async()=>{}});
   const v=await s();assert.equal(v.schema,1);assert.equal(v.scope,"kernel-and-data-filesystem");assert.equal(v.host,null);
 });
+
+test("legacy DSM memory fallback excludes cache and marks estimated usage",()=>{
+ const legacy="MemTotal: 1000 kB\nMemFree: 100 kB\nBuffers: 20 kB\nCached: 200 kB\nSReclaimable: 50 kB\nShmem: 30 kB\n";
+ assert.deepEqual(memoryBytes(legacy),{total:1024000,used:675840,estimated:true});
+ assert.equal(memoryBytes("MemTotal: 1000 kB\nMemFree: 200 kB\n"),null);
+ assert.deepEqual(memoryBytes(legacy+"MemAvailable: 250 kB\n"),{total:1024000,used:768000});
+ assert.deepEqual(normalizeHost({schema:1,sampledAt:1000,memory:memoryBytes(legacy)},1000).memory,{total:1024000,used:675840,estimated:true});
+});
