@@ -39,11 +39,25 @@ const usage=v=>integer(v?.total)&&integer(v?.used)&&v.used<=v.total?{total:v.tot
 const name=v=>typeof v==="string"&&/^[A-Za-z0-9_.\/-]{1,100}$/.test(v)?v:null;
 const list=(v,fn)=>Array.isArray(v)?v.slice(0,32).map(fn).filter(Boolean):null;
 const state=(v,allowed)=>allowed.includes(v)?v:"unknown";
+const count=v=>integer(v)?v:null;
+export function normalizeSmart(v,now){
+  if(!integer(v?.sampledAt)||v.sampledAt>now+30000)return null;
+  return {sampledAt:v.sampledAt,stale:now-v.sampledAt>420000,disks:list(v.disks,x=>{
+    if(typeof x?.name!=="string"||!/^sd[a-z]$/.test(x.name))return null;
+    const temperatureC=integer(x.temperatureC)&&x.temperatureC>0&&x.temperatureC<=100?x.temperatureC:null;
+    const disk={name:x.name,status:state(x.status,["passed","failed","standby","unknown"]),temperatureC,
+      powerOnHours:count(x.powerOnHours),reallocated:count(x.reallocated),pending:count(x.pending),
+      uncorrectable:count(x.uncorrectable),crcErrors:count(x.crcErrors)};
+    return {...disk,warning:[disk.pending,disk.reallocated,disk.uncorrectable].some(v=>v!==null&&v>0)};
+  })};
+}
 export function normalizeHost(v,now=Date.now()){
   if(v?.schema!==1||!integer(v.sampledAt)||v.sampledAt>now+30000)return null;
   return {sampledAt:v.sampledAt,stale:now-v.sampledAt>150000,
     cpuPercent:typeof v.cpuPercent==="number"&&v.cpuPercent>=0&&v.cpuPercent<=100?v.cpuPercent:null,
     memory:usage(v.memory)?{...usage(v.memory),...(v.memory.estimated===true?{estimated:true}:{})}:null,swap:usage(v.swap),uptimeSeconds:integer(v.uptimeSeconds)?v.uptimeSeconds:null,
+    smart:normalizeSmart(v.smart,now),
+    network:list(v.network,x=>{const n=name(x?.name);return n&&integer(x.rxBytesPerSecond)&&integer(x.txBytesPerSecond)?{name:n,rxBytesPerSecond:x.rxBytesPerSecond,txBytesPerSecond:x.txBytesPerSecond}:null;}),
     volumes:list(v.volumes,x=>{const n=name(x?.name),u=usage(x);return n&&u?{name:n,...u}:null;}),
     raid:list(v.raid,x=>{const n=name(x?.name);return n?{name:n,state:state(x.state,["healthy","degraded","recovering","unknown"])}:null;}),
     containers:list(v.containers,x=>{const n=name(x?.name);return n?{name:n,state:state(x.state,["running","exited","paused","restarting","created","dead","removing"]),health:state(x.health,["healthy","unhealthy","starting","unknown"])}:null;})};

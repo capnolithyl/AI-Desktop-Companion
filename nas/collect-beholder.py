@@ -6,6 +6,7 @@ import json
 import os
 import re
 import sys
+import stat
 import subprocess
 import tempfile
 import time
@@ -128,9 +129,119 @@ def containers():
         print("Beholder collector: Docker inventory format unrecognized", file=sys.stderr)
     return result
 
-def collect(include_docker=False):
+def parse_smart(text, name, code=0):
+    result = {"name":name,"status":"unknown","temperatureC":None,"powerOnHours":None,
+              "reallocated":None,"pending":None,"uncorrectable":None,"crcErrors":None}
+    if re.search(r"Device is in (?:STANDBY|SLEEP) mode",text,re.I):
+        result["status"] = "standby"
+        return result
+    m = re.search(r"SMART (?:overall-health self-assessment test result|Health Status):\s*(\S+)",text,re.I)
+    if m:
+        word = m[1].upper()
+        if word in ("PASSED","OK"):
+            result["status"] = "passed"
+        elif word.startswith("FAIL") or word in ("BAD",):
+            result["status"] = "failed"
+    if code >= 0 and code & 24:
+        result["status"] = "failed"
+    elif code < 0 or code & 7:
+        result["status"] = "unknown"
+    keys = {5:"reallocated",9:"powerOnHours",197:"pending",198:"uncorrectable",199:"crcErrors"}
+    temperatures = {}
+    for line in text.splitlines():
+        fields = line.split()
+        if len(fields)<10 or not fields[0].isdigit() or not fields[2].startswith("0x") or not fields[9].isdigit():
+            continue
+        ident, value = int(fields[0]), int(fields[9])
+        if ident in keys:
+            result[keys[ident]] = value
+        if ident in (190,194) and 0<value<=100:
+            temperatures[ident] = value
+    result["temperatureC"] = temperatures.get(194,temperatures.get(190))
+    if result["temperatureC"] is None:
+        m = re.search(r"Current Drive Temperature:\s*(\d+)\s*C",text)
+        if m and 0<int(m[1])<=100:
+            result["temperatureC"] = int(m[1])
+    return result
+
+def smart_disks():
+    # DS916+ SATA devices, never partitions, md arrays or device names from JSON.
+    names = [os.path.basename(p) for p in sorted(glob.glob("/sys/block/sd[a-z]"))
+             if os.path.exists(os.path.join(p,"device"))][:4]
+    result = []
+    for name in names:
+        row = parse_smart("",name)
+        for mode in ("sat","auto"):
+            try:
+                proc = subprocess.run(["/bin/smartctl","-d",mode,"-n","standby,3","-H","-A","/dev/"+name],
+                    stdout=subprocess.PIPE,stderr=subprocess.STDOUT,encoding="utf-8",errors="replace",timeout=4)
+                candidate = parse_smart(proc.stdout,name,proc.returncode)
+                row = candidate
+                if row["status"] in ("standby","failed") or (row["status"]=="passed" and any(row[k] is not None for k in ("temperatureC","pending","powerOnHours"))):
+                    break
+            except (OSError,subprocess.SubprocessError):
+                continue
+        result.append(row)
+    return result
+
+def net_counters(text):
+    result = {}
+    for line in text.splitlines():
+        if ":" not in line:
+            continue
+        name, raw = line.split(":",1)
+        name = name.strip()
+        fields = raw.split()
+        if re.fullmatch(r"[A-Za-z0-9_.-]{1,32}",name) and len(fields)>=16 and fields[0].isdigit() and fields[8].isdigit():
+            result[name] = (int(fields[0]),int(fields[8]))
+    return result
+
+def net_rates(first, second, seconds, interfaces):
+    if seconds<=0:
+        return None
+    rows = []
+    for name in sorted(interfaces)[:16]:
+        a,b = first.get(name),second.get(name)
+        if a is None or b is None or any(y<x for x,y in zip(a,b)):
+            continue
+        rows.append({"name":name,"rxBytesPerSecond":round((b[0]-a[0])/seconds),
+                     "txBytesPerSecond":round((b[1]-a[1])/seconds)})
+    return rows
+
+def network():
+    # Only physical interfaces; do not sum bridge/VPN/veth traffic twice.
+    interfaces = [os.path.basename(p) for p in glob.glob("/sys/class/net/*") if os.path.exists(os.path.join(p,"device"))]
+    a = net_counters(read("/proc/net/dev"))
+    t = time.monotonic()
+    time.sleep(1)
+    b = net_counters(read("/proc/net/dev"))
+    return net_rates(a,b,time.monotonic()-t,interfaces)
+
+def previous_snapshot(path):
+    if not path:
+        return {}
+    try:
+        fd = os.open(path,os.O_RDONLY|os.O_NOFOLLOW|os.O_NONBLOCK)
+        with os.fdopen(fd,"rb") as stream:
+            if not stat.S_ISREG(os.fstat(stream.fileno()).st_mode):
+                return {}
+            raw = stream.read(65537)
+        value = json.loads(raw) if len(raw)<=65536 else None
+        return value if isinstance(value,dict) and value.get("schema")==1 else {}
+    except (OSError,ValueError):
+        return {}
+
+def smart_sample(previous, now):
+    cached = previous.get("smart")
+    if isinstance(cached,dict) and type(cached.get("sampledAt")) is int and isinstance(cached.get("disks"),list) and 0<=now-cached["sampledAt"]<300000:
+        return cached
+    return {"sampledAt":now,"disks":smart_disks()}
+
+def collect(include_docker=False, previous=None):
     mem, swap = attempt(lambda: memory(read("/proc/meminfo"))) or (None,None)
-    return {"schema":1,"sampledAt":int(time.time()*1000),"cpuPercent":attempt(cpu),
+    now = int(time.time()*1000)
+    return {"schema":1,"sampledAt":now,"cpuPercent":attempt(cpu),
+            "network":attempt(network),"smart":attempt(lambda:smart_sample(previous or {},now)),
             "memory":mem,"swap":swap,"uptimeSeconds":attempt(lambda:int(float(read("/proc/uptime").split()[0]))),
             "volumes":attempt(volumes),"raid":attempt(lambda:raid(read("/proc/mdstat"))),
             "containers":attempt(containers) if include_docker else None}
@@ -155,7 +266,7 @@ if __name__=="__main__":
     parser.add_argument("--output",help="Existing private Mikan data directory / beholder-health.json; omit for stdout")
     parser.add_argument("--docker",action="store_true",help="Optional read-only inventory; requires existing Docker access")
     args=parser.parse_args()
-    data=collect(args.docker)
+    data=collect(args.docker,previous_snapshot(args.output))
     if args.output:
         write_snapshot(args.output,data)
     else:

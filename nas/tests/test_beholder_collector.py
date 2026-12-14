@@ -40,6 +40,25 @@ class CollectorTests(unittest.TestCase):
             self.assertIsNone(c.containers())
         with patch.object(c,"docker_executable",return_value="/usr/local/bin/docker"), patch.object(c.subprocess,"check_output",side_effect=c.subprocess.TimeoutExpired("docker",15)), patch.object(c.sys,"stderr"):
             self.assertIsNone(c.containers())
+    def test_smart_legacy(self):
+        text="SMART overall-health self-assessment test result: PASSED\n  5 Reallocated_Sector_Ct 0x0033 200 200 140 Pre-fail Always - 0\n  9 Power_On_Hours 0x0032 062 062 000 Old_age Always - 27977\n194 Temperature_Celsius 0x0022 114 109 000 Old_age Always - 33\n197 Current_Pending_Sector 0x0032 200 200 000 Old_age Always - 3\n198 Offline_Uncorrectable 0x0030 100 253 000 Old_age Offline - 0\n"
+        row=c.parse_smart(text,"sdb")
+        self.assertEqual((row["status"],row["temperatureC"],row["pending"],row["powerOnHours"]),("passed",33,3,27977))
+        self.assertIsNone(row["crcErrors"])
+        self.assertIsNone(c.parse_smart("SMART Health Status: OK\nCurrent Drive Temperature: 0 C","sda")["temperatureC"])
+        self.assertEqual(c.parse_smart("Device is in STANDBY mode","sda",3)["status"],"standby")
+        self.assertEqual(c.parse_smart(text,"sdb",8)["status"],"failed")
+        self.assertEqual(c.parse_smart(text,"sdb",4)["status"],"unknown")
+        with patch.object(c,"smart_disks",return_value=[row]) as probe:
+            cached=c.smart_sample({},1000)
+            self.assertEqual(c.smart_sample({"smart":cached},2000),cached)
+            c.smart_sample({"smart":cached},301000)
+            self.assertEqual(probe.call_count,2)
+    def test_network(self):
+        a=c.net_counters("eth0: 100 0 0 0 0 0 0 0 200 0 0 0 0 0 0 0\n")
+        b=c.net_counters("eth0: 300 0 0 0 0 0 0 0 250 0 0 0 0 0 0 0\n")
+        self.assertEqual(c.net_rates(a,b,2,["eth0"]),[{"name":"eth0","rxBytesPerSecond":100,"txBytesPerSecond":25}])
+        self.assertEqual(c.net_rates(b,a,2,["eth0"]),[])
     def test_atomic_write(self):
         with tempfile.TemporaryDirectory() as d:
             p=pathlib.Path(d)/"beholder-health.json"

@@ -44,3 +44,8 @@ test("legacy DSM memory fallback excludes cache and marks estimated usage",()=>{
  assert.deepEqual(memoryBytes(legacy+"MemAvailable: 250 kB\n"),{total:1024000,used:768000});
  assert.deepEqual(normalizeHost({schema:1,sampledAt:1000,memory:memoryBytes(legacy)},1000).memory,{total:1024000,used:675840,estimated:true});
 });
+
+test("SMART warnings survive overall pass, stale and unavailable stay explicit",()=>{
+ const raw={schema:1,sampledAt:1000,smart:{sampledAt:1000,disks:[{name:"sdb",status:"passed",pending:3,temperatureC:33,serial:"private"},{name:"sda",status:"passed",temperatureC:0}]},network:[{name:"eth0",rxBytesPerSecond:100,txBytesPerSecond:25}]};
+ const h=normalizeHost(raw,1000);assert.equal(h.smart.disks[0].warning,true);assert.equal(h.smart.disks[0].serial,undefined);assert.equal(h.smart.disks[1].temperatureC,null);assert.equal(h.smart.disks[1].pending,null);assert.equal(h.network[0].rxBytesPerSecond,100);assert.equal(normalizeHost(raw,422000).smart.stale,true);
+});
