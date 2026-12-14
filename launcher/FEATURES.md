@@ -1,6 +1,6 @@
 # Mikan Launcher — living feature reference
 
-**Source baseline:** v1.17.0 (versionCode 115), Beholder health phase 2, 2026-12-14.
+**Source baseline:** v1.18.0 (versionCode 116), illustrated Beholder room, 2026-12-14.
 **Development:** [PR #117](https://github.com/capnolithyl/AI-Desktop-Companion/pull/117), branch `feature/mikan-launcher-v01`. Check current branch and Gradle version before changing this document.
 **Purpose:** a free, personal, offline-first Android launcher inspired by the Mikan OS home-screen mockup. Separate from Pocket Mikan, desktop Mikan and the NAS. This document tracks the launcher only.
 
@@ -11,6 +11,10 @@
 - **Planned:** not implemented. Design targets are not current features.
 
 Build success, release publication, installation and individual feature verification are distinct. Do not promote a status without evidence.
+
+## v1.18.0 — Illustrated Beholder room
+
+Artwork-aligned server room uses the existing local 9:20 room import and shared dock; board anchors are calibrated to the approved blank 832 x 1849 image (48,211 to 784,984). The existing Beholder data, scoped credentials, tab controls, scrollable rows, service links and freshness rules remain unchanged. Transparent board with gold-accented controls, serif headings, two-column overview metrics and small native outline hardware symbols; storage warnings appear in overview. Artwork alignment is enabled by default when eligible, with a switch in Rooms & wallpaper > advanced and Classic fallback. Import the blank artwork on the existing Beholder page, not the UI mockup. No artwork binary bundled, NAS update, new dependencies or new permissions. CI and on-device fit/scroll validation pending.
 
 ## v1.17.0 — Beholder health phase 2
 

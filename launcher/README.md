@@ -1,5 +1,9 @@
 # Mikan Launcher
 
+## v1.18.0 — Illustrated Beholder room
+
+Artwork-aligned server room uses the existing local 9:20 room import and shared dock; board anchors are calibrated to the approved blank 832 x 1849 image (48,211 to 784,984). The existing Beholder data, scoped credentials, tab controls, scrollable rows, service links and freshness rules remain unchanged. Transparent board with gold-accented controls, serif headings, two-column overview metrics and small native outline hardware symbols; storage warnings appear in overview. Artwork alignment is enabled by default when eligible, with a switch in Rooms & wallpaper > advanced and Classic fallback. Import the blank artwork on the existing Beholder page, not the UI mockup. No artwork binary bundled, NAS update, new dependencies or new permissions. CI and on-device fit/scroll validation pending.
+
 ## v1.17.0 — Beholder health phase 2
 
 Compact non-stretched dashboard rows; active Docker containers expanded, other/stopped collapsed; network per physical interface, legacy SMART disk values and sector warnings, independent SMART freshness and estimated RAM label. Service shortcuts for DSM, Portainer and DumbMonitor are optional local user-entered HTTP(S) URLs, no credentials or query/fragment, open externally; no guessed endpoints. Add Beholder room also available in Rooms & wallpaper. Existing scoped auth unchanged, older NAS data gracefully unavailable. Requires 0.9.82 preview PR #175 and refreshed host collector for new metrics. CI/device validation pending; custom scene artwork remains separate.

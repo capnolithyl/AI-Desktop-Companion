@@ -9,7 +9,7 @@ import android.graphics.Rect;
 import android.graphics.drawable.Drawable;
 
 final class MikanMark extends Drawable {
-    static final int CAT=0,PAW=1,SPARK=2,SEARCH=3,GLOBE=4,MIC=5,CALENDAR=6,GEAR=7,PALETTE=8,GRID=9,WIDGET=10,WEATHER=11,SHIELD=12,DOWNLOAD=13;
+    static final int CAT=0,PAW=1,SPARK=2,SEARCH=3,GLOBE=4,MIC=5,CALENDAR=6,GEAR=7,PALETTE=8,GRID=9,WIDGET=10,WEATHER=11,SHIELD=12,DOWNLOAD=13,CPU=14,RAM=15,SWAP=16,DISK=17;
     private final int kind;
     private final Paint paint=new Paint(Paint.ANTI_ALIAS_FLAG);
     MikanMark(int kind,int color){this.kind=kind;paint.setColor(color);paint.setStrokeJoin(Paint.Join.ROUND);paint.setStrokeCap(Paint.Cap.ROUND);}
@@ -25,6 +25,20 @@ final class MikanMark extends Drawable {
             paint.setStyle(Paint.Style.FILL);
             canvas.drawOval(3,10,10,19,paint);canvas.drawOval(10,3,16,13,paint);canvas.drawOval(17,3,23,13,paint);canvas.drawOval(24,10,31,19,paint);
             path.moveTo(16,16);path.cubicTo(10,16,5,23,8,27);path.cubicTo(11,31,14,26,16,26);path.cubicTo(19,26,22,31,25,27);path.cubicTo(28,23,22,16,16,16);path.close();canvas.drawPath(path,paint);
+        }else if(kind>=CPU&&kind<=DISK){
+            paint.setStyle(Paint.Style.STROKE);paint.setStrokeWidth(2.0f);
+            if(kind==CPU){
+                canvas.drawRoundRect(7,7,25,25,3,3,paint);canvas.drawRect(12,12,20,20,paint);
+                for(int i=10;i<=22;i+=6){canvas.drawLine(i,3,i,7,paint);canvas.drawLine(i,25,i,29,paint);canvas.drawLine(3,i,7,i,paint);canvas.drawLine(25,i,29,i,paint);}
+            }else if(kind==RAM){
+                canvas.drawRoundRect(3,7,29,22,2,2,paint);
+                for(int i=6;i<=24;i+=6){canvas.drawRect(i,11,i+3,17,paint);canvas.drawLine(i,22,i,26,paint);}
+            }else if(kind==SWAP){
+                canvas.drawLine(5,10,26,10,paint);canvas.drawLine(20,4,26,10,paint);canvas.drawLine(20,16,26,10,paint);
+                canvas.drawLine(27,22,6,22,paint);canvas.drawLine(12,16,6,22,paint);canvas.drawLine(12,28,6,22,paint);
+            }else{
+                canvas.drawRoundRect(5,4,27,28,3,3,paint);canvas.drawCircle(16,14,6,paint);canvas.drawLine(16,14,22,20,paint);canvas.drawLine(9,24,12,24,paint);
+            }
          }else if(kind>=PALETTE&&kind<=DOWNLOAD){
             paint.setStyle(Paint.Style.STROKE);paint.setStrokeWidth(2.2f);
             if(kind==PALETTE){path.moveTo(16,4);path.cubicTo(1,4,0,24,13,27);path.cubicTo(19,31,22,24,19,21);path.cubicTo(17,17,30,22,28,12);path.cubicTo(26,5,21,4,16,4);path.close();canvas.drawPath(path,paint);paint.setStyle(Paint.Style.FILL);canvas.drawCircle(10,11,2,paint);canvas.drawCircle(17,8,2,paint);canvas.drawCircle(23,13,2,paint);canvas.drawCircle(7,18,2,paint);}

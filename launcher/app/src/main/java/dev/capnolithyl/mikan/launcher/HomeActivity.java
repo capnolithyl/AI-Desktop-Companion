@@ -382,7 +382,8 @@ public class HomeActivity extends Activity {
         boolean artworkCinema=!editingMixed&&cinemaArtworkBlocker(homePage,houseArtwork)==null;
         boolean artworkOracle=!editingMixed&&oracleArtworkBlocker(homePage,houseArtwork)==null;
         boolean artworkRunagaldr=!editingMixed&&runagaldrArtworkBlocker(homePage,houseArtwork)==null;
-        artworkHomeActive=(!editingMixed&&homePage==0&&artworkHomeBlocker(houseArtwork)==null)||artworkBriefing||artworkKitchen||artworkWorkshop||artworkCinema||artworkOracle||artworkRunagaldr;
+        boolean artworkBeholder=!editingMixed&&beholderArtworkBlocker(homePage,houseArtwork)==null;
+        artworkHomeActive=(!editingMixed&&homePage==0&&artworkHomeBlocker(houseArtwork)==null)||artworkBriefing||artworkKitchen||artworkWorkshop||artworkCinema||artworkOracle||artworkRunagaldr||artworkBeholder;
         LinearLayout header=horizontal();
         TextView brand=text("Mikan OS",15,CREAM,true);
         ImageView mark=new ImageView(this);mark.setImageDrawable(new MikanMark(MikanMark.CAT,PEACH));LinearLayout.LayoutParams markParams=new LinearLayout.LayoutParams(dp(23),dp(23));markParams.rightMargin=dp(7);header.addView(mark,markParams);
@@ -409,7 +410,7 @@ public class HomeActivity extends Activity {
             String companionLabel=pocketAvailable()?"Open Pocket Mikan":"Open Mikan Web";
             mark.setOnClickListener(v->openMikan());mark.setFocusable(true);mark.setContentDescription(companionLabel);
             brand.setOnClickListener(v->openMikan());brand.setFocusable(true);brand.setContentDescription(companionLabel+". Hold for Home editor.");
-            if(artworkRunagaldr)renderArtworkRunagaldr(header);else if(artworkOracle)renderArtworkOracle(header);else if(artworkCinema)renderArtworkCinema(header);else if(artworkWorkshop)renderArtworkWorkshop(header);else if(artworkKitchen)renderArtworkKitchen(header);else if(artworkBriefing)renderArtworkBriefing(header);else renderArtworkHome(header);
+            if(artworkBeholder)renderArtworkBeholder(header);else if(artworkRunagaldr)renderArtworkRunagaldr(header);else if(artworkOracle)renderArtworkOracle(header);else if(artworkCinema)renderArtworkCinema(header);else if(artworkWorkshop)renderArtworkWorkshop(header);else if(artworkKitchen)renderArtworkKitchen(header);else if(artworkBriefing)renderArtworkBriefing(header);else renderArtworkHome(header);
             updateClock();perf.record("artwork room build",buildStarted);queueExtras();return;
         }
         page.addView(header);
@@ -646,6 +647,32 @@ public class HomeActivity extends Activity {
         int index=widgetPage("runagaldrPage")-1;
         String blocker=runagaldrArtworkBlocker(index,index<1?null:houseScenes().art(index));
         return blocker==null?"Ready: artwork renderer on "+pageLabel(index)+".":"Runagaldr: "+blocker;
+    }
+    private String beholderArtworkBlocker(int index,Drawable art){
+        if(!prefs.getBoolean("houseMode",false)||!prefs.getBoolean("houseComposition",true))return "Enable Immersive rooms and Scenic composition.";
+        if(!prefs.getBoolean("houseArtworkBeholder",true))return "Enable Artwork-aligned Beholder.";
+        if(!prefs.getBoolean("houseSharedFooter",false))return "Enable Shared illustrated dock.";
+        if(index<=0||widgetPage("beholderPage")!=index+1)return "Assign Beholder to a non-Home page.";
+        if(art==null||!HouseArtworkProfile.isTall(art.getIntrinsicWidth(),art.getIntrinsicHeight()))return "Import the blank 9:20 Beholder server room artwork.";
+        android.content.res.Configuration c=getResources().getConfiguration();
+        if(c.orientation==android.content.res.Configuration.ORIENTATION_LANDSCAPE||c.screenWidthDp<320)return "Portrait screen at least 320 dp required.";
+        if(!nativeWidgets.onPage(index+1).isEmpty())return "Move Android widgets off Beholder.";
+        for(String key:WIDGET_PAGES)if(!"beholderPage".equals(key)&&widgetPage(key)==index+1)return "Move "+key.replace("Page","")+" off Beholder.";
+        if(!sceneApps(index).isEmpty())return "Move app shortcuts off Beholder.";
+        int dock=prefs.getInt("dockCount",5);if(dock<3||dock>5)return "Choose three to five dock shortcuts.";
+        return null;
+    }
+    private String beholderArtworkStatus(){
+        int index=widgetPage("beholderPage")-1;
+        String blocker=beholderArtworkBlocker(index,index<1?null:houseScenes().art(index));
+        return blocker==null?"Ready: artwork renderer on "+pageLabel(index)+".":"Beholder: "+blocker;
+    }
+    private void renderArtworkBeholder(LinearLayout header){
+        ArtworkHomeLayout scene=installArtworkScene(header,true);
+        // Blank approved 832 x 1849 Beholder art: inset from frame and paw crest.
+        // Preserve the sleeping character and physical NAS below the board.
+        scene.anchor(beholder.artworkView(),48,211,784,984);
+        renderArtworkFooter(scene,true);
     }
     private void addBeholderRoom(){
         if(widgetPage("beholderPage")>0){Toast.makeText(this,"Beholder already has a page.",Toast.LENGTH_SHORT).show();return;}
@@ -1445,6 +1472,8 @@ public class HomeActivity extends Activity {
                 settingsUi.note(body,oracleArtworkStatus());
                 settingsUi.toggle(body,"Artwork-aligned Runagaldr","Use the Nordic editorial archive",prefs.getBoolean("houseArtworkRunagaldr",true),on->{prefs.edit().putBoolean("houseArtworkRunagaldr",on).apply();showSettings();});
                 settingsUi.note(body,runagaldrArtworkStatus());
+                settingsUi.toggle(body,"Artwork-aligned Beholder","Use the golden server monitoring board",prefs.getBoolean("houseArtworkBeholder",true),on->{prefs.edit().putBoolean("houseArtworkBeholder",on).apply();showSettings();});
+                settingsUi.note(body,beholderArtworkStatus());
                 settingsUi.toggle(body,"Full-width kitchen artwork","Use the new stacked menu board and full-width weekly clipboard; leave off for the original side-by-side art",prefs.getBoolean("houseKitchenWide",false),on->{prefs.edit().putBoolean("houseKitchenWide",on).apply();showSettings();});
                 settingsUi.note(body,"Use footer-free Home and Briefing art with the shared illustrated dock. Missing or incompatible artwork keeps the Classic layout.");
                 break;
@@ -1751,6 +1780,7 @@ public class HomeActivity extends Activity {
         if(widgetPage("cinemaPage")==page)return R.drawable.settings_room_cinema;
         if(widgetPage("chatGptPage")==page)return R.drawable.settings_room_oracle;
         if(widgetPage("runagaldrPage")==page)return R.drawable.settings_room_runagaldr;
+        if(widgetPage("beholderPage")==page)return R.drawable.settings_icon_connection;
         return 0;
     }
     private void setting(LinearLayout body,String label,Runnable callback){
