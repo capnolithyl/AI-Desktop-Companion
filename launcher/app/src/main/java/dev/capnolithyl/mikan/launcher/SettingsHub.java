@@ -20,11 +20,16 @@ final class SettingsHub {
     private static final int PEACH=0xffffbf88,CREAM=0xffffe9d5,MUTED=0xffe1bda9;
     enum Section {
         HUB("Settings","Make Mikan OS your own",MikanMark.GEAR),
-        APPEARANCE("Appearance","Wallpapers and app icons",MikanMark.PALETTE),
+        APPEARANCE("Appearance","App icons and visual style",MikanMark.PALETTE),
+        ROOMS("Rooms & wallpaper","Artwork, room management and display style",MikanMark.PALETTE),
+        ROOM_ADVANCED("Layout compatibility","Advanced artwork renderer options",MikanMark.GEAR),
+        WALLPAPERS("Wallpaper","Choose or import your wallpaper",MikanMark.PALETTE),
+        LOCK_DREAM("Lockscreen & Dream Mode","Lock screen artwork and charging dreams",MikanMark.SHIELD),
+        INTEGRATIONS("Integrations","Connected services and accounts",MikanMark.CAT),
         LOCK("Lockscreen","Separate Android lockscreen wallpaper",MikanMark.SHIELD),
         DREAM("Dream Mode","Charging screensaver and time-aware artwork",MikanMark.SPARK),
-        HOME("Home screen","Grid, dock, pages and folders",MikanMark.GRID),
-        WIDGETS("Widgets","Placement and dashboard layout",MikanMark.WIDGET),
+        HOME("Home, dock & drawer","Grid, dock, pages and folders",MikanMark.GRID),
+        WIDGETS("Widgets & dashboards","Placement and dashboard layout",MikanMark.WIDGET),
         WEATHER("Weather & calendar","Forecasts and upcoming events",MikanMark.WEATHER),
         MIKAN("Mikan","Character artwork and web connection",MikanMark.CAT),
         ACCESS("Permissions & privacy","Notifications, media and calendar",MikanMark.SHIELD),
@@ -55,6 +60,9 @@ final class SettingsHub {
         MIKAN_CONNECTION("Companion connection","Pocket Mikan, web address and NAS health",MikanMark.CAT);
         final String title,description;final int icon;
         Section parent(){
+            if(this==ROOM_ADVANCED||this==WALLPAPERS)return ROOMS;
+            if(this==LOCK||this==DREAM)return LOCK_DREAM;
+            if(this==WEATHER)return WIDGETS;
             if(name().startsWith("W_"))return WIDGETS;
             if(name().startsWith("HOME_")||this==DRIVE)return HOME;
             if(name().startsWith("MIKAN_"))return MIKAN;
@@ -63,44 +71,129 @@ final class SettingsHub {
         Section(String title,String description,int icon){this.title=title;this.description=description;this.icon=icon;}
     }
     private final Activity activity;
+    private final java.util.Map<Integer,android.graphics.Bitmap> textures=new java.util.HashMap<>();
+    private ScrollView lastScroll;
+    private Section lastSection;
     SettingsHub(Activity activity){this.activity=activity;}
     private int dp(float n){return Math.round(n*activity.getResources().getDisplayMetrics().density);}
     private LinearLayout column(){LinearLayout l=new LinearLayout(activity);l.setOrientation(LinearLayout.VERTICAL);return l;}
     private LinearLayout line(){LinearLayout l=new LinearLayout(activity);l.setOrientation(LinearLayout.HORIZONTAL);l.setGravity(Gravity.CENTER_VERTICAL);return l;}
-    private TextView text(String s,int size,int color,boolean medium){TextView t=new TextView(activity);t.setText(s);t.setTextSize(size);t.setTextColor(color);t.setIncludeFontPadding(false);t.setTypeface(Typeface.create(medium?"sans-serif-medium":"sans-serif",Typeface.NORMAL));return t;}
+    private TextView text(String s,int size,int color,boolean medium){TextView t=new TextView(activity);t.setText(s);t.setTextSize(size);t.setTextColor(color);t.setIncludeFontPadding(false);t.setTypeface(Typeface.create(medium?"serif":"sans-serif",medium?Typeface.BOLD:Typeface.NORMAL));return t;}
     private void gap(LinearLayout l,int n){l.addView(new View(activity),new LinearLayout.LayoutParams(1,dp(n)));}
     private GradientDrawable shape(int color,int radius,int stroke){GradientDrawable d=new GradientDrawable();d.setColor(color);d.setCornerRadius(dp(radius));if(stroke!=0)d.setStroke(dp(1),stroke);return d;}
-    private ImageView icon(int kind){ImageView i=new ImageView(activity);i.setImageDrawable(new MikanMark(kind,PEACH));i.setScaleType(ImageView.ScaleType.FIT_CENTER);i.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);return i;}
+    private int artIcon(int kind){
+        switch(kind){
+            case MikanMark.CAT:return R.drawable.settings_icon_cat;
+            case MikanMark.PAW:return R.drawable.settings_icon_paw;
+            case MikanMark.SPARK:return R.drawable.settings_icon_spark;
+            case MikanMark.SEARCH:return R.drawable.settings_icon_search;
+            case MikanMark.CALENDAR:return R.drawable.settings_icon_clipboard;
+            case MikanMark.GEAR:return R.drawable.settings_icon_gear;
+            case MikanMark.PALETTE:return R.drawable.settings_icon_palette;
+            case MikanMark.GRID:return R.drawable.settings_icon_grid;
+            case MikanMark.WIDGET:return R.drawable.settings_icon_layers;
+            case MikanMark.WEATHER:return R.drawable.settings_icon_moon;
+            case MikanMark.SHIELD:return R.drawable.settings_icon_shield;
+            case MikanMark.DOWNLOAD:return R.drawable.settings_icon_download;
+            default:return R.drawable.settings_icon_gear;
+        }
+    }
+    private int sectionIcon(Section section){
+        switch(section){
+            case ROOMS:case WALLPAPERS:return R.drawable.settings_icon_image;
+            case LOCK:case LOCK_DREAM:return R.drawable.settings_icon_lock;
+            case DREAM:return R.drawable.settings_icon_moon;
+            case INTEGRATIONS:case MIKAN_CONNECTION:return R.drawable.settings_icon_connection;
+            case HOME_PAGES:return R.drawable.settings_icon_house;
+            case HOME_GRID:return R.drawable.settings_icon_dock;
+            case W_FEAST:return R.drawable.settings_icon_kitchen;
+            case W_CINEMA:return R.drawable.settings_icon_cinema;
+            case W_CHATGPT:return R.drawable.settings_icon_spark;
+            case W_RUNAGALDR:return R.drawable.settings_icon_rune;
+            case W_TASKS:case W_WORK:case W_BRIEFING:return R.drawable.settings_icon_clipboard;
+            default:return artIcon(section.icon);
+        }
+    }
+    private ImageView artwork(int resource){
+        ImageView i=new ImageView(activity);i.setImageResource(resource);i.setScaleType(ImageView.ScaleType.FIT_CENTER);i.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);return i;
+    }
+    private ImageView icon(int kind){return artwork(artIcon(kind));}
+    private Drawable surface(int id,int horizontal,int vertical){
+        android.graphics.Bitmap bitmap=textures.get(id);
+        if(bitmap==null){bitmap=android.graphics.BitmapFactory.decodeResource(activity.getResources(),id);if(bitmap!=null)textures.put(id,bitmap);}
+        if(bitmap==null)return shape(0xff38251e,18,0xff98633c);
+        return new SettingsSurface(bitmap,dp(horizontal),dp(vertical));
+    }
+    private static final class SettingsSurface extends Drawable{
+        private final android.graphics.Bitmap bitmap;
+        private final int edgeX,edgeY;
+        private final android.graphics.Paint paint=new android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG|android.graphics.Paint.FILTER_BITMAP_FLAG);
+        SettingsSurface(android.graphics.Bitmap bitmap,int edgeX,int edgeY){this.bitmap=bitmap;this.edgeX=edgeX;this.edgeY=edgeY;}
+        @Override public void draw(android.graphics.Canvas c){
+            android.graphics.Rect b=getBounds();if(b.isEmpty())return;
+            int w=bitmap.getWidth(),h=bitmap.getHeight(),sx=Math.min(w/3,h/2),sy=Math.max(1,h/3);
+            int dx=Math.min(edgeX,b.width()/3),dy=Math.min(edgeY,b.height()/3);
+            int[] x={0,sx,w-sx,w},y={0,sy,h-sy,h},xx={b.left,b.left+dx,b.right-dx,b.right},yy={b.top,b.top+dy,b.bottom-dy,b.bottom};
+            for(int j=0;j<3;j++)for(int i=0;i<3;i++)c.drawBitmap(bitmap,new android.graphics.Rect(x[i],y[j],x[i+1],y[j+1]),new android.graphics.Rect(xx[i],yy[j],xx[i+1],yy[j+1]),paint);
+        }
+        @Override public void setAlpha(int a){paint.setAlpha(a);invalidateSelf();}
+        @Override public void setColorFilter(android.graphics.ColorFilter f){paint.setColorFilter(f);invalidateSelf();}
+        @Override public int getOpacity(){return android.graphics.PixelFormat.TRANSLUCENT;}
+    }
     private void clickable(View view,Runnable action){view.setForeground(MikanTheme.ripple(activity,18));view.setFocusable(true);view.setOnClickListener(v->action.run());}
     private void addCard(LinearLayout body,View card){LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(-1,-2);lp.bottomMargin=dp(8);body.addView(card,lp);}
-    private LinearLayout card(){LinearLayout l=line();l.setMinimumHeight(dp(58));l.setPadding(dp(14),dp(12),dp(14),dp(12));l.setBackground(MikanTheme.panel(activity,18));return l;}
+    private LinearLayout card(){LinearLayout l=line();l.setMinimumHeight(dp(58));l.setPadding(dp(14),dp(12),dp(14),dp(12));l.setBackground(surface(R.drawable.settings_panel,18,16));return l;}
     private LinearLayout copy(String title,String subtitle){LinearLayout l=column();l.addView(text(title,16,CREAM,true));if(!subtitle.isEmpty()){gap(l,4);l.addView(text(subtitle,12,MUTED,false));}return l;}
-    LinearLayout render(LinearLayout page,Section section,Runnable back,Consumer<Section> navigate){
+    LinearLayout render(LinearLayout page,Section section,Section parent,Runnable back,Consumer<Section> navigate){
+        final int oldY=lastSection==section&&lastScroll!=null?lastScroll.getScrollY():0;
         LinearLayout header=line();header.setPadding(0,dp(3),0,dp(8));
-        TextView b=text("‹",32,PEACH,false);b.setGravity(Gravity.CENTER);b.setContentDescription(section==Section.HUB?"Back to home":"Back to "+section.parent().title);b.setBackground(shape(0x554b342c,17,0x557e563d));clickable(b,back);header.addView(b,new LinearLayout.LayoutParams(dp(46),dp(46)));
-        LinearLayout title=copy(section.title,section==Section.HUB?"MIKAN OS  ♡":section.parent().title);LinearLayout.LayoutParams tp=new LinearLayout.LayoutParams(0,-2,1);tp.leftMargin=dp(12);header.addView(title,tp);
-        header.addView(icon(section.icon),new LinearLayout.LayoutParams(dp(26),dp(26)));page.addView(header);gap(page,8);
+        ImageView b=artwork(R.drawable.settings_icon_back);b.setPadding(dp(12),dp(12),dp(12),dp(12));b.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_YES);b.setContentDescription(section==Section.HUB?"Back to home":"Back to "+parent.title);b.setBackground(surface(R.drawable.settings_icon_tile,14,14));clickable(b,back);header.addView(b,new LinearLayout.LayoutParams(dp(46),dp(46)));
+        LinearLayout title=copy(section.title,section==Section.HUB?"MIKAN OS  ♡":parent.title);LinearLayout.LayoutParams tp=new LinearLayout.LayoutParams(0,-2,1);tp.leftMargin=dp(12);header.addView(title,tp);
+        header.addView(artwork(sectionIcon(section)),new LinearLayout.LayoutParams(dp(26),dp(26)));page.addView(header);gap(page,8);
         ScrollView scroll=new ScrollView(activity);scroll.setFillViewport(false);scroll.setClipToPadding(false);
-        LinearLayout body=column();body.setPadding(0,dp(4),0,dp(16));scroll.addView(body,new ScrollView.LayoutParams(-1,-2));page.addView(scroll,new LinearLayout.LayoutParams(-1,0,1));
+        LinearLayout body=column();body.setPadding(0,dp(4),0,dp(16));scroll.addView(body,new ScrollView.LayoutParams(-1,-2));page.addView(scroll,new LinearLayout.LayoutParams(-1,0,1));lastSection=section;lastScroll=scroll;if(oldY>0)scroll.post(()->scroll.scrollTo(0,oldY));
         if(section==Section.HUB){
-            LinearLayout hero=card();hero.setPadding(dp(16),dp(16),dp(16),dp(16));ImageView paw=icon(MikanMark.PAW);hero.addView(paw,new LinearLayout.LayoutParams(dp(35),dp(35)));
-            LinearLayout c=copy("Your cozy little corner","Make Mikan OS your own.");LinearLayout.LayoutParams cp=new LinearLayout.LayoutParams(0,-2,1);cp.leftMargin=dp(14);hero.addView(c,cp);addCard(body,hero);
-            heading(body,"CUSTOMIZE");
-            for(Section dest:Section.values()){if(dest==Section.HUB||dest.parent()!=Section.HUB||dest==Section.WEATHER)continue;if(dest==Section.ACCESS)heading(body,"SYSTEM");menu(body,dest,()->navigate.accept(dest));}
+            android.widget.FrameLayout hero=new android.widget.FrameLayout(activity);
+            ImageView banner=artwork(R.drawable.settings_banner);banner.setScaleType(ImageView.ScaleType.FIT_XY);hero.addView(banner,new android.widget.FrameLayout.LayoutParams(-1,-1));
+            LinearLayout content=column();content.setGravity(Gravity.CENTER_VERTICAL);content.setPadding(dp(15),dp(12),dp(4),dp(12));
+            ImageView paw=icon(MikanMark.PAW);content.addView(paw,new LinearLayout.LayoutParams(dp(26),dp(26)));
+            content.addView(text("Your cozy little corner",17,CREAM,true));gap(content,3);content.addView(text("Make Mikan OS your own.",12,MUTED,false));
+            android.widget.FrameLayout.LayoutParams cp=new android.widget.FrameLayout.LayoutParams(-1,-2,Gravity.CENTER_VERTICAL);hero.addView(content,cp);
+            hero.setMinimumHeight(dp(116));hero.addOnLayoutChangeListener((v,l,t,r,b,ol,ot,or,ob)->{int width=Math.round((r-l)*.61f);if(cp.width!=width&&width>0){cp.width=width;content.setLayoutParams(cp);}});
+            addCard(body,hero);
+            hubGroup(body,"CUSTOMIZATION",new Section[]{Section.APPEARANCE,Section.ROOMS,Section.LOCK_DREAM},navigate);
+            hubGroup(body,"LAUNCHER",new Section[]{Section.HOME,Section.WIDGETS,Section.INTEGRATIONS},navigate);
+            hubGroup(body,"SYSTEM",new Section[]{Section.MIKAN,Section.ACCESS,Section.SYSTEM},navigate);
+            ImageView divider=artwork(R.drawable.settings_divider);body.addView(divider,new LinearLayout.LayoutParams(-1,dp(18)));
             gap(body,8);TextView version=text("Mikan Launcher  ·  v"+version(),12,MUTED,false);version.setGravity(Gravity.CENTER);body.addView(version);
         }else note(body,section.description);
         return body;
     }
     private String version(){try{return activity.getPackageManager().getPackageInfo(activity.getPackageName(),0).versionName;}catch(Exception e){return "unknown";}}
-    void menu(LinearLayout body,Section section,Runnable action){
-        LinearLayout r=card();ImageView mark=icon(section.icon);mark.setPadding(dp(10),dp(10),dp(10),dp(10));mark.setBackground(shape(0xff5e4032,14,0));r.addView(mark,new LinearLayout.LayoutParams(dp(46),dp(46)));
-        LinearLayout c=copy(section.title,section.description);LinearLayout.LayoutParams p=new LinearLayout.LayoutParams(0,-2,1);p.leftMargin=dp(12);r.addView(c,p);
-        TextView arrow=text("›",26,PEACH,false);r.addView(arrow);clickable(r,action);addCard(body,r);
+    private void hubGroup(LinearLayout body,String title,Section[] sections,Consumer<Section> navigate){
+        heading(body,title);LinearLayout panel=column();panel.setBackground(surface(R.drawable.settings_panel,18,16));panel.setPadding(dp(5),dp(5),dp(5),dp(5));
+        for(int i=0;i<sections.length;i++){Section dest=sections[i];if(i>0){View line=new View(activity);line.setBackgroundColor(0x557e563d);LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(-1,dp(1));lp.setMargins(dp(12),0,dp(12),0);panel.addView(line,lp);}panel.addView(menuRow(dest,()->navigate.accept(dest),false));}addCard(body,panel);
     }
-    void heading(LinearLayout body,String title){gap(body,10);TextView t=text(title,11,PEACH,true);t.setLetterSpacing(.09f);t.setPadding(dp(4),0,0,0);body.addView(t);gap(body,8);}
+    void menu(LinearLayout body,Section section,Runnable action){addCard(body,menuRow(section,action,true));}
+    private LinearLayout menuRow(Section section,Runnable action,boolean standalone){
+        LinearLayout r=card();if(!standalone)r.setBackground(null);ImageView mark=artwork(sectionIcon(section));mark.setPadding(dp(8),dp(8),dp(8),dp(8));mark.setBackground(surface(R.drawable.settings_icon_tile,12,12));r.addView(mark,new LinearLayout.LayoutParams(dp(46),dp(46)));
+        LinearLayout c=copy(section.title,section.description);LinearLayout.LayoutParams p=new LinearLayout.LayoutParams(0,-2,1);p.leftMargin=dp(12);r.addView(c,p);
+        ImageView arrow=artwork(R.drawable.settings_icon_forward);r.addView(arrow,new LinearLayout.LayoutParams(dp(16),dp(20)));clickable(r,action);return r;
+    }
+    void heading(LinearLayout body,String title){
+        gap(body,12);LinearLayout ribbon=line();ribbon.setBackground(surface(R.drawable.settings_ribbon,20,12));ribbon.setPadding(dp(16),dp(7),dp(24),dp(7));
+        TextView t=text(title,13,CREAM,true);t.setLetterSpacing(.05f);ribbon.addView(t);body.addView(ribbon,new LinearLayout.LayoutParams(-2,-2));gap(body,8);
+    }
+    void room(LinearLayout body,String title,String subtitle,int art,Runnable action){
+        LinearLayout r=card();if(art!=0){ImageView pic=artwork(art);pic.setScaleType(ImageView.ScaleType.CENTER_CROP);pic.setBackground(shape(0xff38251e,8,0));pic.setClipToOutline(true);r.addView(pic,new LinearLayout.LayoutParams(dp(92),dp(44)));}
+        LinearLayout.LayoutParams p=new LinearLayout.LayoutParams(0,-2,1);p.leftMargin=dp(art==0?0:10);r.addView(copy(title,subtitle),p);
+        r.addView(artwork(R.drawable.settings_icon_forward),new LinearLayout.LayoutParams(dp(16),dp(20)));clickable(r,action);addCard(body,r);
+    }
+    void resetScroll(){lastSection=null;lastScroll=null;}
+
     void note(LinearLayout body,String value){TextView t=text(value,12,MUTED,false);t.setPadding(dp(4),dp(4),dp(4),dp(10));body.addView(t);}
     void row(LinearLayout body,String title,String subtitle,Runnable action){
-        LinearLayout r=card();r.addView(copy(title,subtitle),new LinearLayout.LayoutParams(0,-2,1));TextView arrow=text("›",24,PEACH,false);r.addView(arrow);clickable(r,action);addCard(body,r);
+        LinearLayout r=card();r.addView(copy(title,subtitle),new LinearLayout.LayoutParams(0,-2,1));r.addView(artwork(R.drawable.settings_icon_forward),new LinearLayout.LayoutParams(dp(16),dp(20)));clickable(r,action);addCard(body,r);
     }
     void toggle(LinearLayout body,String title,String subtitle,boolean checked,Consumer<Boolean> changed){
         LinearLayout r=card();r.addView(copy(title,subtitle),new LinearLayout.LayoutParams(0,-2,1));Switch sw=new Switch(activity);sw.setChecked(checked);sw.setContentDescription(title);
@@ -110,9 +203,9 @@ final class SettingsHub {
         r.addView(sw);sw.setOnCheckedChangeListener((button,on)->changed.accept(on));clickable(r,()->sw.setChecked(!sw.isChecked()));addCard(body,r);
     }
     void choice(LinearLayout body,String title,String[] options,int selected,IntConsumer changed){
-        LinearLayout panel=column();panel.setPadding(dp(12),dp(12),dp(12),dp(12));panel.setBackground(MikanTheme.panel(activity,18));panel.addView(text(title,15,CREAM,true));gap(panel,9);
+        LinearLayout panel=column();panel.setPadding(dp(12),dp(12),dp(12),dp(12));panel.setBackground(surface(R.drawable.settings_panel,18,16));panel.addView(text(title,15,CREAM,true));gap(panel,9);
         LinearLayout choices=line();choices.setBackground(shape(0xff2f2221,13,0));choices.setPadding(dp(3),dp(3),dp(3),dp(3));panel.addView(choices);
-        for(int i=0;i<options.length;i++){final int n=i;TextView t=text(options[i],13,i==selected?0xff3a271e:CREAM,true);t.setGravity(Gravity.CENTER);t.setPadding(dp(4),dp(12),dp(4),dp(12));if(i==selected)t.setBackground(shape(PEACH,10,0));t.setSelected(i==selected);clickable(t,()->changed.accept(n));choices.addView(t,new LinearLayout.LayoutParams(0,-2,1));}
+        for(int i=0;i<options.length;i++){final int n=i;TextView t=text(options[i],13,i==selected?0xff3a271e:CREAM,true);t.setGravity(Gravity.CENTER);t.setPadding(dp(4),dp(12),dp(4),dp(12));if(i==selected){t.setTextColor(CREAM);t.setBackground(surface(R.drawable.settings_button,12,12));}t.setSelected(i==selected);clickable(t,()->changed.accept(n));choices.addView(t,new LinearLayout.LayoutParams(0,-2,1));}
         addCard(body,panel);
     }
     void wallpapers(LinearLayout body,String selected,Drawable reading,Drawable study,Consumer<String> changed){

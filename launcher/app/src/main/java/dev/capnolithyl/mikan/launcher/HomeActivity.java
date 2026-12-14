@@ -73,6 +73,7 @@ public class HomeActivity extends Activity {
     private boolean drawer=false;
     private boolean settings=false;
     private SettingsHub.Section settingsSection=SettingsHub.Section.HUB;
+    private final java.util.ArrayDeque<SettingsHub.Section> settingsHistory=new java.util.ArrayDeque<>();
     private SettingsHub settingsUi;
     private LauncherUpdater updater;
     private PortraitStore portraits,characterArt,wallpaperArt,lockArt;
@@ -1382,25 +1383,44 @@ public class HomeActivity extends Activity {
     }
     private void hideKeyboard(){if(search!=null){((InputMethodManager)getSystemService(INPUT_METHOD_SERVICE)).hideSoftInputFromWindow(search.getWindowToken(),0);search.clearFocus();}}
 
-    private void openSettings(){settingsSection=SettingsHub.Section.HUB;showSettings();}
+    private void openSettings(){settingsHistory.clear();settingsUi.resetScroll();settingsSection=SettingsHub.Section.HUB;showSettings();}
     private void backFromSettings(){
         hideKeyboard();
-        if(settingsSection!=SettingsHub.Section.HUB){settingsSection=settingsSection.parent();showSettings();}else showHome();
+        if(settingsSection!=SettingsHub.Section.HUB){settingsSection=settingsHistory.isEmpty()?settingsSection.parent():settingsHistory.pop();showSettings();}else{settingsHistory.clear();showHome();}
     }
-    private void navigateSettings(SettingsHub.Section section){settingsSection=section;showSettings();}
+    private void navigateSettings(SettingsHub.Section section){if(settingsSection!=section){settingsHistory.push(settingsSection);settingsSection=section;}showSettings();}
     private void settingsMenu(LinearLayout body,SettingsHub.Section section){settingsUi.menu(body,section,()->navigateSettings(section));}
     private void widgetMenu(LinearLayout body,SettingsHub.Section section,String key){int p=widgetPage(key);settingsUi.row(body,section.title,(p==0?"Hidden":pageLabel(p-1))+" · "+section.description,()->navigateSettings(section));}
     private void showSettings(){
         editingMixed=false;editingHome=false;
-        if(!settings)settingsSection=SettingsHub.Section.HUB;
+        if(!settings){settingsHistory.clear();settingsSection=SettingsHub.Section.HUB;}
         drawer=false;settings=true;search=null;results=null;createPage();
-        LinearLayout body=settingsUi.render(page,settingsSection,this::backFromSettings,section->{settingsSection=section;showSettings();});
+        ((ImageView)root.getChildAt(0)).setImageResource(R.drawable.settings_background);
+        root.getChildAt(1).setBackground(new GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM,new int[]{0x301c100b,0x381c100b,0x501c100b}));
+        LinearLayout body=settingsUi.render(page,settingsSection,settingsHistory.isEmpty()?settingsSection.parent():settingsHistory.peek(),this::backFromSettings,this::navigateSettings);
         switch(settingsSection){
             case HUB: break;
             case APPEARANCE:
-                settingsUi.heading(body,"MIKAN'S HOUSE · EXPERIMENTAL");
-                settingsUi.toggle(body,"Immersive rooms","Use local room artwork and integrated surfaces; Classic stays intact",prefs.getBoolean("houseMode",false),on->{prefs.edit().putBoolean("houseMode",on).apply();showSettings();});
-                settingsUi.row(body,"Room artwork","Assign an image to any home page",this::chooseHousePage);
+                settingsUi.heading(body,"APP ICONS");
+                settingsUi.choice(body,"Icon style",new String[]{"Amber","Original"},prefs.getBoolean("themed",true)?0:1,i->{prefs.edit().putBoolean("themed",i==0).apply();showSettings();});
+                break;
+            case ROOMS:
+                settingsUi.heading(body,"DISPLAY STYLE");
+                settingsUi.toggle(body,"Immersive rooms","Use illustrated rooms where artwork is available",prefs.getBoolean("houseMode",false),on->{prefs.edit().putBoolean("houseMode",on).apply();showSettings();});
+                settingsUi.toggle(body,"Shared illustrated dock","Use a common dock and search bar with footer-free room art",prefs.getBoolean("houseSharedFooter",false),on->{prefs.edit().putBoolean("houseSharedFooter",on).apply();showSettings();});
+                settingsUi.heading(body,"YOUR ROOMS");
+                for(int room=0;room<Math.max(1,pageCount());room++){
+                    final int index=room;
+                    settingsUi.room(body,pageLabel(index),houseScenes().has(index)?"Artwork saved · tap to manage":"Classic layout · tap to add artwork",settingsRoomThumbnail(index),()->housePageOptions(index));
+                }
+                settingsUi.heading(body,"ROOM MANAGEMENT");
+                settingsUi.row(body,"Arrange rooms","Rename, add and move pages",()->openSpatialMap(true));
+                settingsUi.row(body,"Edit home screen","Manage apps, pages and widget positions",this::openHomeEditor);
+                settingsMenu(body,SettingsHub.Section.WALLPAPERS);
+                settingsMenu(body,SettingsHub.Section.ROOM_ADVANCED);
+                break;
+            case ROOM_ADVANCED:
+                settingsUi.note(body,"These compatibility switches preserve your existing artwork layouts. Change only if a room is not displaying correctly.");
                 settingsUi.toggle(body,"Scenic composition","Independent Home layout; turn off for existing widget positions",prefs.getBoolean("houseComposition",true),on->{prefs.edit().putBoolean("houseComposition",on).apply();showSettings();});
                 settingsUi.toggle(body,"Artwork-aligned Home","Use the approved blank wooden-clock/shelves artwork on Home; no floating frames",prefs.getBoolean("houseArtworkHome",false),on->{prefs.edit().putBoolean("houseArtworkHome",on).apply();showSettings();});
                 settingsUi.note(body,artworkHomeStatus());
@@ -1417,14 +1437,25 @@ public class HomeActivity extends Activity {
                 settingsUi.toggle(body,"Artwork-aligned Runagaldr","Use the Nordic editorial archive",prefs.getBoolean("houseArtworkRunagaldr",true),on->{prefs.edit().putBoolean("houseArtworkRunagaldr",on).apply();showSettings();});
                 settingsUi.note(body,runagaldrArtworkStatus());
                 settingsUi.toggle(body,"Full-width kitchen artwork","Use the new stacked menu board and full-width weekly clipboard; leave off for the original side-by-side art",prefs.getBoolean("houseKitchenWide",false),on->{prefs.edit().putBoolean("houseKitchenWide",on).apply();showSettings();});
-                settingsUi.toggle(body,"Shared illustrated dock","Fixed page selector, app dock and search across artwork rooms. Use room images without baked-in footers.",prefs.getBoolean("houseSharedFooter",false),on->{prefs.edit().putBoolean("houseSharedFooter",on).apply();showSettings();});
-                settingsUi.note(body,"Replace both Home and Briefing artwork with footer-free versions before enabling the shared dock. Turn off to use the original image-aligned footer again.");
-                settingsUi.note(body,"Use one portrait image containing the room and Mikan. Pages without artwork keep Classic. Existing widget positions are retained.");
+                settingsUi.note(body,"Use footer-free Home and Briefing art with the shared illustrated dock. Missing or incompatible artwork keeps the Classic layout.");
+                break;
+            case WALLPAPERS:
                 settingsUi.wallpapers(body,prefs.getString("wallpaper","reading-nook.webp"),asset("reading-nook.webp"),asset("study-nook.webp"),name->{prefs.edit().putString("wallpaper",name).apply();showSettings();});
                 settingsUi.row(body,"Import custom wallpaper","From an image on your phone",()->pickImage(76));
                 if(wallpaperArt.get()!=null){settingsUi.artPreview(body,wallpaperArt.get(),"Custom wallpaper");settingsUi.row(body,"Use custom wallpaper",prefs.getString("wallpaper","").equals("custom")?"Selected":"Tap to apply",()->{prefs.edit().putString("wallpaper","custom").apply();showSettings();});}
-                settingsUi.heading(body,"APP ICONS");
-                settingsUi.choice(body,"Icon style",new String[]{"Amber","Original"},prefs.getBoolean("themed",true)?0:1,i->{prefs.edit().putBoolean("themed",i==0).apply();showSettings();});
+                break;
+            case LOCK_DREAM:
+                settingsMenu(body,SettingsHub.Section.LOCK);
+                settingsMenu(body,SettingsHub.Section.DREAM);
+                break;
+            case INTEGRATIONS:
+                settingsUi.heading(body,"COMPANION & SERVICES");
+                settingsMenu(body,SettingsHub.Section.MIKAN_CONNECTION);
+                settingsMenu(body,SettingsHub.Section.W_FEAST);
+                settingsMenu(body,SettingsHub.Section.W_CINEMA);
+                settingsMenu(body,SettingsHub.Section.W_BEHOLDER);
+                settingsMenu(body,SettingsHub.Section.W_CHATGPT);
+                settingsMenu(body,SettingsHub.Section.W_RUNAGALDR);
                 break;
             case DREAM:
                 settingsUi.row(body,"Customize Mikan Dream","Artwork, clock, display and preview",()->startActivity(new Intent(this,DreamSettingsActivity.class)));
@@ -1699,6 +1730,17 @@ public class HomeActivity extends Activity {
                 settingsUi.note(body,"Local JSON backup includes layout, folders and appearance choices, not imported artwork, web address, weather location or Android permissions.");
                 break;
         }
+    }
+    private int settingsRoomThumbnail(int index){
+        if(index==0)return R.drawable.settings_room_home;
+        int page=index+1;
+        if(widgetPage("briefingPage")==page&&widgetPage("workPage")==page)return R.drawable.settings_room_briefing;
+        if(widgetPage("feastPage")==page)return R.drawable.settings_room_kitchen;
+        if(widgetPage("tasksPage")==page&&widgetPage("agendaPage")==page)return R.drawable.settings_room_workshop;
+        if(widgetPage("cinemaPage")==page)return R.drawable.settings_room_cinema;
+        if(widgetPage("chatGptPage")==page)return R.drawable.settings_room_oracle;
+        if(widgetPage("runagaldrPage")==page)return R.drawable.settings_room_runagaldr;
+        return 0;
     }
     private void setting(LinearLayout body,String label,Runnable callback){
         int split=label.indexOf(": ");

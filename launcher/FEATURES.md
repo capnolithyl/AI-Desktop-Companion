@@ -1,6 +1,6 @@
 # Mikan Launcher — living feature reference
 
-**Source baseline:** v1.14.3 (versionCode 111), Runagaldr parchment correspondence, 2026-12-10.
+**Source baseline:** v1.15.0 (versionCode 112), modular illustrated settings, 2026-12-13.
 **Development:** [PR #117](https://github.com/capnolithyl/AI-Desktop-Companion/pull/117), branch `feature/mikan-launcher-v01`. Check current branch and Gradle version before changing this document.
 **Purpose:** a free, personal, offline-first Android launcher inspired by the Mikan OS home-screen mockup. Separate from Pocket Mikan, desktop Mikan and the NAS. This document tracks the launcher only.
 
@@ -11,6 +11,10 @@
 - **Planned:** not implemented. Design targets are not current features.
 
 Build success, release publication, installation and individual feature verification are distinct. Do not promote a status without evidence.
+
+## v1.15.0 — Modular illustrated settings
+
+Shared SettingsHub uses bundled offline artwork: dedicated quiet library background, sleeping-cat banner, scalable walnut panel/button/ribbon surfaces and gold icon atlas crops. Settings home has three grouped sections with nine categories; Rooms & wallpaper lists actual pages and room-type thumbnails, links to artwork editing, page map, home editor, separate wallpaper picker and advanced layout compatibility. Lock screen and Dream Mode are grouped; Integrations links to the existing service configuration pages. Existing widget configuration, Android permission actions, import flows and all saved preference keys retained. Legacy artwork renderer and scenic switches moved to Layout compatibility, not removed or automatically changed: their values still govern Classic and illustrated layouts. Back follows navigation history (canonical parent fallback after process recreation); same-section rebuild retains scroll position. Native controls remain dynamic, no baked-in text or switches. No new permissions, dependencies, credential changes, or home/dock artwork changes. 43 optimized WebP assets (~255 KiB) bundled; not every optional icon is used yet. Separate DreamSettingsActivity and platform dialogs retain their existing layouts. Owner screenshot confirms prior parchment email preview; new settings CI and device visual/navigation/accessibility validation pending.
 
 ## v1.14.3 — Runagaldr parchment correspondence
 
@@ -240,6 +244,8 @@ Weather card also exposes refresh, city, units and clear location. No full-scree
 
 ## 6. Release history
 
+- v1.15.0 (112): Modular illustrated settings, reorganized room and service navigation; CI/device checks pending.
+
 - v1.14.3 (111): Transparent parchment email dialog, nine-slice frame, scrolling ink text and fixed footer. CI/device validation pending.
 
 - v1.14.2 (110): Runagaldr line graph and UID-validated read-only email body overlay. CI/device testing pending.
@@ -435,6 +441,8 @@ Weather card also exposes refresh, city, units and clear location. No full-scree
 - [ ] v1.0.8 verify charging shows system ETA or explicit unavailable state, including plugged-paused, full/unplugged, battery toggle, minute refresh and two-column layout. Compare stock Pixel estimate with Mikan if system API provides no value; exact cause not confirmed on device. Charge eligibility tests expanded; CI/device pending.
 
 ## 8. Roadmap (not implemented)
+
+Settings redesign implemented in v1.15.0; verify all navigation, existing room state, wallpaper imports, font scaling and narrow-screen scrolling. Renderer auto-selection is not changed; legacy compatibility switches remain available. Separate Dream Mode activity and dialogs are future visual polish.
 
 Runagaldr parchment preview implemented in v1.14.3; verify paper edges, font scale, scroll and action buttons on device.
 
