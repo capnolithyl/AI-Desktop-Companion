@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import {createHmac} from "node:crypto";
-import {cpuTicks,cpuPercent,memoryBytes,volumeBytes,createBeholderStats,statsToken} from "../beholder-stats.mjs";
+import {cpuTicks,cpuPercent,memoryBytes,volumeBytes,createBeholderStats,statsToken,normalizeHost} from "../beholder-stats.mjs";
 test("kernel metrics, unavailable values and filesystem scope",()=>{
  assert.equal(cpuPercent(cpuTicks("cpu 10 0 10 80 0 0 0 0"),cpuTicks("cpu 30 0 10 160 0 0 0 0")),20);
  assert.equal(cpuPercent(null,null),null);
@@ -20,4 +20,19 @@ test("coalesces samples and caches briefly; missing metrics are null",async()=>{
  const stats=createBeholderStats({read:async path=>{if(path==="/proc/stat"){calls++;return calls%2?"cpu 10 0 10 80":"cpu 30 0 10 160";}if(path==="/proc/uptime")return "42.1 12.0";throw Error("missing");},filesystem:async()=>{throw Error("missing");},wait:async()=>{},now:()=>clock});
  const [a,b]=await Promise.all([stats(),stats()]);assert.equal(a,b);assert.equal(a.cpuPercent,20);assert.equal(a.uptimeSeconds,42);assert.equal(a.memory,null);assert.equal(a.storage,null);assert.equal(calls,2);
  await stats();assert.equal(calls,2);clock+=10000;await stats();assert.equal(calls,4);
+});
+
+test("host snapshot is separately timestamped, allowlisted and stale-safe",()=>{
+  const raw={schema:1,sampledAt:1000,cpuPercent:15,memory:{total:8,used:3},swap:{total:0,used:0},
+    volumes:[{name:"/volume1",total:10,used:4},{name:"bad name",total:10,used:4}],
+    raid:[{name:"md2",state:"degraded"}],containers:[{name:"mikan",state:"running",health:"healthy",secret:"never send"}],secret:"no"};
+  const h=normalizeHost(raw,152000);
+  assert.equal(h.stale,true);assert.equal(h.raid[0].state,"degraded");assert.equal(h.volumes.length,1);
+  assert.deepEqual(h.containers,[{name:"mikan",state:"running",health:"healthy"}]);assert.equal(h.secret,undefined);
+  assert.equal(normalizeHost({...raw,sampledAt:100000},1000),null);
+  assert.equal(normalizeHost(null),null);
+});
+test("missing host collector does not break legacy launcher response",async()=>{
+  const s=createBeholderStats({read:async()=>{throw Error("missing")},filesystem:async()=>null,host:async()=>{throw Error("missing")},wait:async()=>{}});
+  const v=await s();assert.equal(v.schema,1);assert.equal(v.scope,"kernel-and-data-filesystem");assert.equal(v.host,null);
 });
