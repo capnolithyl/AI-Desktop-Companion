@@ -68,6 +68,19 @@ class CollectorTests(unittest.TestCase):
         b=c.net_counters("eth0: 300 0 0 0 0 0 0 0 250 0 0 0 0 0 0 0\n")
         self.assertEqual(c.net_rates(a,b,2,["eth0"]),[{"name":"eth0","rxBytesPerSecond":100,"txBytesPerSecond":25}])
         self.assertEqual(c.net_rates(b,a,2,["eth0"]),[])
+    def test_volume_descriptions(self):
+        raw=json.dumps({"success":True,"data":{"volumes":[{"volume_path":"/volume1","description":" Example's Volume "},{"volume_path":"/volume2","description":"Films & Shows"},{"volume_path":"/volume3","description":" "},{"volume_path":"/volume4","description":"bad\nline"},{"volume_path":"/other","description":"not a volume"}]}})
+        expected={"/volume1":"Example's Volume","/volume2":"Films & Shows"}
+        self.assertEqual(c.parse_volume_descriptions("[Line 295] Exec WebAPI\n"+raw),expected)
+        self.assertEqual(c.parse_volume_descriptions('{"success":false,"error":{"code":101}}'),{})
+        self.assertEqual(c.parse_volume_descriptions("invalid"),{})
+        with patch.object(c.subprocess,"check_output",return_value=raw) as run:
+            self.assertEqual(c.volume_descriptions(),expected)
+            self.assertEqual(run.call_args.args[0],["/usr/syno/bin/synowebapi","--exec","api=SYNO.Core.Storage.Volume","method=list","version=1","limit=-1","offset=0","location=internal"])
+        with patch.object(c.subprocess,"check_output",side_effect=c.subprocess.TimeoutExpired("synowebapi",4)):
+            self.assertEqual(c.volume_descriptions(),{})
+        with patch.object(c,"volume_descriptions",return_value=expected), patch.object(c.glob,"glob",return_value=["/volume1","/volume3"]), patch.object(c.os.path,"ismount",return_value=True), patch.object(c.os,"statvfs",return_value=type("V",(),dict(f_blocks=10,f_frsize=1,f_bfree=4))()):
+            self.assertEqual(c.volumes(),[{"name":"/volume1","total":10,"used":6,"description":"Example's Volume"},{"name":"/volume3","total":10,"used":6}])
     def test_atomic_write(self):
         with tempfile.TemporaryDirectory() as d:
             p=pathlib.Path(d)/"beholder-health.json"

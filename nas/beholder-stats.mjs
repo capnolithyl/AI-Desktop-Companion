@@ -37,6 +37,11 @@ const quiet=async fn=>{try{return await fn();}catch{return null;}};
 const integer=n=>Number.isSafeInteger(n)&&n>=0;
 const usage=v=>integer(v?.total)&&integer(v?.used)&&v.used<=v.total?{total:v.total,used:v.used}:null;
 const name=v=>typeof v==="string"&&/^[A-Za-z0-9_.\/-]{1,100}$/.test(v)?v:null;
+const description=v=>{
+  if(typeof v!=="string")return null;
+  const s=v.trim();
+  return s&&!/[\p{C}\p{Zl}\p{Zp}]/u.test(s)?Array.from(s).slice(0,100).join(""):null;
+};
 const list=(v,fn)=>Array.isArray(v)?v.slice(0,32).map(fn).filter(Boolean):null;
 const state=(v,allowed)=>allowed.includes(v)?v:"unknown";
 const count=v=>integer(v)?v:null;
@@ -58,7 +63,7 @@ export function normalizeHost(v,now=Date.now()){
     memory:usage(v.memory)?{...usage(v.memory),...(v.memory.estimated===true?{estimated:true}:{})}:null,swap:usage(v.swap),uptimeSeconds:integer(v.uptimeSeconds)?v.uptimeSeconds:null,
     smart:normalizeSmart(v.smart,now),
     network:list(v.network,x=>{const n=name(x?.name);return n&&integer(x.rxBytesPerSecond)&&integer(x.txBytesPerSecond)?{name:n,rxBytesPerSecond:x.rxBytesPerSecond,txBytesPerSecond:x.txBytesPerSecond}:null;}),
-    volumes:list(v.volumes,x=>{const n=name(x?.name),u=usage(x);return n&&u?{name:n,...u}:null;}),
+    volumes:list(v.volumes,x=>{const n=name(x?.name),u=usage(x),d=description(x?.description);return n&&u?{name:n,...u,...(d?{description:d}:{})}:null;}),
     raid:list(v.raid,x=>{const n=name(x?.name);return n?{name:n,state:state(x.state,["healthy","degraded","recovering","unknown"])}:null;}),
     containers:list(v.containers,x=>{const n=name(x?.name);return n?{name:n,state:state(x.state,["running","exited","paused","restarting","created","dead","removing"]),health:state(x.health,["healthy","unhealthy","starting","unknown"])}:null;})};
 }

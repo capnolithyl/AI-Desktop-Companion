@@ -69,13 +69,56 @@ def raid(text):
         result.append({"name":m[1],"state":state})
     return result[:32]
 
+def parse_volume_descriptions(text):
+    # synowebapi can prefix JSON with a diagnostic line on older DSM.
+    if not isinstance(text,str) or len(text)>262144:
+        return {}
+    start=re.search(r"(?m)^\s*\{",text)
+    if not start:
+        return {}
+    try:
+        value,_=json.JSONDecoder().raw_decode(text[start.start():].lstrip())
+    except ValueError:
+        return {}
+    if not isinstance(value,dict) or value.get("success") is not True:
+        return {}
+    data=value.get("data")
+    rows=data.get("volumes") if isinstance(data,dict) else None
+    if not isinstance(rows,list):
+        return {}
+    result={}
+    for row in rows[:32]:
+        if not isinstance(row,dict):
+            continue
+        path,desc=row.get("volume_path"),row.get("description")
+        if not isinstance(path,str) or not re.fullmatch(r"/volume\d+",path) or not isinstance(desc,str):
+            continue
+        desc=desc.strip()
+        if desc and all(ch.isprintable() for ch in desc):
+            result[path]=desc[:100]
+    return result
+
+def volume_descriptions():
+    try:
+        out=subprocess.check_output(
+            ["/usr/syno/bin/synowebapi","--exec","api=SYNO.Core.Storage.Volume",
+             "method=list","version=1","limit=-1","offset=0","location=internal"],
+            stderr=subprocess.DEVNULL,timeout=4,encoding="utf-8",errors="replace")
+        return parse_volume_descriptions(out)
+    except (OSError,subprocess.SubprocessError,UnicodeError):
+        return {}
+
 def volumes():
     items = []
+    descriptions = volume_descriptions()
     for path in sorted(glob.glob("/volume[0-9]*")):
         if re.fullmatch(r"/volume\d+",path) and os.path.ismount(path):
             v = attempt(lambda: os.statvfs(path))
             if v is not None:
-                items.append({"name":path,"total":v.f_blocks*v.f_frsize,"used":(v.f_blocks-v.f_bfree)*v.f_frsize})
+                row={"name":path,"total":v.f_blocks*v.f_frsize,"used":(v.f_blocks-v.f_bfree)*v.f_frsize}
+                if path in descriptions:
+                    row["description"]=descriptions[path]
+                items.append(row)
     return items[:32]
 
 def docker_executable():
