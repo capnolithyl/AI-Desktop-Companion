@@ -34,13 +34,18 @@ def cpu():
 def memory(text):
     fields = {}
     for line in text.splitlines():
-        m = re.match(r"^(\w+):\s+(\d+)\s+kB$", line)
+        m = re.match(r"^(\w+):\s+(\d+)\s+kB\s*$", line)
         if m:
             fields[m[1]] = int(m[2])*1024
     def pair(total, free):
         t, f = fields.get(total), fields.get(free)
         return {"total":t,"used":t-f} if t is not None and f is not None and 0<=f<=t else None
-    return pair("MemTotal","MemAvailable"), pair("SwapTotal","SwapFree")
+    mem = pair("MemTotal","MemAvailable")
+    total = fields.get("MemTotal")
+    if "MemAvailable" not in fields and total and all(k in fields for k in ("MemFree","Buffers","Cached")):
+        available = fields["MemFree"]+fields["Buffers"]+fields["Cached"]+fields.get("SReclaimable",0)-fields.get("Shmem",0)
+        mem = {"total":total,"used":total-max(0,min(total,available)),"estimated":True}
+    return mem, pair("SwapTotal","SwapFree")
 
 def raid(text):
     result = []
