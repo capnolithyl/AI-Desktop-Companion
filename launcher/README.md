@@ -1,5 +1,9 @@
 # Mikan Launcher
 
+## v1.16.0 — Beholder health room (phase 1)
+
+Settings > Widgets / Integrations > Beholder stats can append a dedicated room when the widget is unassigned; existing placement is retained. Existing scoped HTTPS credential and schema are unchanged. Overview uses a fresh host snapshot when present, otherwise labels the previous kernel/data filesystem metrics; Storage shows mounted volumes and Linux RAID, Services adds optional Docker state. Stale or absent host readings are not displayed as current. SMART and temperatures remain explicitly unavailable. No new permissions or dependencies. Preview backend PR #172, host collector installation, APK CI and device validation pending. Custom illustrated room artwork is not included; existing scene import/standard room layout is supported.
+
 ## v1.15.1 — Settings welcome banner sizing
 
 Owner screenshot confirms v1.15.0 illustrated settings hub, category cards, icons and ribbons render on device; corrected build 112 CI passed. The welcome artwork appeared as a shallow strip above its title/subtitle. Replace the wrap-content FrameLayout with a content-measured horizontal layout using the existing image as its full-size background. Weighted text/illustration columns (61/39) reserve the sleeping cat area; minimum 116 dp height and vertical padding allow the banner to grow for larger fonts. No deferred layout listener, asset changes, preference changes or changes to other settings screens. Corrected APK CI and device verification pending, including large text and narrow screens.

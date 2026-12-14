@@ -647,6 +647,14 @@ public class HomeActivity extends Activity {
         String blocker=runagaldrArtworkBlocker(index,index<1?null:houseScenes().art(index));
         return blocker==null?"Ready: artwork renderer on "+pageLabel(index)+".":"Runagaldr: "+blocker;
     }
+    private void addBeholderRoom(){
+        if(widgetPage("beholderPage")>0){Toast.makeText(this,"Beholder already has a page.",Toast.LENGTH_SHORT).show();return;}
+        int count=pageCount();
+        if(count>=HomePageMap.CAPACITY){Toast.makeText(this,"Page limit reached.",Toast.LENGTH_SHORT).show();return;}
+        HomePageMap.Names names=pageNames();names.set(count,"Beholder");
+        prefs.edit().putInt("minPages",count+1).putInt("beholderPage",count+1).putString("homePageNamesV1",names.encode()).apply();
+        showSettings();
+    }
     private void addRunagaldrRoom(){
         if(widgetPage("runagaldrPage")>0){Toast.makeText(this,"Runagaldr already has a page.",Toast.LENGTH_SHORT).show();return;}
         int count=pageCount();
@@ -1638,6 +1646,7 @@ public class HomeActivity extends Activity {
                 break;
             case W_BEHOLDER:
                 settingsUi.heading(body,"PLACEMENT");
+                if(widgetPage("beholderPage")==0)settingsUi.row(body,"Add Beholder room","Append a dedicated page without moving other rooms",this::addBeholderRoom);
                 widgetSetting(body,"Beholder stats","beholderPage",0);
                 settingsUi.heading(body,"CONNECTION");
                 settingsUi.row(body,"Connect Beholder",beholder.connected()?"Connected · scoped stats credential":"Connect the private Mikan NAS",beholder::connection);

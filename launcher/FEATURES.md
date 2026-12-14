@@ -1,6 +1,6 @@
 # Mikan Launcher — living feature reference
 
-**Source baseline:** v1.15.1 (versionCode 113), settings welcome banner sizing, 2026-12-13.
+**Source baseline:** v1.16.0 (versionCode 114), Beholder health room phase 1, 2026-12-14.
 **Development:** [PR #117](https://github.com/capnolithyl/AI-Desktop-Companion/pull/117), branch `feature/mikan-launcher-v01`. Check current branch and Gradle version before changing this document.
 **Purpose:** a free, personal, offline-first Android launcher inspired by the Mikan OS home-screen mockup. Separate from Pocket Mikan, desktop Mikan and the NAS. This document tracks the launcher only.
 
@@ -11,6 +11,10 @@
 - **Planned:** not implemented. Design targets are not current features.
 
 Build success, release publication, installation and individual feature verification are distinct. Do not promote a status without evidence.
+
+## v1.16.0 — Beholder health room (phase 1)
+
+Settings > Widgets / Integrations > Beholder stats can append a dedicated room when the widget is unassigned; existing placement is retained. Existing scoped HTTPS credential and schema are unchanged. Overview uses a fresh host snapshot when present, otherwise labels the previous kernel/data filesystem metrics; Storage shows mounted volumes and Linux RAID, Services adds optional Docker state. Stale or absent host readings are not displayed as current. SMART and temperatures remain explicitly unavailable. No new permissions or dependencies. Preview backend PR #172, host collector installation, APK CI and device validation pending. Custom illustrated room artwork is not included; existing scene import/standard room layout is supported.
 
 ## v1.15.1 — Settings welcome banner sizing
 

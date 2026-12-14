@@ -28,7 +28,7 @@ final class BeholderPanel {
     private long received,lastAttempt=-1;
     private String status="";
     private int tab;
-    BeholderPanel(Activity a,SharedPreferences p){activity=a;prefs=p;client=new BeholderClient(p);tab=Math.max(0,Math.min(1,p.getInt("beholderTab",0)));}
+    BeholderPanel(Activity a,SharedPreferences p){activity=a;prefs=p;client=new BeholderClient(p);tab=Math.max(0,Math.min(2,p.getInt("beholderTab",0)));}
     boolean connected(){return client.connected();}
     void detach(){card=null;}
     void close(){closed=true;card=null;worker.shutdownNow();}
@@ -77,7 +77,7 @@ final class BeholderPanel {
     private double number(JSONObject obj,String key){return obj==null||obj.isNull(key)?Double.NaN:obj.optDouble(key,Double.NaN);}
     private boolean valid(double n){return Double.isFinite(n)&&n>=0;}
     private String size(double n){if(!valid(n))return "—";double gib=n/1073741824d;return gib>=1024?String.format(Locale.US,"%.2f TiB",gib/1024):String.format(Locale.US,"%.1f GiB",gib);}
-    private String uptime(){double n=number(data,"uptimeSeconds");if(!valid(n))return "—";long mins=(long)n/60;return mins/1440+"d "+mins/60%24+"h "+mins%60+"m";}
+    private String uptime(JSONObject sample){double n=number(sample,"uptimeSeconds");if(!valid(n))return "—";long mins=(long)n/60;return mins/1440+"d "+mins/60%24+"h "+mins%60+"m";}
     private void metric(String label,double used,double total,boolean bytes){
         LinearLayout section=vertical();section.setPadding(dp(7),dp(6),dp(7),dp(6));section.setBackground(surface(0xff382b2b,0,12));
         boolean known=valid(used)&&valid(total)&&total>0&&used<=total;
@@ -91,16 +91,46 @@ final class BeholderPanel {
         LinearLayout row=horizontal();row.setPadding(dp(8),dp(5),dp(8),dp(5));row.setMinimumHeight(dp(52));row.setBackground(surface(0xff382b2b,0,12));
         LinearLayout words=vertical();words.addView(text(label,14,CREAM,true));TextView value=text(detail,12,color,false);value.setMaxLines(2);value.setEllipsize(TextUtils.TruncateAt.END);words.addView(value);row.addView(words,new LinearLayout.LayoutParams(0,-2,1));card.addView(row);gap(5);
     }
+    private boolean hostFresh(JSONObject host){
+        if(host==null||host.optBoolean("stale",true)||!fresh())return false;
+        double at=number(host,"sampledAt"),api=number(data,"sampledAt");
+        return valid(at)&&valid(api)&&at<=api+30000&&Math.max(0,api-at)+Math.max(0,SystemClock.elapsedRealtime()-received)<=150000;
+    }
+    private void rows(JSONObject host,String key,String unavailable,boolean disk){
+        JSONArray rows=host==null?null:host.optJSONArray(key);
+        if(rows==null||rows.length()==0){service(unavailable,rows==null?"Unavailable":"None reported",MUTED);return;}
+        for(int i=0;i<Math.min(32,rows.length());i++){
+            JSONObject item=rows.optJSONObject(i);if(item==null)continue;
+            String name=item.optString("name","Unknown");
+            if(disk){metric(name,number(item,"used"),number(item,"total"),true);continue;}
+            String state=item.optString("state","unknown"),health=item.optString("health","unknown");
+            int color=state.equals("degraded")||state.equals("dead")||health.equals("unhealthy")?RED:
+                state.equals("healthy")||state.equals("running")&&health.equals("healthy")?GREEN:
+                state.equals("unknown")?MUTED:PEACH;
+            String detail=state+(key.equals("containers")?" · "+(health.equals("unknown")?"health not reported":health):"");
+            service(name,detail,color);
+        }
+    }
     private void render(){
         if(card==null)return;int scrollY=WidgetBody.position(card);card.removeAllViews();LinearLayout header=horizontal(),title=vertical();title.addView(text("Beholder ♡",17,CREAM,true));
         String state=busy?"Checking the server…":failed?status:!connected()?"Connect your NAS":fresh()?"Connected · metrics refreshed":"Last reading · refresh";
         TextView sub=text(state,11,failed?RED:fresh()?GREEN:MUTED,false);sub.setSingleLine(true);sub.setEllipsize(TextUtils.TruncateAt.END);sub.setContentDescription(state);title.addView(sub);header.addView(title,new LinearLayout.LayoutParams(0,-2,1));
         TextView reload=button("↻","Refresh Beholder",false,()->refresh(true));reload.setEnabled(!busy);header.addView(reload,new LinearLayout.LayoutParams(dp(44),dp(44)));card.addView(header);gap(6);
-        LinearLayout tabs=horizontal();weight(tabs,button("Overview","Show server metrics",tab==0,()->select(0)));weight(tabs,button("Services","Show service state",tab==1,()->select(1)));card.addView(tabs);gap(7);
-        JSONObject mem=object(data,"memory"),disk=object(data,"storage"),services=object(data,"services"),hs=object(services,"hindsight");
+        LinearLayout tabs=horizontal();weight(tabs,button("Overview","Show server metrics",tab==0,()->select(0)));weight(tabs,button("Services","Show service state",tab==1,()->select(1)));weight(tabs,button("Storage","Show volumes and RAID",tab==2,()->select(2)));card.addView(tabs);gap(7);
+        JSONObject host=object(data,"host"),services=object(data,"services"),hs=object(services,"hindsight");
+        boolean hostLive=hostFresh(host);
+        JSONObject currentHost=hostLive?host:null,sample=hostLive?host:data;
+        JSONObject mem=object(sample,"memory"),disk=object(data,"storage"),swap=object(currentHost,"swap");
+        service("Host collector",hostLive?"Live host snapshot":host==null?"Not connected · limited kernel metrics":"Snapshot stale · host values hidden",hostLive?GREEN:MUTED);
         if(tab==0){
-            metric("CPU",number(data,"cpuPercent"),100,false);metric("Memory",number(mem,"used"),number(mem,"total"),true);metric("Data volume",number(disk,"used"),number(disk,"total"),true);
-            service("Uptime",uptime(),BLUE);
+            metric(hostLive?"Host CPU":"Kernel CPU",number(sample,"cpuPercent"),100,false);metric(hostLive?"Host memory":"Kernel memory",number(mem,"used"),number(mem,"total"),true);
+            if(hostLive){if(number(swap,"total")==0)service("Swap","Not configured",MUTED);else metric("Swap",number(swap,"used"),number(swap,"total"),true);}
+            metric("Mikan data filesystem",number(disk,"used"),number(disk,"total"),true);
+            service(hostLive?"Host uptime":"Kernel uptime",uptime(sample),BLUE);
+        }else if(tab==2){
+            rows(currentHost,"volumes","Mounted volumes",true);
+            rows(currentHost,"raid","Linux RAID arrays",false);
+            service("SMART / disk temperatures","Not connected yet",MUTED);
         }else{
             String m=services==null?"":services.optString("mikan","");
             service("Mikan Brain",m.equals("ready")?"Ready":m.equals("busy")?"Working":m.equals("maintenance")?"Updating":"Unknown",m.equals("ready")?GREEN:PEACH);
@@ -108,7 +138,7 @@ final class BeholderPanel {
             String health=known?(hs.optBoolean("lastProbe")?"Last probe passed":"Last probe failed"):"Not probed / unknown";
             service("Hindsight",health,known?(hs.optBoolean("lastProbe")?GREEN:RED):MUTED);
             service("Memory queue",hs==null||hs.isNull("queued")?"Unknown":hs.optLong("queued")+" queued"+(hs.optBoolean("busy")?" · working":""),BLUE);
-            service("Host diagnostics","Disk health / temperature / containers: not connected",MUTED);
+            rows(currentHost,"containers","Docker containers",false);
         }
         card.addView(new View(activity),new LinearLayout.LayoutParams(1,0,1));
         LinearLayout footer=horizontal();weight(footer,button(connected()?"Open Mikan ↗":"Connect Beholder","Open or connect Beholder",true,()->{if(connected())open();else connection();}));weight(footer,button("Connection","Manage Beholder connection",false,this::connection));card.addView(footer);
@@ -123,7 +153,7 @@ final class BeholderPanel {
         String msg="",key="";MikanExpression expression=MikanExpression.DEFAULT;
         if(valid(du)&&valid(dt)&&dt>0&&du/dt>=.9){msg="Beholder's data volume is getting full. Maybe check on him?";key="storage";expression=MikanExpression.CONCERNED;}
         else if(valid(mu)&&valid(mt)&&mt>0&&mu/mt>=.9){msg="Beholder's memory is pretty busy right now.";key="memory";expression=MikanExpression.CONCERNED;}
-        else if(valid(mu)&&valid(mt)&&mt>0&&valid(du)&&valid(dt)&&dt>0&&valid(number(data,"cpuPercent"))){msg="Beholder is answering and his resource usage looks okay ♡";key="ready";}
+        else if(valid(mu)&&valid(mt)&&mt>0&&valid(du)&&valid(dt)&&dt>0&&valid(number(data,"cpuPercent"))){msg="Beholder is answering and his basic resource usage looks okay ♡";key="ready";}
         if(msg.isEmpty())return Collections.emptyList();
         return Collections.singletonList(new MikanRemarks.Remark(msg,MikanRemarks.Action.BEHOLDER,"","Beholder",expression,"beholder:"+key));
     }
