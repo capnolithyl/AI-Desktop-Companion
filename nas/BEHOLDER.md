@@ -27,3 +27,7 @@ DSM host uses an explicit executable search including /usr/local/bin/docker inst
 ## 0.9.82 SMART and network
 
 Existing scheduled command remains unchanged. Physical SATA disks are discovered on the host (up to four); legacy smartctl text with SAT first and auto fallback; read-only -H -A with best-effort -n standby,3 to avoid waking sleeping drives (hardware support varies). No tests or repairs. SMART sampled every five minutes from the prior bounded snapshot; age independent of host metrics, stale after seven minutes. Unknown fields stay null; pending/reallocated/uncorrectable sectors raise a warning even when SMART passes. Network is a one-second sample per physical interface, not an internet speed test or aggregate; bridge/VPN traffic is not separately summed. Copy updated root-owned collector from trusted preview image; verify schedule and actual hardware output. No credentials, IP addresses or serial numbers returned.
+
+## 0.9.83 DSM SMART argument correction
+
+Owner confirmed Synology smartctl 6.5 rejects `-n standby,3` with exit status 1 and explicitly accepts `standby`. Use plain `-n standby` in both SAT and auto queries, retain standby detection from command output, never retry a sleeping disk without standby protection. Invalidate pre-fix SMART cache using an internal probe revision so the first scheduled run after replacing the collector retries immediately. Actual supported command output and hardware standby behavior still require live validation. No schedule or API schema changes.

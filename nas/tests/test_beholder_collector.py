@@ -46,7 +46,7 @@ class CollectorTests(unittest.TestCase):
         self.assertEqual((row["status"],row["temperatureC"],row["pending"],row["powerOnHours"]),("passed",33,3,27977))
         self.assertIsNone(row["crcErrors"])
         self.assertIsNone(c.parse_smart("SMART Health Status: OK\nCurrent Drive Temperature: 0 C","sda")["temperatureC"])
-        self.assertEqual(c.parse_smart("Device is in STANDBY mode","sda",3)["status"],"standby")
+        self.assertEqual(c.parse_smart("Device is in STANDBY mode, exit(2)","sda",2)["status"],"standby")
         self.assertEqual(c.parse_smart(text,"sdb",8)["status"],"failed")
         self.assertEqual(c.parse_smart(text,"sdb",4)["status"],"unknown")
         with patch.object(c,"smart_disks",return_value=[row]) as probe:
@@ -54,6 +54,15 @@ class CollectorTests(unittest.TestCase):
             self.assertEqual(c.smart_sample({"smart":cached},2000),cached)
             c.smart_sample({"smart":cached},301000)
             self.assertEqual(probe.call_count,2)
+    def test_smart_dsm_command(self):
+        sleeping=c.subprocess.CompletedProcess([],2,stdout="Device is in STANDBY mode, exit(2)")
+        with patch.object(c.glob,"glob",return_value=["/sys/block/sdb"]), patch.object(c.os.path,"exists",return_value=True), patch.object(c.subprocess,"run",return_value=sleeping) as run:
+            self.assertEqual(c.smart_disks()[0]["status"],"standby")
+            self.assertEqual(run.call_count,1)
+            self.assertEqual(run.call_args.args[0],["/bin/smartctl","-d","sat","-n","standby","-H","-A","/dev/sdb"])
+        with patch.object(c,"smart_disks",return_value=[]) as probe:
+            c.smart_sample({"smart":{"sampledAt":1000,"disks":[]}},2000)
+            self.assertEqual(probe.call_count,1)
     def test_network(self):
         a=c.net_counters("eth0: 100 0 0 0 0 0 0 0 200 0 0 0 0 0 0 0\n")
         b=c.net_counters("eth0: 300 0 0 0 0 0 0 0 250 0 0 0 0 0 0 0\n")
