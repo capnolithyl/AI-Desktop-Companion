@@ -1,6 +1,6 @@
 # Mikan Launcher — living feature reference
 
-**Source baseline:** v1.18.1 (versionCode 117), DSM volume descriptions, 2026-12-14.
+**Source baseline:** v1.19.0 (versionCode 118), cloud briefing remarks, 2026-12-14.
 **Development:** [PR #117](https://github.com/capnolithyl/AI-Desktop-Companion/pull/117), branch `feature/mikan-launcher-v01`. Check current branch and Gradle version before changing this document.
 **Purpose:** a free, personal, offline-first Android launcher inspired by the Mikan OS home-screen mockup. Separate from Pocket Mikan, desktop Mikan and the NAS. This document tracks the launcher only.
 
@@ -11,6 +11,10 @@
 - **Planned:** not implemented. Design targets are not current features.
 
 Build success, release publication, installation and individual feature verification are distinct. Do not promote a status without evidence.
+
+## v1.19.0 — Cloud briefing remarks
+
+Optional scoped cloud note in the existing Briefing footer. Connect in Widgets > Daily briefing > Cloud Mikan remark using the private NAS URL and access key once; a distinct encrypted scoped credential is stored, never the owner key. Only time-of-day, task urgency and remaining-calendar categories leave the phone. Local factual rows and deterministic fallback remain; tap note for full text and source/timestamp. Visible foreground polling at most once per minute, NAS admits at most one provider batch every four hours, retains last good note for 24h. Requires NAS 0.9.85. No new dependencies or permissions. CI and device/provider validation pending.
 
 ## v1.18.1 — DSM volume descriptions
 

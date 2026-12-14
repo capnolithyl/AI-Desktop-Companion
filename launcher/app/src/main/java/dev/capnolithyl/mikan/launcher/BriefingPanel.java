@@ -14,7 +14,7 @@ import java.time.format.DateTimeFormatter;
 import java.time.format.FormatStyle;
 import java.util.Set;
 
-/** The daily briefing shares dashboard snapshots; no independent worker or NAS call. */
+/** Local factual briefing with optional scoped NAS cloud remark; no private text leaves the device. */
 final class BriefingPanel {
     private static final int CREAM=0xffffe9d5,PEACH=0xffffbf88,MUTED=0xffe1bda9;
     private final Activity activity;
@@ -23,12 +23,19 @@ final class BriefingPanel {
     private final TaskPanel tasks;
     private final Runnable notificationAccess;
     private TextView date,greeting,weather,calendar,taskText,notifications,encouragement;
-    private boolean journal;
+    private boolean journal,closed,busy;
+    private final BeholderClient cloud;
+    private final java.util.concurrent.ExecutorService worker=java.util.concurrent.Executors.newSingleThreadExecutor();
+    private org.json.JSONObject cached;
+    private long lastAttempt=-60000;
+    private String cloudStatus="";
     private static final int INK=0xff49230e,FADED_INK=0xff6c3b20;
     BriefingPanel(Activity activity,SharedPreferences prefs,DashboardCards dashboard,TaskPanel tasks,Runnable notificationAccess){
-        this.activity=activity;this.prefs=prefs;this.dashboard=dashboard;this.tasks=tasks;this.notificationAccess=notificationAccess;
+        this.activity=activity;this.prefs=prefs;this.dashboard=dashboard;this.tasks=tasks;this.notificationAccess=notificationAccess;cloud=new BeholderClient(prefs,true);
     }
     void detach(){date=greeting=weather=calendar=taskText=notifications=encouragement=null;}
+    void close(){closed=true;detach();worker.shutdownNow();}
+    boolean connected(){return cloud.connected();}
     View view(){return build(false);}
     View artworkView(){return build(true);}
     private View build(boolean journal){
@@ -59,6 +66,8 @@ final class BriefingPanel {
             card.addView(new View(activity),new LinearLayout.LayoutParams(-1,0));
             encouragement.setTypeface(Typeface.create("serif",Typeface.ITALIC));encouragement.setGravity(Gravity.CENTER);
         }
+        encouragement.setMaxLines(journal?3:5);encouragement.setEllipsize(android.text.TextUtils.TruncateAt.END);
+        encouragement.setOnClickListener(v->showRemark());encouragement.setFocusable(true);
         card.addView(encouragement);
         if(!journal)WidgetBody.wrap(card,1,1,0,true);
         dashboard.showBriefing();if(LauncherNotifications.allowed(activity)&&LauncherNotifications.briefingEnabled(prefs))LauncherNotifications.refreshIfConnected();
@@ -79,8 +88,82 @@ final class BriefingPanel {
         BriefingRules.TaskSummary summary=tasks.summary(today);
         set(date,today.format(DateTimeFormatter.ofLocalizedDate(FormatStyle.FULL)));
         set(greeting,BriefingRules.greeting(LocalTime.now().getHour()));
-        set(weather,dashboard.briefingWeather());set(calendar,dashboard.briefingCalendar());set(taskText,summary.label());set(encouragement,BriefingRules.encouragement(summary));
+        set(weather,dashboard.briefingWeather());set(calendar,dashboard.briefingCalendar());set(taskText,summary.label());renderRemark(summary);
         refreshNotifications();
+    }
+    private String currentRemark(){
+        if(!connected()||cached==null||cached.isNull("remark"))return "";
+        long at=cached.optLong("generatedAt",0),age=System.currentTimeMillis()-at;
+        if(at<=0||age< -30000||age>=86400000)return "";
+        String value=cached.optString("remark","");
+        return value.length()<=360?value:"";
+    }
+    private void renderRemark(BriefingRules.TaskSummary summary){
+        if(encouragement==null)return;
+        String value=currentRemark();
+        if(value.isEmpty())set(encouragement,BriefingRules.encouragement(summary));
+        else{
+            boolean stale=System.currentTimeMillis()-cached.optLong("generatedAt",0)>=14400000||cached.optBoolean("stale");
+            set(encouragement,value+(stale?" · cached":""));
+        }
+        encouragement.setContentDescription(encouragement.getText()+". Tap for remark source.");
+    }
+    private void showRemark(){
+        String value=currentRemark();
+        String source=value.isEmpty()?"Local encouragement":("Cloud · "+cached.optString("provider","unknown")+" · "+new java.text.SimpleDateFormat("MMM d, HH:mm",java.util.Locale.getDefault()).format(new java.util.Date(cached.optLong("generatedAt"))));
+        if(!cloudStatus.isEmpty())source+="\n"+cloudStatus;
+        new android.app.AlertDialog.Builder(activity,R.style.MikanTaskDialog).setTitle("Mikan's little note ♡")
+            .setMessage((value.isEmpty()?BriefingRules.encouragement(tasks.summary(LocalDate.now())):value)+"\n\n"+source).setPositiveButton("Close",null).show();
+    }
+    void tick(){
+        if(closed||busy||date==null||!connected())return;
+        long elapsed=android.os.SystemClock.elapsedRealtime();
+        if(elapsed-lastAttempt<60000)return;
+        lastAttempt=elapsed;
+        int h=LocalTime.now().getHour();BriefingRules.TaskSummary s=tasks.summary(LocalDate.now());
+        org.json.JSONObject context=new org.json.JSONObject();
+        try{context.put("period",h<5||h>=22?"night":h<12?"morning":h<18?"afternoon":"evening");
+            context.put("tasks",s.overdue>0?"overdue":s.today>0?"due":s.open>0?"open":"none");
+            context.put("calendar",dashboard.briefingCalendarSignal());}catch(org.json.JSONException e){return;}
+        final String base=cloud.base();busy=true;
+        worker.execute(()->{
+            org.json.JSONObject result=null;String issue="";
+            try{result=cloud.remark(context);}catch(Exception e){issue="Cloud unavailable; local or last good note.";}
+            final org.json.JSONObject value=result;final String error=issue;
+            activity.runOnUiThread(()->{busy=false;if(closed||!connected()||!base.equals(cloud.base()))return;
+                if(value!=null){cached=value;cloudStatus=!value.optBoolean("enabled")?"Cloud disabled on NAS":value.optBoolean("refreshing")?"Generating a new note…":"";}
+                else cloudStatus=error;
+                renderRemark(tasks.summary(LocalDate.now()));
+            });
+        });
+    }
+    void connection(Runnable changed){
+        if(busy)return;
+        if(connected()){
+            new android.app.AlertDialog.Builder(activity,R.style.MikanTaskDialog).setTitle("Cloud briefing")
+                .setMessage("Connected to "+cloud.base()+". Only time-of-day, task urgency and remaining-calendar categories are sent. No titles, bodies or memory.")
+                .setNegativeButton("Close",null).setPositiveButton("Disconnect",(d,w)->{cloud.disconnect();cached=null;cloudStatus="";lastAttempt=-60000;changed.run();}).show();
+            return;
+        }
+        LinearLayout body=vertical();body.setPadding(dp(20),dp(8),dp(20),dp(8));
+        body.addView(text("Optional cloud note. Sends only time-of-day, task urgency and remaining-calendar categories through your NAS to approved free cloud providers. No event titles, messages, notification bodies or memories.",13,CREAM,false));
+        android.widget.EditText address=new android.widget.EditText(activity);address.setHint("Private HTTPS Mikan NAS URL");address.setSingleLine(true);address.setInputType(android.text.InputType.TYPE_CLASS_TEXT|android.text.InputType.TYPE_TEXT_VARIATION_URI);address.setText(prefs.getString("beholderBase",""));body.addView(address);
+        android.widget.EditText key=new android.widget.EditText(activity);key.setHint("Mikan NAS access key");key.setSingleLine(true);key.setInputType(android.text.InputType.TYPE_CLASS_TEXT|android.text.InputType.TYPE_TEXT_VARIATION_PASSWORD);body.addView(key);
+        android.app.AlertDialog dialog=new android.app.AlertDialog.Builder(activity,R.style.MikanTaskDialog).setTitle("Connect cloud briefing").setView(body).setNegativeButton("Cancel",null).setPositiveButton("Connect",null).create();
+        dialog.setOnShowListener(d->dialog.getButton(android.app.AlertDialog.BUTTON_POSITIVE).setOnClickListener(v->{
+            String url=CinemaRules.base(address.getText().toString()),secret=key.getText().toString().trim();
+            if(url.isEmpty()){address.setError("Enter the private HTTPS NAS URL");return;}
+            if(secret.length()<32||secret.length()>512){key.setError("Enter your NAS access key");return;}
+            key.setText("");dialog.dismiss();busy=true;
+            worker.execute(()->{
+                org.json.JSONObject result=null;String issue="";
+                try{result=cloud.connect(url,secret);}catch(Exception e){issue="Could not connect. Check NAS version, address and access key.";}
+                final org.json.JSONObject value=result;final String error=issue;
+                activity.runOnUiThread(()->{busy=false;if(closed)return;cached=value;cloudStatus=error;lastAttempt=-60000;
+                    android.widget.Toast.makeText(activity,error.isEmpty()?"Cloud briefing connected":error,android.widget.Toast.LENGTH_LONG).show();changed.run();});
+            });
+        }));
+        dialog.show();if(dialog.getWindow()!=null)dialog.getWindow().addFlags(android.view.WindowManager.LayoutParams.FLAG_SECURE);
     }
     void refreshNotifications(){
         if(notifications==null)return;

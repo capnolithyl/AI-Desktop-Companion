@@ -1,5 +1,9 @@
 # Mikan Launcher
 
+## v1.19.0 — Cloud briefing remarks
+
+Optional scoped cloud note in the existing Briefing footer. Connect in Widgets > Daily briefing > Cloud Mikan remark using the private NAS URL and access key once; a distinct encrypted scoped credential is stored, never the owner key. Only time-of-day, task urgency and remaining-calendar categories leave the phone. Local factual rows and deterministic fallback remain; tap note for full text and source/timestamp. Visible foreground polling at most once per minute, NAS admits at most one provider batch every four hours, retains last good note for 24h. Requires NAS 0.9.85. No new dependencies or permissions. CI and device/provider validation pending.
+
 ## v1.18.1 — DSM volume descriptions
 
 Storage cards use the optional DSM volume description as their heading and retain the mount path beneath it. Old NAS versions, empty descriptions and unavailable metadata retain the original path. Requires NAS 0.9.84 and updated collector for names; no new configuration, credentials or permissions. Device and CI validation pending.

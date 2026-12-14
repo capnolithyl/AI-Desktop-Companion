@@ -198,7 +198,7 @@ public class HomeActivity extends Activity {
     @Override protected void onDestroy(){
         closed=true;foreground=false;stopDriveObservation();resetPageGesture();pageMotion.finish();closeQuickSearch();handler.removeCallbacksAndMessages(null);catalogWorker.shutdownNow();
         if(receiverRegistered)unregisterReceiver(packagesChanged);
-        if(runagaldr!=null)runagaldr.close();if(chatGpt!=null)chatGpt.detach();if(beholder!=null)beholder.close();if(cinema!=null)cinema.close();if(feast!=null)feast.close();if(dashboard!=null)dashboard.close();if(contacts!=null)contacts.close();if(nativeWidgets!=null)nativeWidgets.detach();super.onDestroy();
+        if(briefing!=null)briefing.close();if(runagaldr!=null)runagaldr.close();if(chatGpt!=null)chatGpt.detach();if(beholder!=null)beholder.close();if(cinema!=null)cinema.close();if(feast!=null)feast.close();if(dashboard!=null)dashboard.close();if(contacts!=null)contacts.close();if(nativeWidgets!=null)nativeWidgets.detach();super.onDestroy();
     }
     @Override protected void onNewIntent(Intent intent){
         super.onNewIntent(intent);setIntent(intent);
@@ -1629,6 +1629,7 @@ public class HomeActivity extends Activity {
                 settingsUi.heading(body,"PLACEMENT");
                 widgetSetting(body,"Mikan daily briefing","briefingPage",0);
                 settingsUi.heading(body,"CONTENT");
+                settingsUi.row(body,"Cloud Mikan remark",briefing.connected()?"Connected · tap to manage":"Optional · free cloud, only workload categories",()->briefing.connection(this::showSettings));
                 settingsUi.toggle(body,"Briefing notifications","Show number of apps with active notifications, not message contents",prefs.getBoolean("briefingNotify",true),on->{prefs.edit().putBoolean("briefingNotify",on).apply();LauncherNotifications.refreshIfConnected();if(on&&!LauncherNotifications.allowed(this))notificationAccess();showSettings();});
                 break;
             case W_CONTACTS:
@@ -2610,6 +2611,7 @@ public class HomeActivity extends Activity {
         boolean enabled=prefs.getBoolean("badges",false)&&access;
         if(mikanCard!=null)refreshMikanRemark(access&&hints);
         briefing.refreshNotifications();
+        if(!drawer&&!settings&&!driveVisible&&!editingHome&&!editingMixed&&widgetHere("briefingPage",0))briefing.tick();
         chatGpt.tick();if(!drawer&&!settings&&!driveVisible&&!editingHome&&!editingMixed&&widgetHere("runagaldrPage",0))runagaldr.tick();if(workDashboard!=null&&!editingMixed)workDashboard.refresh();
         for(Map.Entry<TextView,String> e:badgeViews.entrySet()){
             boolean show=false;

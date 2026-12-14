@@ -105,6 +105,11 @@ final class DashboardCards {
         if(result.nextToday>System.currentTimeMillis())count+=" · next "+android.text.format.DateFormat.getTimeFormat(activity).format(new Date(result.nextToday));
         return count;
     }
+    String briefingCalendarSignal(){
+        AgendaResult result=briefingAgenda;
+        if(!calendarAllowed()||result==null||result.error!=null||!result.day.equals(java.time.LocalDate.now())||!result.zone.equals(java.time.ZoneId.systemDefault())||SystemClock.elapsedRealtime()-agendaSampleAt>120000||result.visibleCalendars==0)return "unknown";
+        return result.todayCount>0?"remaining":"none";
+    }
     private int dp(float n){return Math.round(n*activity.getResources().getDisplayMetrics().density);}
     private TextView label(String value,int size,int color,boolean bold){
         TextView v=new TextView(activity);v.setText(value);v.setTextSize(size);v.setTextColor(color);v.setIncludeFontPadding(false);
