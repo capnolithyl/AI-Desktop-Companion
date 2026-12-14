@@ -12,7 +12,7 @@ test("fixed free policy and only enum input",()=>{
 });
 test("falls through once, keeps cache, persists admission, no private context",async()=>{
  const db=new DatabaseSync(":memory:");let clock=1000000, calls=[];
- const models={configFor:(provider,model)=>({provider,model,key:"fake-key"}),available:()=>true,reserve(){},cooldown(){},recordUsage(){}};
+ const models={briefingConfig:(provider,model)=>({provider,model,key:"fake-key"}),available:()=>true,reserve(){},cooldown(){},recordUsage(){}};
  const fetchImpl=async(url,opts)=>{calls.push({url,body:JSON.parse(opts.body)});return new Response(JSON.stringify({choices:[{finish_reason:url.includes("nvidia")?"length":"stop",message:{content:"One tiny victory at a time, you've got this!"}}]}));};
  const b=createBriefing({db,models,enabled:freeProviders("nvidia,groq,openrouter"),fetchImpl,now:()=>clock});
  b.request(ctx);b.request(ctx);

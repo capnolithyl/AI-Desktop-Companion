@@ -46,7 +46,7 @@ export function createBriefing({db,models,enabled=freeProviders(),canRun=()=>tru
   for(const route of enabled){
    if(signal.aborted||!canRun())return;
    let config;
-   try{config=models.configFor(route.provider,route.model);if(!models.available(route.provider,3))continue;}catch{continue;}
+   try{config=models.briefingConfig(route.provider,route.model);if(!models.available(route.provider,3))continue;}catch{continue;}
    const startedAt=now();let usage=null,failed=true;
    try{
     models.reserve(route.provider);

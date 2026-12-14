@@ -122,6 +122,12 @@ export function providerSettings({initial,env={},file="",db,now=Date.now,fetchIm
     if(!modelValid(p,model))throw invalid("Select an approved cloud model.",400);
     return {provider:p,model,key:credential(p),historyChars:saved.historyChars,nativeStreaming:saved.nativeStreaming,...(p==="arli"?{arliCompletionTokens:saved.arliCompletionTokens,arliTimeoutSeconds:saved.arliTimeoutSeconds,arliFirstOutputSeconds:saved.arliFirstOutputSeconds,arliStreamIdleSeconds:saved.arliStreamIdleSeconds}:{}),...(p==="custom"?{baseUrl:localInference?localBase:saved.customBaseUrl,customNativeTools:localInference?true:saved.customNativeTools,...(localInference?{localInference:true}:{})}:{}),...(effortOptions(p,model).includes(saved.efforts[p])?{reasoningEffort:saved.efforts[p]}:{})};
   }
+  // Fixed, independent briefing-only model IDs; never select or change chat.
+  function briefingConfig(p,model){
+    const approved={nvidia:"nvidia/nemotron-3-ultra-550b-a55b",groq:"openai/gpt-oss-20b",openrouter:"openrouter/free"};
+    if(!Object.hasOwn(approved,p)||approved[p]!==model||!configured(p))throw invalid("Briefing provider unavailable",503);
+    return {provider:p,model,key:credential(p)};
+  }
   function save(patch){
     const p=patch?.provider;
     if(!PROVIDERS.includes(p))throw invalid("Unknown cloud provider");
@@ -246,7 +252,7 @@ export function providerSettings({initial,env={},file="",db,now=Date.now,fetchIm
     db.prepare("INSERT INTO nas_provider_requests(provider,started_at) VALUES(?,?)").run(p,t);
   }
   function cooldown(p){db.prepare("INSERT INTO nas_provider_cooldown(provider,until_ms) VALUES(?,?) ON CONFLICT(provider) DO UPDATE SET until_ms=excluded.until_ms").run(p,now()+300000);}
-  return {inferenceProviderLock,view,active,configFor,save,refreshArliModels,refreshCustomModels,available,reserve,cooldown,quota,quotaError,observe,recordUsage,tokenUsage,diagnostics:()=>PROVIDERS.map(p=>quota(p))};
+  return {inferenceProviderLock,view,active,configFor,briefingConfig,save,refreshArliModels,refreshCustomModels,available,reserve,cooldown,quota,quotaError,observe,recordUsage,tokenUsage,diagnostics:()=>PROVIDERS.map(p=>quota(p))};
 }
 export function boundedHistory(messages,budget){
   let remaining=budget;
