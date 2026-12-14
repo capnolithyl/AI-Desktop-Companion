@@ -5,7 +5,7 @@ import glob
 import json
 import os
 import re
-import shutil
+import sys
 import subprocess
 import tempfile
 import time
@@ -77,24 +77,55 @@ def volumes():
                 items.append({"name":path,"total":v.f_blocks*v.f_frsize,"used":(v.f_blocks-v.f_bfree)*v.f_frsize})
     return items[:32]
 
-def containers():
-    exe = shutil.which("docker")
-    if not exe:
-        return None
-    out = subprocess.check_output([exe,"ps","-a","--format","{{json .}}"],stderr=subprocess.DEVNULL,timeout=8,text=True)
+def docker_executable():
+    # DSM sudo and scheduled tasks need not inherit the interactive shell's PATH.
+    for path in ("/usr/local/bin/docker", "/usr/bin/docker", "/bin/docker",
+                 "/var/packages/ContainerManager/target/usr/bin/docker"):
+        if os.path.isfile(path) and os.access(path, os.X_OK):
+            return path
+    return None
+
+def parse_containers(text):
     result = []
-    for line in out.splitlines()[:32]:
-        row = json.loads(line)
-        n = row.get("Names","")
-        if not re.fullmatch(r"[A-Za-z0-9_.-]{1,100}",n):
+    for line in text.splitlines():
+        fields = line.split("\t", 2)
+        if len(fields) != 3:
             continue
-        status = row.get("Status","")
+        n, state, status = fields
+        if not re.fullmatch(r"[A-Za-z0-9_.-]{1,100}", n):
+            continue
+        if state not in ("running","exited","paused","restarting","created","dead","removing"):
+            state = "unknown"
         health = "unknown"
         for val in ("unhealthy","healthy","starting"):
             if "("+val+")" in status or "(health: "+val+")" in status:
                 health = val
                 break
-        result.append({"name":n,"state":row.get("State","unknown"),"health":health})
+        result.append({"name":n,"state":state,"health":health})
+    if text.strip() and not result:
+        return None
+    # Prefer active services if there are more containers than the API's limit.
+    result.sort(key=lambda row: (row["state"] not in ("running","restarting","paused"),row["name"].lower()))
+    return result[:32]
+
+def containers():
+    exe = docker_executable()
+    if not exe:
+        print("Beholder collector: Docker executable unavailable", file=sys.stderr)
+        return None
+    try:
+        out = subprocess.check_output(
+            [exe,"ps","-a","--format","{{.Names}}\t{{.State}}\t{{.Status}}"],
+            stderr=subprocess.DEVNULL,timeout=15,text=True)
+    except subprocess.TimeoutExpired:
+        print("Beholder collector: Docker inventory timed out", file=sys.stderr)
+        return None
+    except (OSError, subprocess.SubprocessError, UnicodeError):
+        print("Beholder collector: Docker inventory command failed", file=sys.stderr)
+        return None
+    result = parse_containers(out)
+    if result is None:
+        print("Beholder collector: Docker inventory format unrecognized", file=sys.stderr)
     return result
 
 def collect(include_docker=False):

@@ -19,3 +19,7 @@ Current scope: CPU, memory, swap, uptime, mounted volumes, Linux md RAID, option
 ## 0.9.80 NAS compatibility correction
 
 On older DSM kernels without MemAvailable, both the host collector and container kernel fallback estimate available memory from MemFree + Buffers + Cached + SReclaimable - Shmem, bounded to total RAM. This is an approximation, not the kernel's MemAvailable calculation; the API marks it estimated. Incomplete input remains null. Refresh the trusted host copy of the collector after deploying the matching preview image. Existing scheduling, authentication and snapshot schema are unchanged.
+
+## 0.9.81 Docker inventory correction
+
+DSM host uses an explicit executable search including /usr/local/bin/docker instead of relying on sudo/scheduler PATH. Request only name, state and status using tab-separated Go template output, avoiding the full JSON row and image size calculation. Timeout 15 seconds; failures report a safe diagnostic on stderr and leave containers null, never an invented empty or healthy list. Refresh the root-owned host copy after updating preview. No new privileges or schedule changes.
