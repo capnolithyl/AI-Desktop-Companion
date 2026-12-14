@@ -23,3 +23,7 @@ On older DSM kernels without MemAvailable, both the host collector and container
 ## 0.9.81 Docker inventory correction
 
 DSM host uses an explicit executable search including /usr/local/bin/docker instead of relying on sudo/scheduler PATH. Request only name, state and status using tab-separated Go template output, avoiding the full JSON row and image size calculation. Timeout 15 seconds; failures report a safe diagnostic on stderr and leave containers null, never an invented empty or healthy list. Refresh the root-owned host copy after updating preview. No new privileges or schedule changes.
+
+## 0.9.82 SMART and network
+
+Existing scheduled command remains unchanged. Physical SATA disks are discovered on the host (up to four); legacy smartctl text with SAT first and auto fallback; read-only -H -A with best-effort -n standby,3 to avoid waking sleeping drives (hardware support varies). No tests or repairs. SMART sampled every five minutes from the prior bounded snapshot; age independent of host metrics, stale after seven minutes. Unknown fields stay null; pending/reallocated/uncorrectable sectors raise a warning even when SMART passes. Network is a one-second sample per physical interface, not an internet speed test or aggregate; bridge/VPN traffic is not separately summed. Copy updated root-owned collector from trusted preview image; verify schedule and actual hardware output. No credentials, IP addresses or serial numbers returned.
