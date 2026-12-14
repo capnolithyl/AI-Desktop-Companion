@@ -1,5 +1,9 @@
 # Mikan Launcher
 
+## v1.18.1 — DSM volume descriptions
+
+Storage cards use the optional DSM volume description as their heading and retain the mount path beneath it. Old NAS versions, empty descriptions and unavailable metadata retain the original path. Requires NAS 0.9.84 and updated collector for names; no new configuration, credentials or permissions. Device and CI validation pending.
+
 ## v1.18.0 — Illustrated Beholder room
 
 Artwork-aligned server room uses the existing local 9:20 room import and shared dock; board anchors are calibrated to the approved blank 832 x 1849 image (48,211 to 784,984). The existing Beholder data, scoped credentials, tab controls, scrollable rows, service links and freshness rules remain unchanged. Transparent board with gold-accented controls, serif headings, two-column overview metrics and small native outline hardware symbols; storage warnings appear in overview. Artwork alignment is enabled by default when eligible, with a switch in Rooms & wallpaper > advanced and Classic fallback. Import the blank artwork on the existing Beholder page, not the UI mockup. No artwork binary bundled, NAS update, new dependencies or new permissions. CI and on-device fit/scroll validation pending.

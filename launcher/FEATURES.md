@@ -1,6 +1,6 @@
 # Mikan Launcher — living feature reference
 
-**Source baseline:** v1.18.0 (versionCode 116), illustrated Beholder room, 2026-12-14.
+**Source baseline:** v1.18.1 (versionCode 117), DSM volume descriptions, 2026-12-14.
 **Development:** [PR #117](https://github.com/capnolithyl/AI-Desktop-Companion/pull/117), branch `feature/mikan-launcher-v01`. Check current branch and Gradle version before changing this document.
 **Purpose:** a free, personal, offline-first Android launcher inspired by the Mikan OS home-screen mockup. Separate from Pocket Mikan, desktop Mikan and the NAS. This document tracks the launcher only.
 
@@ -11,6 +11,10 @@
 - **Planned:** not implemented. Design targets are not current features.
 
 Build success, release publication, installation and individual feature verification are distinct. Do not promote a status without evidence.
+
+## v1.18.1 — DSM volume descriptions
+
+Storage cards use the optional DSM volume description as their heading and retain the mount path beneath it. Old NAS versions, empty descriptions and unavailable metadata retain the original path. Requires NAS 0.9.84 and updated collector for names; no new configuration, credentials or permissions. Device and CI validation pending.
 
 ## v1.18.0 — Illustrated Beholder room
 

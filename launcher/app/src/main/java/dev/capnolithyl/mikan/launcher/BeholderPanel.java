@@ -123,7 +123,18 @@ final class BeholderPanel {
         for(int i=0;i<Math.min(32,rows.length());i++){
             JSONObject item=rows.optJSONObject(i);if(item==null)continue;
             String name=item.optString("name","Unknown");
-            if(disk){metric(name,number(item,"used"),number(item,"total"),true);continue;}
+            if(disk){
+                String description=item.optString("description","").trim();
+                if(item.isNull("description")||description.isEmpty()||description.equals(name)){
+                    metric(name,number(item,"used"),number(item,"total"),true);
+                }else{
+                    LinearLayout section=metricCard(description,number(item,"used"),number(item,"total"),true,artwork?MikanMark.DISK:-1);
+                    TextView path=text(name,artwork?10:11,MUTED,false);
+                    path.setSingleLine(true);path.setEllipsize(TextUtils.TruncateAt.END);
+                    section.addView(path,1);card.addView(section);gap(5);
+                }
+                continue;
+            }
             String state=item.optString("state","unknown"),health=item.optString("health","unknown");
             int color=state.equals("degraded")||state.equals("dead")||health.equals("unhealthy")?RED:
                 state.equals("healthy")||state.equals("running")&&health.equals("healthy")?GREEN:
