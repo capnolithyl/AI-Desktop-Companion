@@ -1,6 +1,6 @@
 # Mikan Launcher — living feature reference
 
-**Source baseline:** v1.16.0 (versionCode 114), Beholder health room phase 1, 2026-12-14.
+**Source baseline:** v1.17.0 (versionCode 115), Beholder health phase 2, 2026-12-14.
 **Development:** [PR #117](https://github.com/capnolithyl/AI-Desktop-Companion/pull/117), branch `feature/mikan-launcher-v01`. Check current branch and Gradle version before changing this document.
 **Purpose:** a free, personal, offline-first Android launcher inspired by the Mikan OS home-screen mockup. Separate from Pocket Mikan, desktop Mikan and the NAS. This document tracks the launcher only.
 
@@ -11,6 +11,10 @@
 - **Planned:** not implemented. Design targets are not current features.
 
 Build success, release publication, installation and individual feature verification are distinct. Do not promote a status without evidence.
+
+## v1.17.0 — Beholder health phase 2
+
+Compact non-stretched dashboard rows; active Docker containers expanded, other/stopped collapsed; network per physical interface, legacy SMART disk values and sector warnings, independent SMART freshness and estimated RAM label. Service shortcuts for DSM, Portainer and DumbMonitor are optional local user-entered HTTP(S) URLs, no credentials or query/fragment, open externally; no guessed endpoints. Add Beholder room also available in Rooms & wallpaper. Existing scoped auth unchanged, older NAS data gracefully unavailable. Requires 0.9.82 preview PR #175 and refreshed host collector for new metrics. CI/device validation pending; custom scene artwork remains separate.
 
 ## v1.16.0 — Beholder health room (phase 1)
 

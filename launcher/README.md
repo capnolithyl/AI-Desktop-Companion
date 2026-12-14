@@ -1,5 +1,9 @@
 # Mikan Launcher
 
+## v1.17.0 — Beholder health phase 2
+
+Compact non-stretched dashboard rows; active Docker containers expanded, other/stopped collapsed; network per physical interface, legacy SMART disk values and sector warnings, independent SMART freshness and estimated RAM label. Service shortcuts for DSM, Portainer and DumbMonitor are optional local user-entered HTTP(S) URLs, no credentials or query/fragment, open externally; no guessed endpoints. Add Beholder room also available in Rooms & wallpaper. Existing scoped auth unchanged, older NAS data gracefully unavailable. Requires 0.9.82 preview PR #175 and refreshed host collector for new metrics. CI/device validation pending; custom scene artwork remains separate.
+
 ## v1.16.0 — Beholder health room (phase 1)
 
 Settings > Widgets / Integrations > Beholder stats can append a dedicated room when the widget is unassigned; existing placement is retained. Existing scoped HTTPS credential and schema are unchanged. Overview uses a fresh host snapshot when present, otherwise labels the previous kernel/data filesystem metrics; Storage shows mounted volumes and Linux RAID, Services adds optional Docker state. Stale or absent host readings are not displayed as current. SMART and temperatures remain explicitly unavailable. No new permissions or dependencies. Preview backend PR #172, host collector installation, APK CI and device validation pending. Custom illustrated room artwork is not included; existing scene import/standard room layout is supported.

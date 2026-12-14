@@ -1423,6 +1423,7 @@ public class HomeActivity extends Activity {
                 }
                 settingsUi.heading(body,"ROOM MANAGEMENT");
                 settingsUi.row(body,"Arrange rooms","Rename, add and move pages",()->openSpatialMap(true));
+                if(widgetPage("beholderPage")==0)settingsUi.row(body,"Add Beholder room","Append a dedicated server monitoring page",this::addBeholderRoom);
                 settingsUi.row(body,"Edit home screen","Manage apps, pages and widget positions",this::openHomeEditor);
                 settingsMenu(body,SettingsHub.Section.WALLPAPERS);
                 settingsMenu(body,SettingsHub.Section.ROOM_ADVANCED);
@@ -1650,6 +1651,7 @@ public class HomeActivity extends Activity {
                 widgetSetting(body,"Beholder stats","beholderPage",0);
                 settingsUi.heading(body,"CONNECTION");
                 settingsUi.row(body,"Connect Beholder",beholder.connected()?"Connected · scoped stats credential":"Connect the private Mikan NAS",beholder::connection);
+                settingsUi.row(body,"Service shortcuts","Configure DSM, Portainer and DumbMonitor links",beholder::shortcutSettings);
                 settingsUi.toggle(body,"Mikan server remarks","Optional comments about Beholder resource usage",prefs.getBoolean("mikanBeholderHints",false),on->{prefs.edit().putBoolean("mikanBeholderHints",on).apply();showSettings();});
                 break;
             case W_ANDROID:

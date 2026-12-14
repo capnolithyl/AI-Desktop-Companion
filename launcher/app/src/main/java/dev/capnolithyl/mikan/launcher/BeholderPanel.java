@@ -28,6 +28,8 @@ final class BeholderPanel {
     private long received,lastAttempt=-1;
     private String status="";
     private int tab;
+    private boolean activeExpanded=true,stoppedExpanded=false;
+    private static final String[] LINK_LABELS={"DSM","Portainer","DumbMonitor"};
     BeholderPanel(Activity a,SharedPreferences p){activity=a;prefs=p;client=new BeholderClient(p);tab=Math.max(0,Math.min(2,p.getInt("beholderTab",0)));}
     boolean connected(){return client.connected();}
     void detach(){card=null;}
@@ -88,7 +90,7 @@ final class BeholderPanel {
         ProgressBar bar=new ProgressBar(activity,null,android.R.attr.progressBarStyleHorizontal);bar.setMax(100);bar.setProgress((int)Math.round(percent));bar.setProgressTintList(ColorStateList.valueOf(percent>=90?RED:PEACH));bar.setProgressBackgroundTintList(ColorStateList.valueOf(0xff584039));LinearLayout.LayoutParams p=new LinearLayout.LayoutParams(-1,dp(7));p.topMargin=dp(5);section.addView(bar,p);card.addView(section);gap(5);
     }
     private void service(String label,String detail,int color){
-        LinearLayout row=horizontal();row.setPadding(dp(8),dp(5),dp(8),dp(5));row.setMinimumHeight(dp(52));row.setBackground(surface(0xff382b2b,0,12));
+        LinearLayout row=horizontal();row.setPadding(dp(8),dp(5),dp(8),dp(5));row.setMinimumHeight(dp(44));row.setBackground(surface(0xff382b2b,0,12));
         LinearLayout words=vertical();words.addView(text(label,14,CREAM,true));TextView value=text(detail,12,color,false);value.setMaxLines(2);value.setEllipsize(TextUtils.TruncateAt.END);words.addView(value);row.addView(words,new LinearLayout.LayoutParams(0,-2,1));card.addView(row);gap(5);
     }
     private boolean hostFresh(JSONObject host){
@@ -111,6 +113,93 @@ final class BeholderPanel {
             service(name,detail,color);
         }
     }
+    private boolean smartFresh(JSONObject smart){
+        double at=number(smart,"sampledAt"),api=number(data,"sampledAt");
+        return smart!=null&&!smart.optBoolean("stale",true)&&valid(at)&&valid(api)&&at<=api+30000&&Math.max(0,api-at)+Math.max(0,SystemClock.elapsedRealtime()-received)<=420000;
+    }
+    private String count(JSONObject item,String key){double n=number(item,key);return valid(n)?Long.toString((long)n):"—";}
+    private String rate(double bytes){
+        if(!valid(bytes))return "—";
+        if(bytes>=1048576)return String.format(Locale.US,"%.1f MiB/s",bytes/1048576);
+        if(bytes>=1024)return String.format(Locale.US,"%.1f KiB/s",bytes/1024);
+        return String.format(Locale.US,"%.0f B/s",bytes);
+    }
+    private void networkRows(JSONObject host){
+        JSONArray list=host==null?null:host.optJSONArray("network");
+        if(list==null||list.length()==0){service("Network","Physical interface readings unavailable",MUTED);return;}
+        for(int i=0;i<Math.min(16,list.length());i++){
+            JSONObject row=list.optJSONObject(i);if(row==null)continue;
+            service(row.optString("name","Network"),"↓ "+rate(number(row,"rxBytesPerSecond"))+"   ↑ "+rate(number(row,"txBytesPerSecond")),BLUE);
+        }
+    }
+    private void diskRows(JSONObject host){
+        JSONObject smart=object(host,"smart");JSONArray disks=smart==null?null:smart.optJSONArray("disks");
+        if(!smartFresh(smart)||disks==null||disks.length()==0){service("SMART / disk temperatures",smart==null?"Unavailable":!smartFresh(smart)?"Reading stale":"No disks reported",MUTED);return;}
+        for(int i=0;i<Math.min(4,disks.length());i++){
+            JSONObject disk=disks.optJSONObject(i);if(disk==null)continue;
+            String state=disk.optString("status","unknown");boolean warning=disk.optBoolean("warning");
+            String temp=count(disk,"temperatureC");
+            String label=state.equals("failed")?"SMART failed":warning?"Sector warning · SMART "+state:state.equals("passed")?"SMART passed":state.equals("standby")?"Sleeping":"SMART unknown";
+            service(disk.optString("name","Disk")+" · "+(temp.equals("—")?temp:temp+"°C"),label+" · "+count(disk,"powerOnHours")+" h",state.equals("failed")?RED:warning?PEACH:state.equals("passed")?GREEN:MUTED);
+            service("Sector diagnostics","Pending "+count(disk,"pending")+" · Reallocated "+count(disk,"reallocated")+" · Uncorrectable "+count(disk,"uncorrectable")+" · CRC "+count(disk,"crcErrors"),warning?PEACH:MUTED);
+        }
+    }
+    private boolean active(JSONObject row){String s=row.optString("state");return s.equals("running")||s.equals("restarting")||s.equals("paused");}
+    private void containerGroup(List<JSONObject> items,boolean running){
+        boolean expanded=running?activeExpanded:stoppedExpanded;
+        TextView toggle=button((expanded?"▾ ":"▸ ")+(running?"Active":"Other / stopped")+" ("+items.size()+")","Toggle "+(running?"active":"other and stopped")+" containers",false,()->{
+            if(running)activeExpanded=!activeExpanded;else stoppedExpanded=!stoppedExpanded;
+            render();
+        });
+        card.addView(toggle);gap(5);
+        if(!expanded)return;
+        for(JSONObject row:items){
+            String state=row.optString("state","unknown"),health=row.optString("health","unknown");
+            int color=health.equals("unhealthy")||state.equals("dead")?RED:state.equals("running")&&health.equals("healthy")?GREEN:state.equals("restarting")?PEACH:MUTED;
+            service(row.optString("name","Container"),state+(health.equals("unknown")?" · health not reported":" · "+health),color);
+        }
+    }
+    private void containerGroups(JSONObject host){
+        JSONArray list=host==null?null:host.optJSONArray("containers");
+        if(list==null){service("Docker containers","Unavailable",MUTED);return;}
+        List<JSONObject> active=new ArrayList<>(),other=new ArrayList<>();
+        for(int i=0;i<Math.min(32,list.length());i++){JSONObject row=list.optJSONObject(i);if(row!=null)(active(row)?active:other).add(row);}
+        containerGroup(active,true);containerGroup(other,false);
+    }
+    private String link(int i){return prefs.getString("beholderShortcut"+i,"");}
+    private String checkedLink(String value){
+        String raw=value.trim();if(raw.isEmpty())return "";
+        try{
+            java.net.URI uri=new java.net.URI(raw);
+            String scheme=uri.getScheme();
+            if(uri.getHost()==null||scheme==null||!scheme.equalsIgnoreCase("https")&&!scheme.equalsIgnoreCase("http")||uri.getRawUserInfo()!=null||uri.getRawQuery()!=null||uri.getRawFragment()!=null)return null;
+            return uri.toString();
+        }catch(Exception e){return null;}
+    }
+    void shortcutSettings(){
+        LinearLayout body=vertical();body.setPadding(dp(20),dp(8),dp(20),dp(8));
+        body.addView(text("Enter your private service URLs. Blank hides a shortcut. No passwords or tokens.",13,MUTED,false));
+        EditText[] fields=new EditText[LINK_LABELS.length];
+        for(int i=0;i<fields.length;i++){
+            body.addView(text(LINK_LABELS[i],14,CREAM,true));
+            EditText field=new EditText(activity);field.setSingleLine(true);field.setInputType(InputType.TYPE_CLASS_TEXT|InputType.TYPE_TEXT_VARIATION_URI);field.setText(link(i));field.setHint("https://…");body.addView(field);fields[i]=field;
+        }
+        AlertDialog dialog=new AlertDialog.Builder(activity,R.style.MikanTaskDialog).setTitle("Beholder shortcuts").setView(body).setNegativeButton("Cancel",null).setPositiveButton("Save",null).create();
+        dialog.setOnShowListener(d->dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(v->{
+            String[] urls=new String[fields.length];
+            for(int i=0;i<fields.length;i++){urls[i]=checkedLink(fields[i].getText().toString());if(urls[i]==null){fields[i].setError("Enter HTTP(S) URL without credentials, query or fragment");return;}}
+            SharedPreferences.Editor edit=prefs.edit();for(int i=0;i<urls.length;i++)edit.putString("beholderShortcut"+i,urls[i]);edit.apply();dialog.dismiss();render();
+        }));dialog.show();
+    }
+    private void shortcuts(){
+        LinearLayout row=horizontal();boolean any=false;
+        for(int i=0;i<LINK_LABELS.length;i++){String url=checkedLink(link(i));if(url==null||url.isEmpty())continue;any=true;weight(row,button(LINK_LABELS[i]+" ↗","Open "+LINK_LABELS[i],false,()->openUrl(url)));}
+        if(any){card.addView(row);gap(5);}
+        card.addView(button("Configure shortcuts","Configure Beholder service links",false,this::shortcutSettings));gap(5);
+    }
+    private void openUrl(String url){
+        try{activity.startActivity(new Intent(Intent.ACTION_VIEW,Uri.parse(url)).addCategory(Intent.CATEGORY_BROWSABLE));}catch(RuntimeException e){Toast.makeText(activity,"No browser available.",Toast.LENGTH_SHORT).show();}
+    }
     private void render(){
         if(card==null)return;int scrollY=WidgetBody.position(card);card.removeAllViews();LinearLayout header=horizontal(),title=vertical();title.addView(text("Beholder ♡",17,CREAM,true));
         String state=busy?"Checking the server…":failed?status:!connected()?"Connect your NAS":fresh()?"Connected · metrics refreshed":"Last reading · refresh";
@@ -123,14 +212,15 @@ final class BeholderPanel {
         JSONObject mem=object(sample,"memory"),disk=object(data,"storage"),swap=object(currentHost,"swap");
         service("Host collector",hostLive?"Live host snapshot":host==null?"Not connected · limited kernel metrics":"Snapshot stale · host values hidden",hostLive?GREEN:MUTED);
         if(tab==0){
-            metric(hostLive?"Host CPU":"Kernel CPU",number(sample,"cpuPercent"),100,false);metric(hostLive?"Host memory":"Kernel memory",number(mem,"used"),number(mem,"total"),true);
+            metric(hostLive?"Host CPU":"Kernel CPU",number(sample,"cpuPercent"),100,false);metric((hostLive?"Host memory":"Kernel memory")+(mem!=null&&mem.optBoolean("estimated")?" (est.)":""),number(mem,"used"),number(mem,"total"),true);
             if(hostLive){if(number(swap,"total")==0)service("Swap","Not configured",MUTED);else metric("Swap",number(swap,"used"),number(swap,"total"),true);}
             metric("Mikan data filesystem",number(disk,"used"),number(disk,"total"),true);
             service(hostLive?"Host uptime":"Kernel uptime",uptime(sample),BLUE);
+            networkRows(currentHost);
         }else if(tab==2){
             rows(currentHost,"volumes","Mounted volumes",true);
             rows(currentHost,"raid","Linux RAID arrays",false);
-            service("SMART / disk temperatures","Not connected yet",MUTED);
+            diskRows(currentHost);
         }else{
             String m=services==null?"":services.optString("mikan","");
             service("Mikan Brain",m.equals("ready")?"Ready":m.equals("busy")?"Working":m.equals("maintenance")?"Updating":"Unknown",m.equals("ready")?GREEN:PEACH);
@@ -138,11 +228,12 @@ final class BeholderPanel {
             String health=known?(hs.optBoolean("lastProbe")?"Last probe passed":"Last probe failed"):"Not probed / unknown";
             service("Hindsight",health,known?(hs.optBoolean("lastProbe")?GREEN:RED):MUTED);
             service("Memory queue",hs==null||hs.isNull("queued")?"Unknown":hs.optLong("queued")+" queued"+(hs.optBoolean("busy")?" · working":""),BLUE);
-            rows(currentHost,"containers","Docker containers",false);
+            shortcuts();
+            containerGroups(currentHost);
         }
         card.addView(new View(activity),new LinearLayout.LayoutParams(1,0,1));
         LinearLayout footer=horizontal();weight(footer,button(connected()?"Open Mikan ↗":"Connect Beholder","Open or connect Beholder",true,()->{if(connected())open();else connection();}));weight(footer,button("Connection","Manage Beholder connection",false,this::connection));card.addView(footer);
-        WidgetBody.wrap(card,4,1,scrollY,true);
+        WidgetBody.wrap(card,4,1,scrollY,false);
     }
     private void select(int next){WidgetBody.reset(card);tab=next;prefs.edit().putInt("beholderTab",tab).apply();render();}
     private void open(){String base=client.base();if(base.isEmpty())return;try{activity.startActivity(new Intent(Intent.ACTION_VIEW,Uri.parse(base+"/")).addCategory(Intent.CATEGORY_BROWSABLE));}catch(RuntimeException e){Toast.makeText(activity,"No browser available.",Toast.LENGTH_SHORT).show();}}
