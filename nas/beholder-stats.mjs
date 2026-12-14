@@ -1,5 +1,5 @@
 import {createHmac} from "node:crypto";
-import {readFile,statfs} from "node:fs/promises";
+import {readFile,statfs,open} from "node:fs/promises";
 
 export const statsToken=key=>createHmac("sha256",key).update("mikan-beholder-stats-v1").digest("hex");
 export function cpuTicks(text){
@@ -27,18 +27,42 @@ export function volumeBytes(s){
   return {total,used:total-free,available};
 }
 const quiet=async fn=>{try{return await fn();}catch{return null;}};
-export function createBeholderStats({read=path=>readFile(path,"utf8"),filesystem=()=>statfs("/data"),wait=ms=>new Promise(r=>setTimeout(r,ms)),now=Date.now}={}){
+const integer=n=>Number.isSafeInteger(n)&&n>=0;
+const usage=v=>integer(v?.total)&&integer(v?.used)&&v.used<=v.total?{total:v.total,used:v.used}:null;
+const name=v=>typeof v==="string"&&/^[A-Za-z0-9_.\/-]{1,100}$/.test(v)?v:null;
+const list=(v,fn)=>Array.isArray(v)?v.slice(0,32).map(fn).filter(Boolean):null;
+const state=(v,allowed)=>allowed.includes(v)?v:"unknown";
+export function normalizeHost(v,now=Date.now()){
+  if(v?.schema!==1||!integer(v.sampledAt)||v.sampledAt>now+30000)return null;
+  return {sampledAt:v.sampledAt,stale:now-v.sampledAt>150000,
+    cpuPercent:typeof v.cpuPercent==="number"&&v.cpuPercent>=0&&v.cpuPercent<=100?v.cpuPercent:null,
+    memory:usage(v.memory),swap:usage(v.swap),uptimeSeconds:integer(v.uptimeSeconds)?v.uptimeSeconds:null,
+    volumes:list(v.volumes,x=>{const n=name(x?.name),u=usage(x);return n&&u?{name:n,...u}:null;}),
+    raid:list(v.raid,x=>{const n=name(x?.name);return n?{name:n,state:state(x.state,["healthy","degraded","recovering","unknown"])}:null;}),
+    containers:list(v.containers,x=>{const n=name(x?.name);return n?{name:n,state:state(x.state,["running","exited","paused","restarting","created","dead","removing"]),health:state(x.health,["healthy","unhealthy","starting","unknown"])}:null;})};
+}
+async function readHost(){
+  const h=await open("/data/beholder-health.json","r");
+  try {
+    const b=Buffer.alloc(65537);
+    const {bytesRead}=await h.read(b,0,b.length,0);
+    if(bytesRead>65536)return null;
+    return JSON.parse(b.subarray(0,bytesRead).toString("utf8"));
+  }finally{await h.close();}
+}
+export function createBeholderStats({read=path=>readFile(path,"utf8"),filesystem=()=>statfs("/data"),host=readHost,wait=ms=>new Promise(r=>setTimeout(r,ms)),now=Date.now}={}){
   let cached=null,pending=null;
   async function sample(){
-    const [first,memory,uptime,storage]=await Promise.all([
+    const [first,memory,uptime,storage,hostData]=await Promise.all([
       quiet(async()=>cpuTicks(await read("/proc/stat"))),
       quiet(async()=>memoryBytes(await read("/proc/meminfo"))),
       quiet(async()=>{const n=Number((await read("/proc/uptime")).trim().split(/\s+/)[0]);return Number.isFinite(n)&&n>=0?Math.floor(n):null;}),
-      quiet(async()=>volumeBytes(await filesystem()))
+      quiet(async()=>volumeBytes(await filesystem())),quiet(host)
     ]);
     await wait(180);
     const second=await quiet(async()=>cpuTicks(await read("/proc/stat")));
-    return {schema:1,sampledAt:now(),scope:"kernel-and-data-filesystem",cpuPercent:cpuPercent(first,second),memory,storage,uptimeSeconds:uptime};
+    const sampledAt=now();
+    return {schema:1,sampledAt,scope:"kernel-and-data-filesystem",cpuPercent:cpuPercent(first,second),memory,storage,uptimeSeconds:uptime,host:normalizeHost(hostData,sampledAt)};
   }
   return async function stats(){
     if(cached&&now()-cached.sampledAt>=0&&now()-cached.sampledAt<10000)return cached;
