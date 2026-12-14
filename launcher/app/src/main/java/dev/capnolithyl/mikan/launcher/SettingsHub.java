@@ -147,7 +147,7 @@ final class SettingsHub {
     LinearLayout render(LinearLayout page,Section section,Section parent,Runnable back,Consumer<Section> navigate){
         final int oldY=lastSection==section&&lastScroll!=null?lastScroll.getScrollY():0;
         LinearLayout header=line();header.setPadding(0,dp(3),0,dp(8));
-        ImageView b=artwork(R.drawable.settings_icon_back);b.setPadding(dp(12),dp(12),dp(12),dp(12));b.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_YES);b.setContentDescription(section==Section.HUB?"Back to home":"Back to "+parent.title);b.setBackground(surface(R.drawable.settings_icon_tile,14,14));clickable(b,back);header.addView(b,new LinearLayout.LayoutParams(dp(46),dp(46)));
+        ImageView backButton=artwork(R.drawable.settings_icon_back);backButton.setPadding(dp(12),dp(12),dp(12),dp(12));backButton.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_YES);backButton.setContentDescription(section==Section.HUB?"Back to home":"Back to "+parent.title);backButton.setBackground(surface(R.drawable.settings_icon_tile,14,14));clickable(backButton,back);header.addView(backButton,new LinearLayout.LayoutParams(dp(46),dp(46)));
         LinearLayout title=copy(section.title,section==Section.HUB?"MIKAN OS  ♡":parent.title);LinearLayout.LayoutParams tp=new LinearLayout.LayoutParams(0,-2,1);tp.leftMargin=dp(12);header.addView(title,tp);
         header.addView(artwork(sectionIcon(section)),new LinearLayout.LayoutParams(dp(26),dp(26)));page.addView(header);gap(page,8);
         ScrollView scroll=new ScrollView(activity);scroll.setFillViewport(false);scroll.setClipToPadding(false);
