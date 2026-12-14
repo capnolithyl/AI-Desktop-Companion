@@ -153,13 +153,24 @@ final class SettingsHub {
         ScrollView scroll=new ScrollView(activity);scroll.setFillViewport(false);scroll.setClipToPadding(false);
         LinearLayout body=column();body.setPadding(0,dp(4),0,dp(16));scroll.addView(body,new ScrollView.LayoutParams(-1,-2));page.addView(scroll,new LinearLayout.LayoutParams(-1,0,1));lastSection=section;lastScroll=scroll;if(oldY>0)scroll.post(()->scroll.scrollTo(0,oldY));
         if(section==Section.HUB){
-            android.widget.FrameLayout hero=new android.widget.FrameLayout(activity);
-            ImageView banner=artwork(R.drawable.settings_banner);banner.setScaleType(ImageView.ScaleType.FIT_XY);hero.addView(banner,new android.widget.FrameLayout.LayoutParams(-1,-1));
-            LinearLayout content=column();content.setGravity(Gravity.CENTER_VERTICAL);content.setPadding(dp(15),dp(12),dp(4),dp(12));
+            // Measure the text column first, then paint the banner behind the entire row.
+            // Weighted columns reserve the illustrated right side without a second layout pass.
+            LinearLayout hero=line();
+            hero.setBackgroundResource(R.drawable.settings_banner);
+            Drawable heroBackground=hero.getBackground();
+            if(heroBackground instanceof android.graphics.drawable.BitmapDrawable){
+                ((android.graphics.drawable.BitmapDrawable)heroBackground).setGravity(Gravity.FILL);
+            }
+            hero.setPadding(0,0,0,0);
+            hero.setMinimumHeight(dp(116));
+            LinearLayout content=column();content.setGravity(Gravity.CENTER_VERTICAL);
+            content.setPadding(dp(16),dp(14),dp(4),dp(14));
             ImageView paw=icon(MikanMark.PAW);content.addView(paw,new LinearLayout.LayoutParams(dp(26),dp(26)));
-            content.addView(text("Your cozy little corner",17,CREAM,true));gap(content,3);content.addView(text("Make Mikan OS your own.",12,MUTED,false));
-            android.widget.FrameLayout.LayoutParams cp=new android.widget.FrameLayout.LayoutParams(-1,-2,Gravity.CENTER_VERTICAL);hero.addView(content,cp);
-            hero.setMinimumHeight(dp(116));hero.addOnLayoutChangeListener((v,l,t,r,b,ol,ot,or,ob)->{int width=Math.round((r-l)*.61f);if(cp.width!=width&&width>0){cp.width=width;content.setLayoutParams(cp);}});
+            gap(content,4);content.addView(text("Your cozy little corner",17,CREAM,true));
+            gap(content,3);content.addView(text("Make Mikan OS your own.",12,MUTED,false));
+            hero.addView(content,new LinearLayout.LayoutParams(0,-2,61f));
+            View illustrationSpace=new View(activity);illustrationSpace.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
+            hero.addView(illustrationSpace,new LinearLayout.LayoutParams(0,1,39f));
             addCard(body,hero);
             hubGroup(body,"CUSTOMIZATION",new Section[]{Section.APPEARANCE,Section.ROOMS,Section.LOCK_DREAM},navigate);
             hubGroup(body,"LAUNCHER",new Section[]{Section.HOME,Section.WIDGETS,Section.INTEGRATIONS},navigate);

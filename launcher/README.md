@@ -1,10 +1,14 @@
 # Mikan Launcher
 
+## v1.15.1 — Settings welcome banner sizing
+
+Owner screenshot confirms v1.15.0 illustrated settings hub, category cards, icons and ribbons render on device; corrected build 112 CI passed. The welcome artwork appeared as a shallow strip above its title/subtitle. Replace the wrap-content FrameLayout with a content-measured horizontal layout using the existing image as its full-size background. Weighted text/illustration columns (61/39) reserve the sleeping cat area; minimum 116 dp height and vertical padding allow the banner to grow for larger fonts. No deferred layout listener, asset changes, preference changes or changes to other settings screens. Corrected APK CI and device verification pending, including large text and narrow screens.
+
 ## v1.15.0 — Modular illustrated settings
 
 Shared SettingsHub uses bundled offline artwork: dedicated quiet library background, sleeping-cat banner, scalable walnut panel/button/ribbon surfaces and gold icon atlas crops. Settings home has three grouped sections with nine categories; Rooms & wallpaper lists actual pages and room-type thumbnails, links to artwork editing, page map, home editor, separate wallpaper picker and advanced layout compatibility. Lock screen and Dream Mode are grouped; Integrations links to the existing service configuration pages. Existing widget configuration, Android permission actions, import flows and all saved preference keys retained. Legacy artwork renderer and scenic switches moved to Layout compatibility, not removed or automatically changed: their values still govern Classic and illustrated layouts. Back follows navigation history (canonical parent fallback after process recreation); same-section rebuild retains scroll position. Native controls remain dynamic, no baked-in text or switches. No new permissions, dependencies, credential changes, or home/dock artwork changes. 43 optimized WebP assets (~255 KiB) bundled; not every optional icon is used yet. Separate DreamSettingsActivity and platform dialogs retain their existing layouts. Owner screenshot confirms prior parchment email preview; new settings CI and device visual/navigation/accessibility validation pending.
 
-Build correction (2026-12-13): both initial v1.15.0 APK jobs failed Java compilation in SettingsHub.render because the banner layout-listener parameter `b` conflicted with the local back-button variable. Renamed the back-button variable; no changes to layout, assets or settings. Initial publication job was skipped, so versionCode 112 is retained. Corrected CI and device verification pending.
+Build correction (2026-12-13): both initial v1.15.0 APK jobs failed Java compilation in SettingsHub.render because the banner layout-listener parameter `b` conflicted with the local back-button variable. Renamed the back-button variable; no changes to layout, assets or settings. Initial publication job was skipped, so versionCode 112 is retained. Corrected CI succeeded (run 49195092872); owner screenshot confirms the hub renders on-device, with a welcome banner alignment issue addressed in v1.15.1.
 
 ## v1.14.3 — Runagaldr parchment correspondence
 
