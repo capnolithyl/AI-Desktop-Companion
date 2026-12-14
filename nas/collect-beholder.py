@@ -173,9 +173,11 @@ def smart_disks():
         row = parse_smart("",name)
         for mode in ("sat","auto"):
             try:
-                proc = subprocess.run(["/bin/smartctl","-d",mode,"-n","standby,3","-H","-A","/dev/"+name],
+                proc = subprocess.run(["/bin/smartctl","-d",mode,"-n","standby","-H","-A","/dev/"+name],
                     stdout=subprocess.PIPE,stderr=subprocess.STDOUT,encoding="utf-8",errors="replace",timeout=4)
                 candidate = parse_smart(proc.stdout,name,proc.returncode)
+                if proc.returncode & 1 and "INVALID ARGUMENT" in proc.stdout.upper():
+                    print("Beholder collector: SMART argument rejected for "+name, file=sys.stderr)
                 row = candidate
                 if row["status"] in ("standby","failed") or (row["status"]=="passed" and any(row[k] is not None for k in ("temperatureC","pending","powerOnHours"))):
                     break
@@ -233,9 +235,9 @@ def previous_snapshot(path):
 
 def smart_sample(previous, now):
     cached = previous.get("smart")
-    if isinstance(cached,dict) and type(cached.get("sampledAt")) is int and isinstance(cached.get("disks"),list) and 0<=now-cached["sampledAt"]<300000:
+    if isinstance(cached,dict) and cached.get("probeRevision")==2 and type(cached.get("sampledAt")) is int and isinstance(cached.get("disks"),list) and 0<=now-cached["sampledAt"]<300000:
         return cached
-    return {"sampledAt":now,"disks":smart_disks()}
+    return {"probeRevision":2,"sampledAt":now,"disks":smart_disks()}
 
 def collect(include_docker=False, previous=None):
     mem, swap = attempt(lambda: memory(read("/proc/meminfo"))) or (None,None)
