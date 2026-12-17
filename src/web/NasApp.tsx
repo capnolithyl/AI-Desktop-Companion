@@ -49,11 +49,11 @@ const tabs=[
   {id:"research",label:"Web research",icon:Globe},
   {id:"knowledge",label:"Knowledge & Notion",icon:BookOpen},
   {id:"dungeon-proposals",label:"Dungeon proposals",icon:BookOpen},
-  {id:"brain-lab",label:"Brain Lab",icon:Brain},
+  {id:"brain-lab",label:"Brain Lab 2.0",icon:Brain},
   {id:"hindsight",label:"Memory engine & dreaming",icon:Brain},
   {id:"updates",label:"Software Updates",icon:RefreshCw}
 ] as const;
-const controlDescriptions:Record<typeof tabs[number]["id"],string>={personality:"Presets, traits & communication",appearance:"Outfits, avatar & background",memory:"Browse and manage memories",history:"Continue earlier conversations",capabilities:"Available features & connections",models:"Models, API keys & token usage",performance:"Latency & reliability",research:"Search and reading tools",knowledge:"Reference documents & cache","dungeon-proposals":"Review private Markdown drafts","brain-lab":"Evaluate models & memory",hindsight:"Memory capture & reflection",updates:"Builds, channels & backups"};
+const controlDescriptions:Record<typeof tabs[number]["id"],string>={personality:"Presets, traits & communication",appearance:"Outfits, avatar & background",memory:"Browse and manage memories",history:"Continue earlier conversations",capabilities:"Available features & connections",models:"Models, API keys & token usage",performance:"Latency & reliability",research:"Search and reading tools",knowledge:"Reference documents & cache","dungeon-proposals":"Review private Markdown drafts","brain-lab":"Replay prompts through live chat",hindsight:"Memory capture & reflection",updates:"Builds, channels & backups"};
 function downloadProfile(profile:CompanionProfile){
   const url=URL.createObjectURL(new Blob([JSON.stringify(exportCompanionProfile(profile),null,2)],{type:"application/json"}));
   const a=document.createElement("a");a.href=url;a.download="mikan-companion-profile.json";document.body.appendChild(a);a.click();a.remove();window.setTimeout(()=>URL.revokeObjectURL(url),1000);
@@ -512,7 +512,7 @@ export function NasApp(){
         {page==="models"&&canStop&&stopButton}
         {page==="models"&&status?.providers&&<NasModels models={status} client={client} onChanged={applyModels} busy={busy||switching||status.busy}/>}
         {page==="performance"&&status?.providers&&<NasPerformance models={status} client={client} onChanged={applyModels} busy={busy||switching||status.busy}/>}
-        {page==="brain-lab"&&status?.providers&&<NasBrainLab client={client} models={status} busy={busy||!!status.busy||!!status.memoryBusy}/>}
+        {page==="brain-lab"&&status?.providers&&<NasBrainLab client={client} models={status} busy={busy||!!status.busy}/>}
         {page==="hindsight"&&<NasHindsight client={client} onSaved={async()=>{setStatus(await client.status());await refreshLibrary();}}/>}
         {page==="dungeon-proposals"&&<NasDungeonProposals client={client} busy={busy||!!status?.busy||!!status?.memoryBusy}/>}
         {page==="knowledge"&&<NasKnowledge client={client} busy={busy||!!status?.busy||!!status?.memoryBusy}/>}

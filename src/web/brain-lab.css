@@ -1,0 +1,11 @@
+.lab-two section { padding: 1rem; border: 1px solid #dfab593d; background: #2c1c1759; border-radius: 16px; min-width: 0; overflow-wrap: anywhere; }
+.lab-two h2, .lab-two h3 { color: #ffcf86; margin: 0 0 .4rem; }
+.lab-two p, .lab-two li { line-height: 1.5; white-space: pre-wrap; }
+.lab-two button { border: 1px solid #e9b46265; background: #54341f; color: #ffe4b3; border-radius: 10px; padding: .55rem .8rem; cursor: pointer; }
+.lab-two button:hover:enabled { background: #805331; }
+.lab-two button:disabled { opacity: .5; cursor: default; }
+.lab-two .lab-actions { display: flex; flex-wrap: wrap; gap: .5rem; margin: .7rem 0; }
+.lab-two .lab-row { display: grid; grid-template-columns: auto minmax(0,1fr) auto; align-items: baseline; gap: .7rem; border-top: 1px solid #ffce8426; padding: .55rem 0; }
+.lab-two summary { cursor: pointer; padding: .45rem 0; }
+.lab-two input[type=checkbox] { accent-color: #e9ae5f; width: 1rem; height: 1rem; }
+.lab-two textarea { width: 100%; box-sizing: border-box; color: #ffe7c8; background: #201616; font: .9rem/1.5 monospace; padding: .8rem; }

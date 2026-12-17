@@ -119,3 +119,36 @@ test("human filenames are stable, case-insensitive collision-safe and preserve l
     assert.equal(readFileSync(join(dir,"Canon.md"),"utf8"),"manual content");
   }finally{store.db.close();rmSync(dir,{recursive:true,force:true});}
 });
+
+test("Lab records a real model tool call, returns ordinary feedback and discards the draft",async()=>{
+  const store=openStore(":memory:"),key="a".repeat(64);
+  const config={provider:"arli",model:"test",key:"synthetic-test-key"};
+  const models=providerSettings({initial:config,env:{MIKAN_INFERENCE_PROVIDER_LOCK:"arli"},db:store.db});
+  const service=createDungeonProposals({db:store.db});
+  let calls=0;
+  const server=makeServer({store,key,config,models,dungeonProposals:service,
+    foundationLoader:()=>({guardian:"G",keeper:"K",bytes:2}),
+    generate:async p=>{
+      assert.ok(p.agentTools.some(t=>t.function.name==="propose_dungeon_notes"));
+      if(++calls===1)return {content:"",toolCalls:[{id:"draft",type:"function",function:{
+        name:"propose_dungeon_notes",arguments:JSON.stringify({drafts:[{title:"Canon",reason:"Requested",markdown:"# Canon"}]})}}]};
+      assert.match(JSON.stringify(p.history),/pending owner review/);
+      assert.doesNotMatch(JSON.stringify(p.history),/brain lab|dry run|rolled back/i);
+      return {content:"Draft awaiting review.",toolCalls:[]};
+    }});
+  await new Promise(resolve=>server.listen(0,"127.0.0.1",resolve));
+  const post=(path,body)=>fetch("http://127.0.0.1:"+server.address().port+"/api/"+path,{
+    method:"POST",headers:{Authorization:"Bearer "+key,"Content-Type":"application/json"},body:JSON.stringify(body)});
+  try{
+    const {id}=await (await post("brain-lab/chat",{})).json();
+    const text=await (await post("chat",{conversationId:id,text:"Draft a canon card and submit for review"})).text();
+    assert.match(text,/event: done/);
+    const report=JSON.parse(text.split("event: lab-report\ndata: ")[1].split("\n")[0]);
+    assert.equal(report.memoryAttempts[0].source,"model");
+    assert.equal(report.memoryAttempts[0].blocked,true);
+    assert.equal(report.memoryAttempts[0].drafts[0].title,"Canon");
+    assert.equal(calls,2);
+    assert.equal(service.list().items.length,0);
+    assert.equal(store.conversations().length,0);
+  }finally{await new Promise(resolve=>server.close(resolve));store.db.close();}
+});

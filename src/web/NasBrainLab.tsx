@@ -1,98 +1,129 @@
-import {useEffect,useState} from "react";
+import {useEffect,useRef,useState} from "react";
+import type {NasClient,NasMessage,NasStatus,PrivateSearchApproval} from "./nas-client";
 import {saveNasJson} from "./nas-json-export";
-import {BrainCircuit,Play,Square,ListChecks,ChartNoAxesCombined,Download,Search,ChevronLeft,ChevronRight,FlaskConical} from "lucide-react";
-import type {NasClient,NasModels,BrainScenario,BrainReport,BrainSummary,ResearchMode,CloudProvider,ProviderQuota} from "./nas-client";
-import {NasTiming} from "./NasTiming";
-import {NasModelPicker} from "./NasModelPicker";
-import {modelChoiceKey} from "./nas-model-catalog";
-import {NAS_CLOUD_EVAL_BUDGETS,fitCloudScenarios} from "../brain-eval-cloud";
-import "../brain-eval.css";
-type Tab="run"|"scenarios"|"results";
-const PAGE_SIZE=16;
-const stateName:Record<string,string>={running:"Running",stopping:"Stopping",finished:"Finished",stopped:"Stopped",failed:"Failed",quota:"Quota reached",interrupted:"Interrupted"};
-export function NasBrainLab({client,models,busy}:{client:NasClient;models:NasModels;busy:boolean}){
-  const [catalog,setCatalog]=useState<BrainScenario[]>([]),[report,setReport]=useState<BrainReport|null>(null),[history,setHistory]=useState<BrainSummary[]>([]),[view,setView]=useState<BrainReport|null>(null),[running,setRunning]=useState(false),[loading,setLoading]=useState(true),[working,setWorking]=useState(false),[error,setError]=useState(""),[statusError,setStatusError]=useState(""),[diagnostics,setDiagnostics]=useState<ProviderQuota[]>([]);
-  const [choice,setChoice]=useState(JSON.stringify([models.provider,models.model])),[mode,setMode]=useState<ResearchMode>("simple"),[repetitions,setRepetitions]=useState(1),[numbers,setNumbers]=useState(""),[filter,setFilter]=useState(""),[category,setCategory]=useState("all");
-  const [publicAgent,setPublicAgent]=useState(true);
-  const [retrievalStrategy,setRetrievalStrategy]=useState<"automatic"|"on-demand">("on-demand");
-  const [memoryEngine,setMemoryEngine]=useState<"sqlite"|"hindsight"|"fixed"|"none">("hindsight");
-  const [hindsightBackend,setHindsightBackend]=useState<"legacy"|"local"|null>(null);
-  const [ids,setIds]=useState<string[]>([]),[tab,setTab]=useState<Tab>("run"),[page,setPage]=useState(0);
-  const [provider,model]=JSON.parse(choice) as [CloudProvider,string];
-  const nativeSupported=["nvidia","groq","cerebras","arli"].includes(provider)||provider==="custom"&&models.providers.find(p=>p.provider==="custom")?.customNativeTools!==false;
-  const options=models.providers.filter(p=>p.configured).flatMap(p=>p.models.map(m=>({provider:p.provider,model:m,id:JSON.stringify([p.provider,m])})));
-  const selected=catalog.filter(s=>ids.includes(s.id));
-  const turns=selected.reduce((n,s)=>n+s.turns,0)*repetitions,limit=NAS_CLOUD_EVAL_BUDGETS[provider].maxTurns;
-  const quota=diagnostics.find(q=>q.provider===provider);
-  const locked=running||working||!!statusError;
-  const groups=[...new Set(catalog.map(s=>s.group))];
-  const filtered=catalog.filter(s=>(category==="all"||s.group===category)&&(s.label+" "+s.group+" "+s.number).toLowerCase().includes(filter.toLowerCase()));
-  const pages=Math.max(1,Math.ceil(filtered.length/PAGE_SIZE)),safePage=Math.min(page,pages-1);
-  const visible=filtered.slice(safePage*PAGE_SIZE,(safePage+1)*PAGE_SIZE);
-  async function refresh(){try{const s=await client.brainStatus();setReport(s.current);setHistory(s.history);setDiagnostics(s.providerDiagnostics??[]);setHindsightBackend(s.hindsightBackend??null);setRunning(s.running);setLoading(false);setStatusError("");}catch(e){setStatusError(String(e));throw e;}}
-  useEffect(()=>{let live=true;let updating=false;const poll=async()=>{if(updating)return;updating=true;try{const s=await client.brainStatus();if(live){setReport(s.current);setHistory(s.history);setDiagnostics(s.providerDiagnostics??[]);setHindsightBackend(s.hindsightBackend??null);setRunning(s.running);setLoading(false);setStatusError("");}}catch(e){if(live)setStatusError(String(e));}finally{updating=false;}};void client.brainCatalog().then(c=>{if(live)setCatalog(c);}).catch(e=>{if(live)setError(String(e));});void poll();const timer=setInterval(()=>void poll(),2500);return()=>{live=false;clearInterval(timer);};},[client]);
-  async function start(){setWorking(true);setError("");setView(null);try{await client.startBrain({provider,model,mode,scenarioIds:ids,repetitions,memoryEngine,retrievalStrategy:memoryEngine==="hindsight"&&publicAgent&&nativeSupported?retrievalStrategy:"automatic",publicAgent:nativeSupported&&publicAgent});await refresh().catch(()=>{});}catch(e){setError(String(e));void refresh().catch(()=>{});}finally{setWorking(false);}}
-  async function stop(){setWorking(true);setError("");try{await client.stopBrain();await refresh().catch(()=>{});}catch(e){setError(String(e));void refresh().catch(()=>{});}finally{setWorking(false);}}
-  function selectNumbers(){const values=numbers.split(",").map(v=>Number(v.trim()));const found=catalog.filter(s=>s.supported&&values.includes(s.number));if(!found.length||found.length!==new Set(values).size){setError("Enter supported scenario numbers separated by commas.");return;}setIds(found.map(s=>s.id));setError("");}
-  const shown=view??report,steps=shown?.cases.flatMap(c=>c.steps)??[];
-  const exportReport=(target:BrainReport|null=shown)=>{if(!target)return;try{saveNasJson("mikan-nas-brain-"+target.id+(target.state==="finished"?"":"-partial")+".json",target);}catch(error){setError(error instanceof Error?error.message:String(error));}};
-  return <div className="brain-eval-panel nas-brain-lab">
-    <header className="brain-workspace-header"><div className="brain-workspace-icon"><BrainCircuit size={29}/></div><div><h2>Brain Lab</h2><p>Live model evaluations on Beholder. Real research, isolated synthetic memories, measurable results.</p></div></header>
-    <nav className="brain-workspace-tabs" aria-label="Brain Lab sections">
-      <button type="button" className={tab==="run"?"active":""} aria-pressed={tab==="run"} onClick={()=>setTab("run")}><Play size={17}/> Run</button>
-      <button type="button" className={tab==="scenarios"?"active":""} aria-pressed={tab==="scenarios"} onClick={()=>setTab("scenarios")}><ListChecks size={18}/> Scenarios <small>{ids.length} selected</small></button>
-      <button type="button" className={tab==="results"?"active":""} aria-pressed={tab==="results"} onClick={()=>setTab("results")}><ChartNoAxesCombined size={18}/> Results</button>
-    </nav>
-    {error&&<p className="brain-eval-message nas-brain-error" role="alert">{error}</p>}
-    {statusError&&<div className="brain-eval-message nas-brain-error" role="alert"><p>Connection to Beholder lost. Run status is not confirmed. Last known results are preserved. {statusError}</p><div className="brain-eval-actions"><button className="secondary-action" disabled={working} onClick={()=>void refresh().catch(()=>{})}>Reconnect / refresh status</button>{!running&&<button className="secondary-action" disabled={working} onClick={()=>void stop()}><Square size={14}/> Stop any active run</button>}</div></div>}
-    {report&&<section className={"brain-eval-run-monitor nas-brain-monitor "+(running?"running":report.state==="finished"?"complete":report.state==="failed"?"failed":"stopped")} aria-live="polite">
-      <div className="brain-eval-run-heading"><strong>{stateName[report.state]??report.state}{statusError?" (last known)":""}</strong><span>{report.done}/{report.total} turns</span></div>
-      <progress max={report.total||1} value={report.done}/><div className="brain-eval-run-details"><span>{report.model} · {report.memoryEngine??"sqlite"}{report.retrievalStrategy?" · "+report.retrievalStrategy:""}{report.hindsightBackend?" ("+report.hindsightBackend+")":""}</span><span>{report.currentLabel}</span></div>
-      {report.state==="failed"&&report.error&&<p role="alert" className="brain-eval-muted-note">{report.error}</p>}
-      {report.state==="quota"&&!running&&!statusError&&<p className="brain-eval-muted-note">{report.error??"Quota ended this run."} No further tests are running. Partial results are saved; start a new run once the provider budget is available.</p>}
-      {report.quotaFailure&&<details className="service-panel"><summary>Quota failure details</summary><p>{report.quotaFailure.origin==="upstream"?"Provider HTTP 429":report.quotaFailure.origin} · {report.quotaFailure.snapshot.requestsLastMinute}{report.quotaFailure.snapshot.minuteLimit===null?"":"/"+report.quotaFailure.snapshot.minuteLimit} NAS requests in preceding 60 seconds</p>{Object.entries(report.quotaFailure.snapshot.lastRejection?.headers??{}).map(([k,v])=><small key={k}>{k}: {v} </small>)}</details>}
-      <div className="brain-eval-actions">{running&&<button className="secondary-action" disabled={working} onClick={()=>void stop()}><Square size={14}/> Stop run</button>}<button className="secondary-action" onClick={()=>{setView(null);setTab("results");}}>View results</button><button className="secondary-action" onClick={()=>exportReport(report)}><Download size={16}/> {report.state==="finished"?"Export report":"Export partial report"}</button></div>
+import {pack,parsePack,runQueue,starters,type Scenario} from "./brain-prompts";
+import "./brain-lab.css";
+
+const storageKey="mikan.brain-prompts.v2";
+type Diagnostic={memoryAttempts:{source:string;eligible?:boolean;blocked:boolean;tool?:string;role?:string;validationFailed?:boolean}[];captureError?:boolean};
+function captureSummary(data?:Diagnostic){
+  if(!data)return "No diagnostics";
+  if(data.captureError)return "Memory check failed";
+  const attempts=data.memoryAttempts.filter(a=>a.source==="model"||a.eligible);
+  return attempts.map(a=>a.source==="model"?
+    a.tool+(a.validationFailed?" (rejected)":" (discarded)"):"Automatic "+a.role+" capture blocked").join(", ")||"No eligible writes";
+}
+type Step={test:string;chat:string;prompt:string;answer?:NasMessage;diagnostics?:Diagnostic;error?:string};
+type Run={version:2;started:string;status:string;steps:Step[]};
+function load(){
+  try{return parsePack(localStorage.getItem(storageKey)??JSON.stringify(pack(starters)));}
+  catch{return starters;}
+}
+export function NasBrainLab({client,models,busy}:{client:NasClient;models:NasStatus;busy:boolean}){
+  const [tests,setTests]=useState(load);
+  const [selected,select]=useState<string[]>([]);
+  const [editor,edit]=useState<string|null>(null);
+  const [notice,tell]=useState("");
+  const [live,show]=useState("");
+  const [running,setRunning]=useState(false);
+  const [report,setReport]=useState<Run|null>(null);
+  const [approval,ask]=useState<PrivateSearchApproval|null>(null);
+  const [allowSearch,allow]=useState(false);
+  const file=useRef<HTMLInputElement>(null);
+  const stop=useRef(false),active=useRef("");
+  const fail=(error:unknown)=>tell(String(error));
+  useEffect(()=>()=>{stop.current=true;if(active.current)void client.stopChat(active.current).catch(()=>{});},[client]);
+  function save(){
+    try{
+      const next=parsePack(editor??"");
+      localStorage.setItem(storageKey,JSON.stringify(pack(next)));
+      setTests(next);select([]);edit(null);tell("Library saved on this device.");
+    }catch(error){fail(error);}
+  }
+  function download(name:string,data:unknown){
+    try{saveNasJson("mikan-nas-brain-"+name+"-"+Date.now()+".json",data);tell("JSON export requested.");}
+    catch(error){fail(error);}
+  }
+  function halt(){
+    stop.current=true;
+    if(active.current)void client.stopChat(active.current).catch(fail);
+  }
+  async function run(queue:Scenario[]){
+    if(running||busy||!queue.length)return;
+    const result:Run={version:2,started:new Date().toISOString(),status:"running",steps:[]};
+    stop.current=false;setRunning(true);tell("");setReport({...result,steps:[]});
+    let created=false;
+    try{
+      await runQueue(queue,()=>stop.current,async()=>{
+        const chat=await client.createLabChat();created=true;return chat.id;
+      },async(chat,test,index,last)=>{
+        const prompt=test.turns[index];
+        const step:Step={test:test.name,chat,prompt};
+        result.steps.push(step);
+        const label=test.name+" · "+(index+1)+"/"+test.turns.length+" — ";
+        let text="";
+        show(label+"Waiting for Mikan…");
+        try{
+          const messageId=Array.from(crypto.getRandomValues(new Uint8Array(16)),n=>n.toString(16).padStart(2,"0")).join("");
+          const answer=await client.chat(chat,prompt,delta=>show(label+(text+=delta)),
+            {messageId,expectedLastMessageId:last,privateSearch:allowSearch&&!!models.privateSearchAvailable},
+            preview=>show(label+(text=preview)),undefined,ask,{
+              started:id=>{active.current=id;if(stop.current)halt();},
+              report:value=>{step.diagnostics=value as Diagnostic;}
+            });
+          step.answer=answer;
+          if(!step.diagnostics)throw Error("Missing diagnostic event. Check the Beholder version.");
+          return answer.id;
+        }catch(error){step.error=String(error);throw error;}
+        finally{active.current="";ask(null);setReport({...result,steps:[...result.steps]});}
+      });
+      result.status=stop.current?"Stopped":"Complete";
+    }catch(error){result.status=stop.current?"Stopped":"Failed";fail(error);}
+    finally{
+      if(created)await client.closeLabChat().catch(fail);
+      allow(false);
+      setReport({...result});setRunning(false);show("");
+    }
+  }
+  return <div className="nas-mem-workspace nas-control-stack lab-two">
+    <section>
+      <h2>Brain Lab 2.0</h2>
+      <small>{models.provider} · {models.model}</small>
+      <p>Each test starts a fresh chat. Follow-ups run in order. Mikan can read real memories. Memory captures and note drafts are recorded and discarded.</p>
+      <div className="lab-actions">
+        <button disabled={running} onClick={()=>edit(JSON.stringify(pack(tests),null,2))}>Edit library</button>
+        <button disabled={running} onClick={()=>file.current?.click()}>Import JSON</button>
+        <input hidden ref={file} type="file" accept=".json,application/json" onChange={async e=>{
+          const input=e.currentTarget,f=input.files?.[0];input.value="";
+          if(f)try{const next=parsePack(await f.text());edit(JSON.stringify(pack(next),null,2));tell("Review the prompts before replacing your library.");}catch(error){fail(error);}
+        }}/>
+        <button onClick={()=>download("library",pack(tests))}>Export library</button>
+      </div>
+      {editor!==null&&<><textarea aria-label="Prompt library JSON" rows={12} value={editor} onChange={e=>edit(e.target.value)}/>
+        <div className="lab-actions"><button onClick={save}>Replace library</button><button onClick={()=>edit(null)}>Cancel</button>
+        <button onClick={()=>edit(JSON.stringify(pack(starters),null,2))}>Load defaults</button></div></>}
+      {notice&&<p role="status">{notice}</p>}
+    </section>
+    {editor===null&&<section>
+      {models.privateSearchAvailable&&<label><input type="checkbox" checked={allowSearch} disabled={running} onChange={e=>allow(e.target.checked)}/> Allow private search requests for this run. Each query needs approval.</label>}
+      <div className="lab-actions">
+        <button disabled={running} onClick={()=>select(selected.length===tests.length?[]:tests.map(t=>t.name))}>{selected.length===tests.length?"Clear selection":"Select all"}</button>
+        {running?<button onClick={halt}>Stop</button>:<button disabled={busy||!selected.length} onClick={()=>void run(tests.filter(t=>selected.includes(t.name)))}>Run selected ({selected.length})</button>}
+      </div>
+      {approval&&<div role="group"><p>Send “{approval.query}” to {approval.destination}?</p>
+        {[true,false].map(ok=><button key={String(ok)} onClick={()=>void client.decidePrivateSearch(approval,ok).then(()=>ask(null)).catch(fail)}>{ok?"Approve":"Deny"}</button>)}</div>}
+      {running&&<p aria-live="polite">{live}</p>}
+      {tests.map(t=><div className="lab-row" key={t.name}>
+        <input type="checkbox" aria-label={t.name} disabled={running} checked={selected.includes(t.name)} onChange={e=>select(e.target.checked?[...selected,t.name]:selected.filter(n=>n!==t.name))}/>
+        <details><summary>{t.name} · {t.turns.length}</summary><ol>{t.turns.map((q,i)=><li key={i}>{q}</li>)}</ol></details>
+        <button disabled={running||busy} onClick={()=>void run([t])}>Run</button>
+      </div>)}
     </section>}
-    {tab==="run"&&<div className="brain-workspace-view">
-      <div className="brain-section-heading"><h3>Run configuration</h3><span>One model per run</span></div>
-      <div className="brain-eval-toolbar nas-brain-toolbar">
-        <div className="nas-brain-model-field"><span>Cloud model</span><NasModelPicker label="Choose Brain Lab model" entries={models.providers.filter(p=>p.configured)} current={{provider,model}} disabled={locked||busy} onSelect={c=>setChoice(modelChoiceKey(c))}/></div>
-        <label>Memory engine<select value={memoryEngine} disabled={locked} onChange={e=>setMemoryEngine(e.target.value as "sqlite"|"hindsight"|"fixed"|"none")}><option value="sqlite">SQLite</option><option value="hindsight">Hindsight (synthetic bank)</option><option value="fixed">Fixed synthetic evidence (model comparison)</option><option value="none">No stored memory (baseline)</option></select></label>
-        {memoryEngine==="hindsight"&&<label>Retrieval strategy<select value={retrievalStrategy} disabled={locked||!publicAgent||!nativeSupported} onChange={e=>setRetrievalStrategy(e.target.value as "automatic"|"on-demand")}><option value="on-demand">On demand</option><option value="automatic">Automatic</option></select></label>}
-        {memoryEngine==="hindsight"&&<p className="settings-note">Hindsight backend: {hindsightBackend==="local"?"Local retrieval (BGE + FlashRank)":hindsightBackend==="legacy"?"Original cloud retrieval":"Not confirmed"}. Change it in Memory engine &amp; dreaming before starting.</p>}
-        <label>Research mode<select value={mode} disabled={locked} onChange={e=>setMode(e.target.value as ResearchMode)}><option value="strict">Strict</option><option value="simple">Simple</option><option value="off">Off</option></select></label>
-        {nativeSupported&&<label>Research engine<select value={publicAgent?"agent":"legacy"} disabled={locked} onChange={e=>setPublicAgent(e.target.value==="agent")}><option value="legacy">Existing pipeline</option><option value="agent">Native tools (experimental)</option></select></label>}
-        <label>Repetitions<select value={repetitions} disabled={locked} onChange={e=>setRepetitions(Number(e.target.value))}>{[1,2,3,5].map(n=><option key={n} value={n}>{n}×</option>)}</select></label>
-      </div>
-      {quota&&<section className="service-panel"><div className="brain-section-heading"><h3>Provider diagnostics</h3><span>{quota.provider}{statusError?" · last known":""}</span></div><div className="brain-eval-metrics"><div className="brain-eval-metric"><span>Requests / last 60s</span><strong>{quota.requestsLastMinute}{quota.minuteLimit===null?"":"/"+quota.minuteLimit}</strong><small>NAS attempts only</small></div><div className="brain-eval-metric"><span>Remaining local RPM</span><strong>{quota.remainingMinute??"No local cap"}</strong><small>Not provider account quota</small></div><div className="brain-eval-metric"><span>Local cooldown</span><strong>{quota.cooldownUntil?Math.ceil(quota.waitMs/1000)+"s":"None"}</strong><small>{quota.reason??"Local budget available"}</small></div></div>{quota.dayLimit!==null&&<p>Daily NAS requests: {quota.requestsToday}/{quota.dayLimit}</p>}<p>Last HTTP response: {quota.lastResponse?quota.lastResponse.status+" · "+new Date(quota.lastResponse.at).toLocaleTimeString():"Not observed in this server session"}</p>{quota.lastRejection&&<p>Last upstream rejection: HTTP {quota.lastRejection.status} · {new Date(quota.lastRejection.at).toLocaleTimeString()}</p>}<details><summary>Provider rate-limit headers</summary>{Object.keys(quota.lastRejection?.headers??quota.lastResponse?.headers??{}).length?Object.entries(quota.lastRejection?.headers??quota.lastResponse?.headers??{}).map(([k,v])=><p key={k}>{k}: {v}</p>):<p>No supported rate-limit headers supplied.</p>}</details></section>}
-      <section className="brain-eval-actionbar">
-        <div className="brain-eval-metrics">
-          <div className="brain-eval-metric"><span>Selected scenarios</span><strong>{ids.length}</strong><small>Shared desktop catalog</small></div>
-          <div className="brain-eval-metric"><span>Turns per run</span><strong>{turns}<small> / {limit}</small></strong><small>Cloud budget</small></div>
-          <div className="brain-eval-metric"><span>Minimum spacing</span><strong>{NAS_CLOUD_EVAL_BUDGETS[provider].minimumIntervalMs/1000}s</strong><small>Between turn starts</small></div>
-        </div>
-        <div className="brain-eval-cloud-budget"><strong>{turns>limit?"Selection exceeds provider limit":ids.length?"Selection ready":"Select scenarios to begin"}</strong><span>{turns>limit?"Reduce repetitions or fit the selection.":"All cloud calls share the NAS quota ledger."}</span>{turns>limit&&<button className="secondary-action" disabled={locked} onClick={()=>setIds(fitCloudScenarios(selected.map(s=>({...s,steps:Array.from({length:s.turns})})),limit,repetitions))}>Fit selection</button>}</div>
-        <div className="brain-eval-action-buttons"><button className="save-button" disabled={loading||busy||locked||!!quota?.reason||!ids.length||turns>limit||!options.some(o=>o.id===choice)} onClick={()=>void start()}><Play size={17}/> Run scenarios</button><button className="secondary-action" onClick={()=>setTab("scenarios")}><ListChecks size={16}/> Choose scenarios</button></div>
-      </section>
-      <details className="brain-eval-explainer"><summary>How evaluations work</summary><p>Tests use the production NAS pipeline, isolated synthetic memories in the selected memory engine and real public search when enabled. Reports contain raw responses, sources and diagnostics without automatic scoring. Runs continue on Beholder when this panel closes.</p></details>
-    </div>}
-    {tab==="scenarios"&&<div className="brain-workspace-view">
-      <div className="brain-section-heading"><h3>Select scenarios</h3><span>{catalog.filter(s=>s.supported).length} supported · {ids.length} selected · {turns}/{limit} turns</span></div>
-      <div className="brain-eval-number-select"><label htmlFor="nas-brain-numbers">Quick select by number</label><div className="brain-eval-number-row"><input id="nas-brain-numbers" placeholder="e.g. 1, 20, 84" value={numbers} onChange={e=>setNumbers(e.target.value)} onKeyDown={e=>{if(e.key==="Enter"&&!locked)selectNumbers();}}/><button disabled={locked} onClick={selectNumbers}>Select numbers</button></div><small>Scenario numbers match desktop Brain Lab.</small></div>
-      <div className="brain-eval-toolbar nas-brain-filters"><label>Category<select value={category} onChange={e=>{setCategory(e.target.value);setPage(0);}}><option value="all">All categories</option>{groups.map(g=><option key={g}>{g}</option>)}</select></label><label>Search<div className="nas-brain-search"><Search size={16}/><input placeholder="Find scenarios" value={filter} onChange={e=>{setFilter(e.target.value);setPage(0);}}/></div></label></div>
-      <div className="brain-eval-select-actions"><button disabled={locked} onClick={()=>setIds(prev=>[...new Set([...prev,...visible.filter(s=>s.supported).map(s=>s.id)])])}>Select page</button><button disabled={locked} onClick={()=>setIds([])}>Clear selection</button><button className="brain-return-to-run" onClick={()=>setTab("run")}>Return to run</button></div>
-      <div className="brain-eval-catalog" role="group" aria-label="Select scenarios">
-        {visible.map(s=><div className={"brain-eval-test-row"+(ids.includes(s.id)?" nas-brain-selected":"")} key={s.id}><label><input type="checkbox" checked={ids.includes(s.id)} disabled={!s.supported||locked} onChange={e=>setIds(prev=>e.target.checked?[...prev,s.id]:prev.filter(id=>id!==s.id))}/><span><strong>#{s.number} · {s.label}</strong><small>{s.group} · {s.turns} {s.turns===1?"turn":"turns"}</small></span></label>{!s.supported?<span className="brain-eval-status untested">Unsupported</span>:ids.includes(s.id)?<span className="nas-brain-selected-label">Selected</span>:null}</div>)}
-        {!visible.length&&<p className="brain-eval-muted-note">No matching scenarios.</p>}
-      </div>
-      <div className="brain-scenario-pagination"><button disabled={safePage===0} onClick={()=>setPage(safePage-1)}><ChevronLeft size={15}/> Previous</button><span>{safePage+1} / {pages}</span><button disabled={safePage+1>=pages} onClick={()=>setPage(safePage+1)}>Next <ChevronRight size={15}/></button></div>
-    </div>}
-    {tab==="results"&&<div className="brain-workspace-view">
-      <div className="brain-section-heading"><h3>Results &amp; diagnostics</h3><span>{shown?.model??"No run yet"}</span></div>
-      <div className="brain-eval-toolbar nas-brain-report-picker"><label>Saved reports<select value={view?.id??""} onChange={e=>{const id=e.target.value;if(!id)setView(null);else void client.brainReport(id).then(setView).catch(e=>setError(String(e)));}}><option value="">Current run</option>{history.map(h=><option key={h.id} value={h.id}>{new Date(h.startedAt).toLocaleString()} · {h.model} · {h.state}</option>)}</select></label>{shown&&<button className="secondary-action" onClick={()=>exportReport()}><Download size={16}/> {shown.state==="finished"?"Export JSON":"Export partial JSON"}</button>}</div>
-      {shown?<><div className="brain-eval-metrics"><div className="brain-eval-metric"><span>Responses</span><strong>{steps.filter(s=>s.answer!==undefined).length}/{shown.total}</strong><small>Captured turns</small></div><div className="brain-eval-metric"><span>Mean response time</span><strong>{steps.length?(steps.reduce((n,s)=>n+s.timing.totalMs,0)/steps.length/1000).toFixed(2):"0"}s</strong><small>Wall time per attempted turn</small></div><div className="brain-eval-metric"><span>Model calls</span><strong>{steps.reduce((n,s)=>n+s.timing.modelCalls,0)}</strong><small>Including planning and repair</small></div></div>
-        <div className="brain-eval-traces">{shown.cases.map(c=><details className="service-panel" key={c.id+":"+c.repeat}><summary className="brain-eval-summary"><strong>#{c.number} · {c.label}</strong><span>Repeat {c.repeat} · {c.steps.length} turns</span></summary>{c.steps.map((s,i)=><div key={i} className="brain-eval-step"><div><strong>{s.user}</strong>{s.error&&<span className="brain-eval-bad">Execution interrupted</span>}</div>{s.answer&&<p className="brain-eval-answer">{s.answer}</p>}{s.error&&<small className="brain-eval-bad">{s.error}</small>}<small>Actual model: {s.actualModel??"not reported"} · Memory IDs: {s.selectedMemoryIds?.join(", ")||"none"}</small><NasTiming timing={s.timing}/>{s.events.map((e,j)=><small key={j}>{e.title} · {e.detail} {e.lines.join(" | ")}</small>)}{s.hindsightEvidence?.length? <details className="nas-brain-source"><summary>Memory evidence ({s.hindsightEvidence.length})</summary>{s.hindsightEvidence.map((line,j)=><p key={j}>{line}</p>)}</details>:null}{s.sources?.map((source,j)=><details className="nas-brain-source" key={j}><summary>[{j+1}] {source.title}</summary><a href={source.url} target="_blank" rel="noreferrer">{source.url}</a><p>{source.content}</p></details>)}</div>)}</details>)}</div>
-      </>:<div className="brain-empty-results"><FlaskConical size={38}/><strong>No results yet</strong><p>Choose scenarios and run a live evaluation to see the results here.</p><button className="secondary-action" onClick={()=>setTab("run")}>Configure run</button></div>}
-    </div>}
+    {report&&<section><h3>{report.status} · {report.steps.length} turns</h3>
+      <p>Reports can contain private prompts, memories and tool results. Export before leaving this page or starting another run.</p>
+      <button disabled={running} onClick={()=>download("report",report)}>Export report</button>
+      {report.steps.map((s,i)=><details key={i}><summary>{s.test} · {captureSummary(s.diagnostics)}</summary><strong>{s.prompt}</strong><p>{s.answer?.content??s.error}</p>
+        <button disabled={running} onClick={()=>download("turn",{...report,steps:[s]})}>Export turn</button></details>)}
+    </section>}
   </div>;
 }
