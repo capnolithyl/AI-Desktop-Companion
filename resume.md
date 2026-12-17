@@ -14,6 +14,8 @@ Brain Lab sends ordinary chat requests with real retrieval, tools and approvals.
 - The production prompt permits one lookup per scope per turn. A failed lookup led to an unsupported claim that the user had never supplied the information.
 - Private search returned previews. The answer claimed a latest release without verifying freshness. Simple chat took roughly 10–13 seconds.
 
+Private Foundation recall uses the current owner message (up to 400 characters), not the model's proposed query. Hindsight may append the previous eligible owner turn. This is a tested privacy boundary. The client stops at 10 seconds. Compare original and proposed wording directly before changing policy.
+
 ## Next session
 
 1. Verify the active bank, backend and whether the target facts exist. Replay the same queries directly against Hindsight. Compare cold and warm latency, ranking and any available embedding and reranking timings.
