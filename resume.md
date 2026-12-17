@@ -16,6 +16,8 @@ Brain Lab sends ordinary chat requests with real retrieval, tools and approvals.
 
 Private Foundation recall uses the current owner message (up to 400 characters), not the model's proposed query. Hindsight may append the previous eligible owner turn. This is a tested privacy boundary. The client stops at 10 seconds. Compare original and proposed wording directly before changing policy.
 
+Live health snapshot: last embedding 64 ms, last rerank 8,709 ms (87% of the 10 s client deadline). Independent samples, not tied to a specific turn. Reranking scores all candidates in batches of eight before top_n slicing. Next measure request and item counter deltas around one isolated GPU lookup, then compare candidate counts and relevance.
+
 ## Next session
 
 1. Verify the active bank, backend and whether the target facts exist. Replay the same queries directly against Hindsight. Compare cold and warm latency, ranking and any available embedding and reranking timings.
