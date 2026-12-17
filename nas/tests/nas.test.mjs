@@ -539,30 +539,80 @@ test("NAS planner receives live calendar grounding and general source selection 
   }
 });
 
-test("Brain Lab uses shared fixtures in isolated SQLite, preserves owner memory and records timings",async()=>{
-  const {createBrainLab,seedEvalStore}=await import("../brain-lab.mjs");
-  const root=mkdtempSync(join(tmpdir(),"mikan-brain-")),store=openStore(join(root,"db.sqlite3"));
+test("Lab replays normal chat with isolated history, live recall and no persisted learning",async()=>{
+  const store=openStore(":memory:"),key="a".repeat(64),calls=[];
+  store.learning.setSettings({user:true,character:false});
+  store.addMemory("My favorite food is Schnitzel.");
+  const server=makeServer({store,key,config:{provider:"nvidia",model:"test",key:"provider-test-key"},
+    generate:async({history,system,onDelta})=>{
+      calls.push({history,system});onDelta("Meow!");return "Meow!";
+    }});
+  await new Promise(resolve=>server.listen(0,"127.0.0.1",resolve));
+  const post=async(path,body={})=>{
+    const response=await fetch("http://127.0.0.1:"+server.address().port+"/api/"+path,{
+      method:"POST",headers:{Authorization:"Bearer "+key,"Content-Type":"application/json"},body:JSON.stringify(body)});
+    const text=await response.text();assert.equal(response.ok,true,text);return text;
+  };
   try{
-    store.addMemory("Private owner fact must never enter test");
-    const models=providerSettings({initial:{provider:"nvidia",model:"test",key:"synthetic-test-key"},db:store.db});
-    const lab=createBrainLab({db:store.db,models,build:{commit:"test"},pace:async()=>{},search:async()=>{throw Error("No search expected");},
-      requestModel:async({system,history,onDelta,onModel})=>{
-        assert.doesNotMatch(system,/Private owner fact/);
-        const answer=history.at(-1).content.includes("song")?"Winterglass":"Cobalt Harbor";
-        onModel?.("test");onDelta(answer);return answer;
-      }});
-    assert.equal(lab.status().hindsightBackend,"legacy");
-    assert.ok(lab.catalog().length>50);
-    assert.throws(()=>lab.start({provider:"nvidia",model:"test",mode:"off",repetitions:5,scenarioIds:lab.catalog().filter(s=>s.supported).map(s=>s.id)}),/at most/);
-    const started=lab.start({provider:"nvidia",model:"test",mode:"off",repetitions:1,scenarioIds:["branch-b"]});
-    for(let i=0;i<100&&lab.isRunning();i++)await new Promise(r=>setTimeout(r,10));
-    const report=lab.get(started.id);assert.equal(report.state,"finished");assert.equal(report.done,3);
-    assert.ok(report.cases[0].steps.every(s=>s.timing.modelCalls===1));
-    assert.ok(report.cases[0].steps.every(s=>!("grade" in s)&&!("failures" in s)&&!("qualityFlags" in s)));
-    assert.equal(store.listMemories().length,1);assert.equal(store.conversations().length,0);
-    assert.equal(store.db.prepare("SELECT count(*) AS n FROM nas_provider_requests").get().n,3);
-    const fixture=seedEvalStore();try{assert.ok(fixture.listMemories().length>10);}finally{fixture.db.close();}
-  }finally{store.db.close();rmSync(root,{recursive:true,force:true});}
+    const create=async()=>JSON.parse(await post("brain-lab/chat")).id;
+    const chat=async(conversationId,text)=>post("chat",{conversationId,text,streamNative:true});
+    const id=await create(),prompt="My favorite food is Schnitzel.";
+    const result=await chat(id,prompt);
+    assert.match(result,/event: done/);
+    const report=JSON.parse(result.split("event: lab-report\ndata: ")[1].split("\n")[0]);
+    assert.ok(report.memoryAttempts.some(a=>a.role==="user"&&a.blocked));
+    assert.ok(report.requests.length);assert.doesNotMatch(result,/provider-test-key/);
+    await chat(id,"What was it?");
+    assert.equal(calls.at(-1).history.filter(m=>m.role==="user").length,2);
+    const next=await create();assert.notEqual(id,next);
+    await chat(next,prompt);
+    assert.equal(calls.at(-1).history.filter(m=>m.role==="user").length,1);
+    assert.equal(store.conversations().length,0);
+    assert.equal(store.learning.getStatus().queued,0);
+    assert.equal(store.listMemories().length,1);
+    const ordinary=await chat(store.newConversation().id,prompt);
+    assert.doesNotMatch(ordinary,/event: lab-/);
+    assert.equal(store.learning.getStatus().queued,1);
+    assert.deepEqual(calls.at(-1).history.map(m=>m.content),calls.at(-2).history.map(m=>m.content));
+  }finally{await new Promise(resolve=>server.close(resolve));store.db.close();}
+});
+
+test("Lab checks owner capture and validates private draft without retaining either",async()=>{
+  const {labSession}=await import("../brain-lab.mjs");
+  const {markFoundationChat}=await import("../foundation.mjs");
+  const {createDungeonProposals}=await import("../dungeon-proposals.mjs");
+  const {createHindsight}=await import("../hindsight.mjs");
+  const owner=openStore(":memory:"),lab=labSession(owner);
+  try{
+    const {id}=lab.create(),session=lab.find(id);
+    markFoundationChat(session.db,id);
+    const user=session.append(id,"user","I love metal");
+    const h=createHindsight({db:owner.db,namespace:"local",foundationOwnerCapture:true,client:{health:async()=>({status:"healthy",database:"connected"})}});
+    await h.save({mode:"hindsight",capture:true,dreams:false,dailyBatches:1,dailyDreams:1});
+    assert.equal(h.enqueue(user,id,true,undefined,session.db),true);
+    assert.equal(h.enqueue(user,id,false,undefined,session.db),false);
+    assert.equal(owner.db.prepare("SELECT count(*) n FROM nas_hindsight_local_queue").get().n,0);
+    const proposals=createDungeonProposals({db:owner.db});
+    const result=proposals.stage(id,[{title:"Music",reason:"Requested",markdown:"I love metal."}],{previewDb:session.db});
+    assert.equal(result.proposals.length,1);
+    assert.equal(proposals.list().items.length,0);
+    assert.equal(owner.conversations().length,0);
+  }finally{lab.close();owner.db.close();}
+});
+
+test("Lab library round trip, validation, serial order, stop and per-test history",async()=>{
+  const {pack,parsePack,runQueue}=await import("../../src/web/brain-prompts.ts");
+  const tests=[{name:"First",turns:["A","B"]},{name:"Next",turns:["C"]}];
+  assert.deepEqual(parsePack(JSON.stringify(pack(tests))),tests);
+  assert.throws(()=>parsePack(JSON.stringify(pack([tests[0],tests[0]]))));
+  assert.throws(()=>parsePack(JSON.stringify(pack([{name:"Bad",turns:[" "]}]))));
+  const log=[];let count=0,active=false;
+  await runQueue(tests,()=>false,async()=>String(++count),async(id,test,i,last)=>{
+    assert.equal(active,false);active=true;await Promise.resolve();
+    log.push([id,test.turns[i],last]);active=false;return "reply";
+  });
+  assert.deepEqual(log,[["1","A",null],["1","B","reply"],["2","C",null]]);
+  await runQueue(tests,()=>true,()=>assert.fail(),()=>assert.fail());
 });
 
 test("NAS knowledge preserves approved scenes and separates cloud permission and public cache",async()=>{

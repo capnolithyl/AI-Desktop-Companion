@@ -16,7 +16,7 @@ import { exportCompanionProfile, importCompanionProfile } from "../src/companion
 import { generateReply,failureDiagnostic } from "./providers.mjs";
 import {providerSettings} from "./provider-settings.mjs";
 import {executeNasTurn,turnTrace,currentProfile} from "./turn.mjs";
-import {createBrainLab} from "./brain-lab.mjs";
+import {labSession,observeTurn} from "./brain-lab.mjs";
 import {researchSettings,searchWeb,readWeb} from "./research.mjs";
 import {createKnowledge} from "./knowledge.mjs";
 import {createHindsight,createHindsightClient,createHindsightRouter} from "./hindsight.mjs";
@@ -76,7 +76,7 @@ export function makeServer({store,config,key,musicCatalogFile="/data/music-libra
   if (typeof key!=="string" || key.length<32) throw new Error("MIKAN_REMOTE_KEY must be at least 32 characters");
   let busy=false,lastInteractionAt=Date.now(),activeWrites=0,memoryTask=null,memoryAbort=null,memoryProvider=null,activeChat=null;
   const maintenance=()=>existsSync(maintenanceFile);
-  const foregroundUnavailable=()=>busy||brain.isRunning()||knowledge.isRunning()||!!hindsight.isSwitching?.();
+  const foregroundUnavailable=()=>busy||knowledge.isRunning()||!!hindsight.isSwitching?.();
   const unavailable=()=>foregroundUnavailable()||store.learning.isRunning()||!!memoryTask||hindsight.isWorking()||auditor.isRunning();
   const interruptMemory=async(signal,foregroundProvider)=>{
     const task=memoryTask;if(!task)return;
@@ -121,7 +121,8 @@ export function makeServer({store,config,key,musicCatalogFile="/data/music-libra
     return false;
   };
   const auditor=createMemoryAuditor({db:store.db,hindsight,secretCheck:auditSecretCheck,providerLock:models.inferenceProviderLock});
-  const brain=createBrainLab({db:store.db,models,requestModel:args=>requestModel(args,"brain-lab"),search,read,build:BUILD,hindsight:hindsight.client,hindsightBackend:()=>hindsight.backend?.()??"legacy"});
+  const lab=labSession(store);
+  const ownerStore=store;
   const beholderStats=createBeholderStats(),beholderToken=statsToken(key);
   const briefing=createBriefing({db:store.db,models,enabled:briefingProviders,fetchImpl:briefingFetch,canRun:()=>!maintenance()&&!unavailable()&&activeWrites===0,secretCheck:auditSecretCheck}),remarkToken=briefingToken(key);
   const server=createServer(async(req,res)=>{
@@ -315,14 +316,11 @@ export function makeServer({store,config,key,musicCatalogFile="/data/music-libra
         if(!Object.hasOwn(actions,body.action))return json(res,400,{error:"Unknown knowledge action"});
         return json(res,200,await actions[body.action]());
       }
-      if(req.method==="GET"&&path==="/api/brain-lab")return json(res,200,brain.status());
-      if(req.method==="GET"&&path.startsWith("/api/brain-lab/report/"))return json(res,200,brain.get(path.slice("/api/brain-lab/report/".length)));
-      if(req.method==="GET"&&path==="/api/brain-lab/catalog")return json(res,200,brain.catalog());
-      if(req.method==="POST"&&path==="/api/brain-lab/start"){
-        const body=await readJson(req,16000);if(unavailable()||maintenance())return json(res,409,{error:"Wait for Mikan to become idle"});
-        return json(res,202,brain.start(body));
+      if(path==="/api/brain-lab/chat"&&["POST","DELETE"].includes(req.method)){
+        if(foregroundUnavailable())return json(res,409,{error:"Mikan is responding"});
+        if(req.method==="POST")return json(res,201,lab.create());
+        lab.close();return json(res,200,{ok:true});
       }
-      if(req.method==="POST"&&path==="/api/brain-lab/stop")return json(res,200,brain.stop());
       if(req.method==="GET"&&path==="/api/research")return json(res,200,{mode:research.get(),engine:research.engine()});
       if(req.method==="PUT"&&path==="/api/research"){
         const body=await readJson(req,1024);if(unavailable())return json(res,409,{error:"Wait for current reply"});
@@ -427,6 +425,8 @@ export function makeServer({store,config,key,musicCatalogFile="/data/music-libra
         if (!question || question.length>4000 || !/^[\w-]{1,100}$/.test(conversationId||""))
           return json(res,400,{error:"Invalid conversation or message (limit: 4000 characters)"});
         if(containsCredential(question))return json(res,400,{error:"That looks like an API credential. Enter it in Models & providers, not chat. It was not saved or sent to a model."});
+        const transcript=lab.find(conversationId);
+        const store=transcript??ownerStore;
         if (!store.exists(conversationId)) return json(res,404,{error:"Conversation not found"});
         if (foregroundUnavailable()) return json(res,409,{error:"Mikan is already responding"});
         const messageId=body.messageId;
@@ -466,6 +466,12 @@ export function makeServer({store,config,key,musicCatalogFile="/data/music-libra
         const timeoutMetadata=selected.provider==="arli"?{firstOutputTimeoutMs:(selected.arliFirstOutputSeconds??90)*1000,streamIdleTimeoutMs:(selected.arliStreamIdleSeconds??60)*1000}:{requestTimeoutMs:120000};
         try{foundationPlan(store.db,conversationId,{enabled:!!foundationLoader,provider:selected.provider,localInference:selected.localInference,mode});}catch(e){return json(res,e.status??409,{error:e.message});}
         if(!models.available(selected.provider))return json(res,429,{error:"NAS cloud request budget reached. Try again later or select another provider."});
+        const diagnostic=transcript?observeTurn({build:BUILD,selected,mode,requestModel,scrub:value=>{
+          let clean=redactCredentials(value);
+          for(const secret of [key,selected.key,config?.key])if(secret)clean=clean.split(secret).join("[credential removed]");
+          return clean;
+        }}):null;
+        if(diagnostic)lab.hold();
         busy=true;lastInteractionAt=Date.now();
         const controller=new AbortController(),signal=controller.signal;
         activeChat={id:randomUUID(),controller};
@@ -484,45 +490,65 @@ export function makeServer({store,config,key,musicCatalogFile="/data/music-libra
           // Flush immediately and send SSE comments while the provider is thinking.
           // Comments do not enter the message text or invoke any model.
           res.flushHeaders();res.write(": connected\n\n");
+          if(diagnostic)sse(res,"lab-start",{id:activeChat.id});
           heartbeat=setInterval(()=>{if(!res.destroyed&&!res.writableEnded)res.write(": keepalive\n\n");},10000);
           res.once("close",()=>{clearInterval(heartbeat);privateSearchGate?.close();});
           if(body.privateSearch===true){
             privateSearchGate=createPrivateSearchGate({search,secretCheck:auditSecretCheck,validate:q=>validateAgentQuery(q,privateIdentityFacts(store.listMemories(2000))),signal,onPending:request=>{if(res.destroyed||res.writableEnded)throw Error("Approval channel closed");sse(res,"private-search",{request});}});
             activeChat.privateSearchGate=privateSearchGate;
           }
-          const {answer,memory,researched}=await executeNasTurn({store,conversationId,question,selected,mode,promptFile,requestModel,trace,signal,foundationLoader,privateSearch:privateSearchGate?.request,dungeonFiles:!!models.inferenceProviderLock?dungeonFiles:undefined,dungeonPropose:!!models.inferenceProviderLock&&dungeonProposals?drafts=>dungeonProposals.stage(conversationId,drafts):undefined,runtime:{memoryMode:hindsight.config().mode,memoryBackend:hindsight.backend?.()??"legacy"},publicAgent:research.engine()==="native",search,read:(url,opts)=>knowledge.cachedRead(url,opts),knowledge,dungeonSearch:!!models.inferenceProviderLock&&hindsight.backend?.()==="local"?dungeonSearch:undefined,privateMemoryEngine:!!models.inferenceProviderLock&&hindsight.backend?.()==="local"&&hindsight.config().mode==="hindsight"?args=>hindsight.context(args):undefined,memoryEngine:hindsight.config().mode==="hindsight"?args=>hindsight.context(args):undefined,retrievalStrategy:hindsight.config().retrievalStrategy,
+          const propose=drafts=>diagnostic
+            ?diagnostic.draft(drafts,()=>dungeonProposals.stage(conversationId,drafts,{previewDb:transcript.db}))
+            :dungeonProposals.stage(conversationId,drafts);
+          const {answer,memory,researched}=await executeNasTurn({store,conversationId,question,selected,mode,promptFile,requestModel:diagnostic?.observe??requestModel,trace,signal,foundationLoader,privateSearch:privateSearchGate?.request,dungeonFiles:!!models.inferenceProviderLock?dungeonFiles:undefined,dungeonPropose:!!models.inferenceProviderLock&&dungeonProposals?propose:undefined,runtime:{memoryMode:hindsight.config().mode,memoryBackend:hindsight.backend?.()??"legacy"},publicAgent:research.engine()==="native",search,read:(url,opts)=>knowledge.cachedRead(url,opts),knowledge,dungeonSearch:!!models.inferenceProviderLock&&hindsight.backend?.()==="local"?dungeonSearch:undefined,privateMemoryEngine:!!models.inferenceProviderLock&&hindsight.backend?.()==="local"&&hindsight.config().mode==="hindsight"?args=>hindsight.context(args):undefined,memoryEngine:hindsight.config().mode==="hindsight"?args=>hindsight.context(args):undefined,retrievalStrategy:hindsight.config().retrievalStrategy,
             canRequest:(slots=1)=>models.available(selected.provider,slots),reserve:()=>models.reserve(selected.provider),
-            streamNative:body.streamNative===true&&selected.nativeStreaming!==false&&["arli","nvidia","groq","cerebras","custom"].includes(selected.provider),onPreview:part=>sse(res,"preview",{text:part}),onDelta:part=>sse(res,"delta",{text:part}),activity:event=>{try{store.learning.recordSearch(conversationId,user.id,event);}catch{console.error("Could not record NAS research activity");}}});
+            streamNative:body.streamNative===true&&selected.nativeStreaming!==false&&["arli","nvidia","groq","cerebras","custom"].includes(selected.provider),onPreview:part=>sse(res,"preview",{text:part}),onDelta:part=>sse(res,"delta",{text:part}),activity:event=>{if(diagnostic){diagnostic.report.activity.push(event);return;}try{store.learning.recordSearch(conversationId,user.id,event);}catch{console.error("Could not record NAS research activity");}}});
           signal.throwIfAborted();
           const saved=store.append(conversationId,"assistant",answer,{provider:selected.provider,requestedModel:selected.model,actualModel:trace.actualModel(),outcome:"completed",...timeoutMetadata,...(previousAttempts.length?{previousAttempts}:{}),...(researched.truncated?{truncated:true}:{}),memoryEngine:researched.foundationUsed?(memory.engine??"foundation-only"):hindsight.config().mode,timing:trace.snapshot(),...(researched.dungeonUsed?{dungeonUsed:true}:{}),...(researched.foundationUsed?{foundationUsed:true}:{}),...(researched.task?{researchTask:researched.task}:{}),...(researched.agentEvidence?.length?{agentEvidence:researched.agentEvidence}:{}),...(researched.sources.length?{sources:researched.sources.map(({content,...source})=>source)}:{})});
           if(retryUser?.inference?.outcome==="failed")store.recordInference(user.id,null);
-          store.library.markRecalled(memory.ids);
-          try{store.learning.recordRecall(conversationId,saved.id,memory.auditLines);}catch{console.error('Could not record NAS memory recall activity');}
+          if(diagnostic)diagnostic.report.recall={ids:memory.ids,lines:memory.auditLines,diagnostics:memory.recallDiagnostics};
+          else store.library.markRecalled(memory.ids);
+          if(!diagnostic)try{store.learning.recordRecall(conversationId,saved.id,memory.auditLines);}catch{console.error('Could not record NAS memory recall activity');}
           try{
             const history=store.messages(conversationId,80);
             const prefs=hindsight.config();
             const privateChat=isFoundationChat(store.db,conversationId);
+            const enqueue=(message,consent,bank)=>{
+              const eligible=hindsight.enqueue(message,conversationId,consent,bank,transcript?.db);
+              return diagnostic?diagnostic.capture("hindsight",message.role,eligible):eligible;
+            };
+            const skip=()=>{if(diagnostic)diagnostic.report.captureSkipped=true;
+              else store.learning.recordKnowledgeSkip(conversationId,saved.id);};
             if(privateChat&&foundationOwnerCaptureAllowed({enabled:foundationOwnerCapture,selected,mode,backend:hindsight.backend?.(),prefs,researched,user,history})){
               // Never retain assistant, Foundation or tool text from this path.
-              if(hindsight.enqueue(user,conversationId,prefs.capture))
-                store.learning.recordSearch(conversationId,user.id,{title:"Private owner memory queued",detail:"Owner message only; local Hindsight extraction after idle",lines:[]});
-              else store.learning.recordKnowledgeSkip(conversationId,saved.id);
-            }else if(researched.truncated||privateChat||researched.local||researched.dungeonUsed||history.some(m=>m.inference?.dungeonUsed===true||m.inference?.sources?.some(s=>s.kind==="notion"||s.kind==="cached-web")))store.learning.recordKnowledgeSkip(conversationId,saved.id);
+              if(enqueue(user,prefs.capture)){
+                if(!diagnostic)store.learning.recordSearch(conversationId,user.id,{title:"Private owner memory queued",detail:"Owner message only; local Hindsight extraction after idle",lines:[]});
+              }else skip();
+            }else if(researched.truncated||privateChat||researched.local||researched.dungeonUsed||history.some(m=>m.inference?.dungeonUsed===true||m.inference?.sources?.some(s=>s.kind==="notion"||s.kind==="cached-web")))skip();
             else if(prefs.mode==="hindsight"){
-              hindsight.enqueue(user,conversationId,prefs.capture);
-              if(prefs.captureCharacter&&eligibleTurn(user.content,saved.content,{user:false,character:true}).character)hindsight.enqueue(saved,conversationId,true,"mikan-experimental-character");
-            }else store.learning.enqueue(user,saved,conversationId,prior?.role==="assistant"?prior.content:"");
-          }catch{console.error("Could not queue NAS memory extraction");}
+              enqueue(user,prefs.capture);
+              if(prefs.captureCharacter&&eligibleTurn(user.content,saved.content,{user:false,character:true}).character)enqueue(saved,true,"mikan-experimental-character");
+            }else{
+              const flags=store.learning.enqueue(user,saved,conversationId,prior?.role==="assistant"?prior.content:"",{preview:!!diagnostic});
+              if(diagnostic)for(const role of ["user","character"])diagnostic.capture("sqlite",role,flags[role]);
+            }
+          }catch{if(diagnostic)diagnostic.report.captureError=true;console.error("Could not queue NAS memory extraction");}
+          if(diagnostic)sse(res,"lab-report",diagnostic.export());
           sse(res,"done",{message:saved});
         } catch(error) {
           // Do not leak upstream response bodies or credentials to the browser.
           const upstreamStatus=Number.isInteger(error?.upstreamStatus)?error.upstreamStatus:null;
           const errorCode=signal.aborted?"cancelled":typeof error?.code==="string"&&/^[a-zA-Z0-9_-]{1,64}$/.test(error.code)?error.code:null;
           if(user)store.recordInference(user.id,{provider:selected.provider,requestedModel:selected.model,actualModel:trace.actualModel(),outcome:"failed",upstreamStatus,failedAt:Date.now(),...timeoutMetadata,...(previousAttempts.length?{previousAttempts}:{}),...(errorCode?{errorCode}:{}),timing:trace.snapshot()});
+          if(diagnostic&&res.headersSent){
+            diagnostic.report.failure={upstreamStatus,errorCode,timing:trace.snapshot()};
+            sse(res,"lab-report",diagnostic.export());
+          }
           console.error("NAS cloud chat failed:",selected.provider,selected.model,upstreamStatus??(typeof error?.code==="string"&&/^[a-zA-Z0-9_-]{1,64}$/.test(error.code)?error.code:"request/stream error"));
           if (!res.headersSent) json(res,signal.aborted?409:500,{error:signal.aborted?"Reply stopped.":"Could not prepare the conversation"});
           else sse(res,"error",{error:signal.aborted?"Reply stopped.":(upstreamStatus===429||error?.status===429)?"Provider quota reached (HTTP 429). No automatic retry.":errorCode==="output-limit"?"Model exhausted its completion budget (including hidden reasoning) before returning usable prose. Try a higher Arli completion budget in Models & providers → Budgets, or a different model.":errorCode==="first-output-timeout"?"No model output arrived within "+timeoutMetadata.firstOutputTimeoutMs/1000+" seconds. Retry or adjust Arli first-output timeout in Models & providers → Budgets.":errorCode==="stream-idle-timeout"?"Model output stalled for "+timeoutMetadata.streamIdleTimeoutMs/1000+" seconds. Retry or adjust Arli streaming idle timeout in Models & providers → Budgets.":errorCode==="request-timeout"?"The provider request timed out. Retry or select a different model.":"Cloud reply failed ("+selected.provider+(upstreamStatus?" HTTP "+upstreamStatus:"")+"). "+(errorCode?"Reason: "+errorCode+". ":"")+"Check the selected model and provider quota."});
         } finally {
+          if(diagnostic)lab.idle();
           privateSearchGate?.close();clearInterval(heartbeat);lastInteractionAt=Date.now();activeChat=null;busy=false;
           res.end();
         }
@@ -569,7 +595,7 @@ export function makeServer({store,config,key,musicCatalogFile="/data/music-libra
     memoryTask=auditor.tick(args=>{controller.signal.throwIfAborted();models.reserve(selected.provider);return requestModel({...args,config:selected,agentEffort:selected.reasoningEffort,rejectTruncated:true,metricStage:"memory-audit",signal:selected.provider==="arli"?undefined:controller.signal},"memory");},controller.signal).catch(()=>console.error("Hindsight audit batch failed")).finally(()=>{memoryTask=null;memoryAbort=null;memoryProvider=null;});
   },60000);
   auditTimer.unref();
-  dreamTimer.unref();server.once("close",()=>{clearInterval(timer);clearInterval(dreamTimer);clearInterval(auditTimer);memoryAbort?.abort();briefing.close();});
+  dreamTimer.unref();server.once("close",()=>{lab.close();clearInterval(timer);clearInterval(dreamTimer);clearInterval(auditTimer);memoryAbort?.abort();briefing.close();});
   return server;
 }
 

@@ -216,13 +216,15 @@ export function createHindsight({db,client=createHindsightClient(),now=Date.now,
     if(v.mode!=="hindsight")importer?.pause();
     return status();
   }
-  function enqueue(user,conversationId,consent,bank=BANK){
+  function enqueue(user,conversationId,consent,bank=BANK,previewDb=null){
+    const authorDb=previewDb??rawDb;
     const c=config();
-    if(isFoundationChat(rawDb,conversationId)){
+    if(isFoundationChat(authorDb,conversationId)){
       // Check the persisted author, not just the caller-supplied message.
-      if(!foundationOwnerCapture||bank!==BANK||rawDb.prepare("SELECT role FROM messages WHERE id=? AND conversation_id=?").get(user.id,conversationId)?.role!=="user")return false;
+      if(!foundationOwnerCapture||bank!==BANK||authorDb.prepare("SELECT role FROM messages WHERE id=? AND conversation_id=?").get(user.id,conversationId)?.role!=="user")return false;
     }
     if(![BANK,CHARACTER_BANK].includes(bank)||c.mode!=="hindsight"||!(bank===CHARACTER_BANK?c.captureCharacter:c.capture)||!consent||!eligible(user.content,bank===CHARACTER_BANK?"character":"owner"))return false;
+    if(previewDb)return true; // Eligible, but never queue diagnostic turns.
     return !!db.prepare("INSERT OR IGNORE INTO nas_hindsight_queue(user_id,conversation_id,created_at,bank) VALUES(?,?,?,?)").run(user.id,conversationId,Number.isFinite(user.createdAt)?user.createdAt:now(),bank).changes;
   }
   async function context({question,history=[],signal,scope="owner"}){

@@ -69,8 +69,8 @@ export function createDungeonProposals({db,outputRoot=null,secretCheck=()=>false
   db.exec("CREATE TABLE IF NOT EXISTS nas_dungeon_proposals(id TEXT PRIMARY KEY, conversation_id TEXT NOT NULL REFERENCES conversations(id) ON DELETE CASCADE, title TEXT NOT NULL, reason TEXT NOT NULL, markdown TEXT NOT NULL, filename TEXT NOT NULL UNIQUE, digest TEXT NOT NULL, status TEXT NOT NULL CHECK(status IN ('pending','approved','rejected')), created_at INTEGER NOT NULL, resolved_at INTEGER)");
   const safe=v=>typeof v==="string"&&!containsCredential(v)&&!secretCheck(v);
   const list=()=>({enabled:true,canPublish:!!outputDirectory(outputRoot),destination:"Private/The Guardian/Approved Drafts",items:db.prepare("SELECT * FROM nas_dungeon_proposals ORDER BY created_at DESC,id DESC LIMIT 200").all().map(rowView)});
-  function stage(conversationId,drafts){
-    if(!isFoundationChat(db,conversationId))throw fail(403,"Private Foundation conversation required");
+  function stage(conversationId,drafts,{previewDb=null}={}){
+    if(!isFoundationChat(previewDb??db,conversationId))throw fail(403,"Private Foundation conversation required");
     if(!Array.isArray(drafts)||drafts.length<1||drafts.length>MAX_BATCH)throw fail(400,"Submit one to four new-note drafts");
     const entries=drafts.map(d=>{
       if(!d||!safeTitle(d.title)||!safe(d.title)||!safe(d.reason)||d.reason.length>500||!d.reason.trim()||!safe(d.markdown)||!d.markdown.trim()||Buffer.byteLength(d.markdown)>MAX_BODY||/^\s*(?:\uFEFF)?\s*---(?:\r?\n|$)/.test(d.markdown)||d.markdown.includes("\0"))throw fail(400,"Invalid draft; provide Markdown body only, no frontmatter or credentials");
@@ -80,6 +80,8 @@ export function createDungeonProposals({db,outputRoot=null,secretCheck=()=>false
     const results=[];
     db.exec("BEGIN IMMEDIATE");
     try{
+      // Exercise normal validation, naming and insertion, then roll back atomically.
+      if(previewDb)db.prepare("INSERT INTO conversations(id,title,created_at,updated_at) VALUES(?,?,?,?)").run(conversationId,"Lab",now(),now());
       for(const e of entries){
         const existing=db.prepare("SELECT * FROM nas_dungeon_proposals WHERE conversation_id=? AND digest=? AND status='pending'").get(conversationId,e.digest);
         if(existing){results.push({id:existing.id,title:existing.title,status:"pending",filename:existing.filename});continue;}
@@ -88,7 +90,7 @@ export function createDungeonProposals({db,outputRoot=null,secretCheck=()=>false
         db.prepare("INSERT INTO nas_dungeon_proposals(id,conversation_id,title,reason,markdown,filename,digest,status,created_at) VALUES(?,?,?,?,?,?,?,'pending',?)").run(id,conversationId,e.title,e.reason,e.markdown,filename,e.digest,now());
         results.push({id,title:e.title,status:"pending",filename});
       }
-      db.exec("COMMIT");
+      db.exec(previewDb?"ROLLBACK":"COMMIT");
     }catch(e){db.exec("ROLLBACK");throw e;}
     return {proposals:results,status:"pending owner review",notice:"Drafts staged only. No vault files created or changed. Owner reviews exact Markdown in Dungeon proposals settings."};
   }
