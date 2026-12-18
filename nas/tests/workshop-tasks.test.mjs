@@ -54,6 +54,16 @@ test("Workshop returns only explicit tasks and groups them under project READMEs
   assert.match(snapshot.tasks[0].url, /try%20layout\.task\.md$/);
 });
 
+test("Workshop maps tasks to the closest project README and keeps nesting", async () => {
+  const repo = fixture();
+  const nested = project + "/nested";
+  repo.set([[project + "/README.md", readme], [nested + "/README.md", "# Nested"],
+    [nested + "/desk/task.task.md", task]]);
+  const {snapshot} = await repo.view();
+  assert.equal(snapshot.projects.find(item => item.id === nested).parent, project);
+  assert.equal(snapshot.tasks[0].project, nested);
+});
+
 test("Workshop coalesces clients, reuses blobs, replaces moved tasks and preserves stale data on failure", async () => {
   const repo = fixture();
   repo.set([[project + "/README.md", readme], [taskPath, task]]);

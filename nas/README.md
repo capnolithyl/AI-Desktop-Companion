@@ -292,7 +292,7 @@ Set these in the existing private Beholder environment and recreate the Mikan co
 `MIKAN_WORKSHOP_BRANCH` defaults to `main`. Keep the token out of source control and the Android app.
 
 Workshop reads files named `*.task.md` in `inbox/` or below `projects/<category>/<project>/`.
-Give each project a `README.md` with its display name as the first H1. Loose Markdown notes and
+Give each project or subproject a `README.md` with its display name as the first H1. Tasks group under the closest project README. Loose Markdown notes and
 README checklists stay in GitHub. A task file contains one heading, a required status and an optional due date.
 
 ```markdown
