@@ -10,7 +10,7 @@
 - Private research returned previews and claimed freshness without verifying it. Simple chat took 10–13 s.
 - Last sampled embedding took 64 ms and rerank took 8,709 ms. These were independent of the test turns. Reranking scores all candidates in batches of eight before slicing. Foundation recall uses the owner message up to 400 characters. Hindsight may append one previous eligible owner turn.
 
-Dec 18 · 0.9.87-nas a7f8e92 verified by export. Hardware replay passed via Dungeon after 7 unhelpful owner results. First turn 53.046 s (45.855 s model, 7.029 s recall, 151 ms Dungeon). Follow-up 10.2 s, zero tools. Service delta +2 reranks/+64 items, latest 6789 ms. Only one chat recall. Isolate one direct lookup with immediate before/after counters and inspect rerank fan-out before adjusting candidate limits. Compare original and proposed queries and verify source coverage in the active bank. See `nas/hindsight.mjs` and `nas/turn.mjs`.
+Dec 18 · 0.9.87-nas a7f8e92 verified by export. Hardware replay passed via Dungeon after 7 unhelpful owner results. First turn 53.046 s (45.855 s model, 7.029 s recall, 151 ms Dungeon). Follow-up 10.2 s, zero tools. Service delta +2 reranks/+64 items, latest 6789 ms. Only one chat recall. Isolate one direct lookup with immediate before/after counters and inspect rerank fan-out before adjusting candidate limits. Stored-text checks confirm both target facts exist. A derived observation conflicts with hardware evidence and another mixes unrelated summary content. Owner recall requests prefer_observations=true. Compare natural wording and expanded terms before editing. Inspect source links and correct unsupported claims through review. Preserve originals. See `nas/hindsight.mjs` and `nas/turn.mjs`.
 
 ## Workshop backend
 
