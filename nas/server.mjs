@@ -8,6 +8,7 @@ import { fileURLToPath, pathToFileURL } from "node:url";
 import { join, dirname, resolve, extname, sep } from "node:path";
 import { timingSafeEqual,randomUUID } from "node:crypto";
 import {createBeholderStats,statsToken} from "./beholder-stats.mjs";
+import {createWorkshopTasks,workshopToken} from "./workshop-tasks.mjs";
 import {createBriefing,briefingToken,freeProviders} from "./briefing-remark.mjs";
 import { runningBuildInfo } from "./build-info.mjs";
 import { updateControl } from "./update-control.mjs";
@@ -72,7 +73,7 @@ function workspaceFile(path) {
 function sse(res,kind,value) {
   if (!res.destroyed) res.write("event: "+kind+"\ndata: "+JSON.stringify(value)+"\n\n");
 }
-export function makeServer({store,config,key,musicCatalogFile="/data/music-library/catalog.json",promptFile="",maintenanceFile="/data/.mikan-update-maintenance",updates=updateControl(),models=providerSettings({initial:config,db:store.db}),generate=generateReply,research=researchSettings(store.db,{defaultEngine:"legacy"}),search=searchWeb,read=readWeb,knowledge=createKnowledge({db:store.db,read}),memoryIdleMs=90000,memoryPollMs=15000,hindsight=createHindsight({db:store.db}),dungeonSearch,foundationLoader,dungeonFiles,dungeonProposals,foundationOwnerCapture=false,briefingProviders=[],briefingFetch=fetch}) {
+export function makeServer({store,config,key,musicCatalogFile="/data/music-library/catalog.json",promptFile="",maintenanceFile="/data/.mikan-update-maintenance",updates=updateControl(),models=providerSettings({initial:config,db:store.db}),generate=generateReply,research=researchSettings(store.db,{defaultEngine:"legacy"}),search=searchWeb,read=readWeb,knowledge=createKnowledge({db:store.db,read}),memoryIdleMs=90000,memoryPollMs=15000,hindsight=createHindsight({db:store.db}),dungeonSearch,foundationLoader,dungeonFiles,dungeonProposals,foundationOwnerCapture=false,briefingProviders=[],briefingFetch=fetch,workshopOptions}) {
   if (typeof key!=="string" || key.length<32) throw new Error("MIKAN_REMOTE_KEY must be at least 32 characters");
   let busy=false,lastInteractionAt=Date.now(),activeWrites=0,memoryTask=null,memoryAbort=null,memoryProvider=null,activeChat=null;
   const maintenance=()=>existsSync(maintenanceFile);
@@ -125,6 +126,7 @@ export function makeServer({store,config,key,musicCatalogFile="/data/music-libra
   const ownerStore=store;
   const beholderStats=createBeholderStats(),beholderToken=statsToken(key);
   const briefing=createBriefing({db:store.db,models,enabled:briefingProviders,fetchImpl:briefingFetch,canRun:()=>!maintenance()&&!unavailable()&&activeWrites===0,secretCheck:auditSecretCheck}),remarkToken=briefingToken(key);
+  const workshopTasks=createWorkshopTasks(workshopOptions), workshopKey=workshopToken(key);
   const server=createServer(async(req,res)=>{
     let writing=false;
     try {
@@ -141,6 +143,11 @@ export function makeServer({store,config,key,musicCatalogFile="/data/music-libra
       if (req.method==="GET" && path==="/style.css") return serveFile(res,join(ROOT,"public/style.css"),"text/css; charset=utf-8");
       if (req.method==="GET" && path==="/avatar.webp") return serveFile(res,join(ROOT,"assets/mikan-chat-avatar.webp"),"image/webp");
       if (req.method==="GET" && path==="/api/health") return json(res,200,{ok:true,service:"mikan-nas",maintenance:maintenance(),idle:!unavailable()&&activeWrites===0});
+      if(path==="/api/workshop/tasks"){
+        if(!safeEqual(req.headers.authorization?.replace(/^Bearer /i,""),workshopKey))return json(res,401,{error:"Workshop authorization required"});
+        if(req.method!=="GET")return json(res,405,{error:"Workshop tasks are read-only"});
+        return json(res,200,await workshopTasks());
+      }
       if(path==="/api/briefing/remark"){
         if(!safeEqual(req.headers.authorization?.replace(/^Bearer /i,""),remarkToken))return json(res,401,{error:"Briefing authorization required"});
         if(req.method==="GET")return json(res,200,briefing.view());
@@ -631,7 +638,7 @@ export function startServer(env=process.env) {
   if(dungeonEnabled&&!models.inferenceProviderLock)throw Error("Dungeon requires approved locked inference");
   const localClient=createHindsightClient({url:env.MIKAN_HINDSIGHT_LOCAL_URL||"http://hindsight-local:8888",key:env.MIKAN_HINDSIGHT_LOCAL_KEY||""});
   const hindsight=createHindsightRouter({db:store.db,localOnly:!!models.inferenceProviderLock,personalMemory,foundationOwnerCapture,secretCheck,legacyClient:createHindsightClient({url:env.MIKAN_HINDSIGHT_URL||"http://hindsight-test:8888",key:env.MIKAN_HINDSIGHT_KEY||""}),localClient});
-  const server=makeServer({store,models,knowledge,hindsight,briefingProviders:freeProviders(env.MIKAN_BRIEFING_FREE_PROVIDERS??"openrouter"),foundationOwnerCapture,dungeonProposals,dungeonFiles:dungeonFilesEnabled?createDungeonFileSearch({maxBytes:dungeonByteBudget(env.MIKAN_DUNGEON_MAX_BYTES),secretCheck}):undefined,foundationLoader:foundationEnabled?createFoundationLoader({secretCheck:value=>containsCredential(value)||secretCheck(value)}):undefined,dungeonSearch:dungeonEnabled?createDungeonSearch({client:localClient,secretCheck}):undefined,research:researchSettings(store.db),key:env.MIKAN_REMOTE_KEY,
+  const server=makeServer({store,models,knowledge,hindsight,workshopOptions:{repository:env.MIKAN_WORKSHOP_REPOSITORY,branch:env.MIKAN_WORKSHOP_BRANCH,token:env.MIKAN_WORKSHOP_GITHUB_TOKEN},briefingProviders:freeProviders(env.MIKAN_BRIEFING_FREE_PROVIDERS??"openrouter"),foundationOwnerCapture,dungeonProposals,dungeonFiles:dungeonFilesEnabled?createDungeonFileSearch({maxBytes:dungeonByteBudget(env.MIKAN_DUNGEON_MAX_BYTES),secretCheck}):undefined,foundationLoader:foundationEnabled?createFoundationLoader({secretCheck:value=>containsCredential(value)||secretCheck(value)}):undefined,dungeonSearch:dungeonEnabled?createDungeonSearch({client:localClient,secretCheck}):undefined,research:researchSettings(store.db),key:env.MIKAN_REMOTE_KEY,
     promptFile:env.MIKAN_SYSTEM_PROMPT_FILE||"/data/persona.txt"});
   const port=Number(env.PORT||3847);
   server.listen(port,"0.0.0.0",()=>console.log("Mikan NAS ready on port "+port+" ("+models.view().provider+")"));

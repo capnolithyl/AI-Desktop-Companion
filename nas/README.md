@@ -282,3 +282,28 @@ sudo docker run --rm --network none --read-only --cap-drop ALL --security-opt no
 ```
 
 Repeat the exporter whenever the collection changes. For a one-time transfer to ChatGPT, copy only catalog.json to your own device (e.g. via DSM File Station if your account can read it, or authenticated HTTP export via paginated API), then upload it to the chat. ChatGPT cannot automatically access private tailnet addresses. Never send your Mikan access key, publish the catalog to Git, or enable Tailscale Funnel just for this feature. The catalog resides in data and is included in existing private backups. No audio is copied.
+
+
+## Workshop task sync
+
+Set `MIKAN_WORKSHOP_REPOSITORY` to the private GitHub repository in `owner/name` form and
+`MIKAN_WORKSHOP_GITHUB_TOKEN` to a fine-grained token with **Contents: Read-only** for that repository.
+Set these in the existing private Beholder environment and recreate the Mikan container to load them.
+`MIKAN_WORKSHOP_BRANCH` defaults to `main`. Keep the token out of source control and the Android app.
+
+Workshop reads files named `*.task.md` in `inbox/` or below `projects/<category>/<project>/`.
+Give each project a `README.md` with its display name as the first H1. Loose Markdown notes and
+README checklists stay in GitHub. A task file contains one heading, a required status and an optional due date.
+
+```markdown
+# Try the new widget layout
+
+Status: open
+Due: 2027-01-15
+```
+
+Status can be `open`, `in-progress`, or `done`. The app links back to the task file.
+Beholder checks GitHub on demand at most once every 50 seconds, using conditional tree reads and
+reusing unchanged Markdown blobs by SHA. A refresh publishes the whole list after it succeeds.
+Workshop uses a scoped read-only NAS credential and keeps its last good snapshot offline.
+Use Chronomancer to schedule notifications.
