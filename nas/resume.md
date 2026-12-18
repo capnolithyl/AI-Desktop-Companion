@@ -14,6 +14,6 @@ Dec 18 · 0.9.87-nas a7f8e92 verified by export. Hardware replay passed via Dung
 
 ## Workshop backend
 
-[PR #181](https://github.com/capnolithyl/AI-Desktop-Companion/pull/181) merged into preview at `5cc3e446`. On December 18, Beholder’s live UI showed v0.9.88-nas after the [preview publication](https://github.com/capnolithyl/AI-Desktop-Companion/actions/runs/50315407866) passed. Launcher 1.21.0 (121) is published. Phone installation, Idea Dump credential configuration, and live Workshop sync are unverified.
+[PR #181](https://github.com/capnolithyl/AI-Desktop-Companion/pull/181) merged into preview at `5cc3e446`. On December 18, Beholder’s live UI showed v0.9.88-nas after the [preview publication](https://github.com/capnolithyl/AI-Desktop-Companion/actions/runs/50315407866) passed. Launcher 1.21.0 (121) is published. Owner confirmed live Workshop sync after configuring Beholder.
 
-If the app is disconnected, confirm the private repo and read-only token in Beholder’s environment and connect from Settings > Widgets > Tasks & reminders. Verify both tabs in Workshop and confirm the last sync time.
+Standalone private Idea Atlas requested. [Draft PR #182](https://github.com/capnolithyl/AI-Desktop-Companion/pull/182) adds `/atlas/`, scoped authentication, hierarchical graph, filters and cached note reader. Launcher unchanged. Next: test authentication and note lookup, improve graph and Markdown rendering, check CI, deploy and verify on Beholder.
