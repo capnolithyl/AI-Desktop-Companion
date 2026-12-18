@@ -39,10 +39,13 @@ function fixture() {
     truncate: () => { truncated = true; }};
 }
 
-test("Workshop returns only explicit tasks and groups them under project READMEs", async () => {
+test("Workshop keeps explicit tasks and ordinary idea notes in separate lists", async () => {
   const repo = fixture();
   repo.set([[project + "/README.md", readme], [taskPath, task], [project + "/idea.md", task],
     [project + "/broken.task.md", "# Broken\n\nStatus: maybe"],
+    ["inbox/README.md", "# Inbox instructions"],
+    ["inbox/new-idea.md", "One sentence captured in a hurry."],
+    ["README.md", "# Repository home"], ["DASHBOARD.md", "# Dashboard"],
     ["projects/mikan/missing/orphan.task.md", task], ["inbox/symlink.task.md", task, "120000"],
     ["inbox/reminder.task.md", "# Other\nStatus: done\nDue: 2027-02-30"]]);
   const {status, snapshot} = await repo.view();
@@ -52,16 +55,21 @@ test("Workshop returns only explicit tasks and groups them under project READMEs
   assert.deepEqual(snapshot.tasks.map(item => [item.title, item.status, item.due]),
     [["Try layout", "in-progress", "2027-02-28"], ["Other", "done", null]]);
   assert.match(snapshot.tasks[0].url, /try%20layout\.task\.md$/);
+  assert.deepEqual(snapshot.ideas.map(item => [item.title, item.project]),
+    [["New Idea", "inbox"], ["Try layout", project]]);
+  assert.match(snapshot.ideas[1].url, /idea\.md$/);
 });
 
 test("Workshop maps tasks to the closest project README and keeps nesting", async () => {
   const repo = fixture();
   const nested = project + "/nested";
   repo.set([[project + "/README.md", readme], [nested + "/README.md", "# Nested"],
-    [nested + "/desk/task.task.md", task]]);
+    [nested + "/desk/task.task.md", task], [nested + "/room mockup.md", "# Room mockup"]]);
   const {snapshot} = await repo.view();
   assert.equal(snapshot.projects.find(item => item.id === nested).parent, project);
   assert.equal(snapshot.tasks[0].project, nested);
+  assert.equal(snapshot.ideas[0].project, nested);
+  assert.match(snapshot.ideas[0].url, /room%20mockup\.md$/);
 });
 
 test("Workshop coalesces clients, reuses blobs, replaces moved tasks and preserves stale data on failure", async () => {
@@ -92,6 +100,23 @@ test("Workshop coalesces clients, reuses blobs, replaces moved tasks and preserv
   repo.fail();
   repo.advance();
   assert.deepEqual(await repo.view(), {...deleted, status: "unavailable"});
+});
+
+test("promoting an idea or moving it refreshes both lists together", async () => {
+  const repo = fixture();
+  const before = project + "/layout.md";
+  repo.set([[project + "/README.md", readme], [before, task]]);
+  assert.deepEqual((await repo.view()).snapshot.ideas.map(idea => idea.id), [before]);
+  repo.advance();
+  repo.set([[project + "/README.md", readme], [taskPath, task]]);
+  const {snapshot} = await repo.view();
+  assert.deepEqual(snapshot.ideas, []);
+  assert.deepEqual(snapshot.tasks.map(item => item.id), [taskPath]);
+  repo.advance();
+  repo.set([["inbox/layout.md", task]]);
+  const moved = await repo.view();
+  assert.deepEqual(moved.snapshot.tasks, []);
+  assert.deepEqual(moved.snapshot.ideas.map(idea => idea.project), ["inbox"]);
 });
 
 test("Workshop is disabled without configuration and the credential is separately scoped", async () => {
