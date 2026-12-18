@@ -48,9 +48,9 @@ export function createWorkshopTasks({repository = "", branch = "main", token = "
     }
 
     const projects = new Map();
-    const tasks = [];
+    const tasks = [], ideas = [];
     const files = tree.tree.filter(file => file.type === "blob" && /^(100644|100755)$/.test(file.mode)
-      && /^(projects\/[^/]+\/(?:[^/]+\/)+README\.md|(?:inbox|projects\/[^/]+\/[^/]+)\/.+\.task\.md)$/i.test(file.path));
+      && /^(?:inbox|projects\/[^/]+\/[^/]+)\/.+\.md$/i.test(file.path) && !/^inbox\/(?:.*\/)?README\.md$/i.test(file.path));
     if (files.length > MAX_FILES) throw Error("Workshop file limit exceeded");
     const nextCache = new Map();
     async function readNote(file) {
@@ -92,9 +92,16 @@ export function createWorkshopTasks({repository = "", branch = "main", token = "
           projects.set(id, {id, parent: nearestProject(id), category: parts[1],
             name: heading(markdown) || slugLabel(parts[parts.length - 2]), url});
         } else {
-          const task = parseTask(markdown);
           const project = parts[0] === "inbox" ? "inbox" : nearestProject(file.path);
-          if (task && project) tasks.push({...task, id: file.path, project, url});
+          if (!project) return;
+          const entry = {id: file.path, project, url};
+          if (/\.task\.md$/i.test(file.path)) {
+            const task = parseTask(markdown);
+            if (task) tasks.push({...task, ...entry});
+          } else {
+            const title = heading(markdown) || slugLabel(parts.at(-1).slice(0, -3)).slice(0, 160);
+            ideas.push({...entry, title});
+          }
         }
       }));
     }
@@ -106,6 +113,7 @@ export function createWorkshopTasks({repository = "", branch = "main", token = "
       projects: [...projects.values()].sort((a, b) => a.name.localeCompare(b.name) || a.id.localeCompare(b.id)),
       tasks: tasks.sort((a, b) => Number(a.status === "done") - Number(b.status === "done") ||
         (a.due ?? "9999").localeCompare(b.due ?? "9999") || a.title.localeCompare(b.title) || a.id.localeCompare(b.id)),
+      ideas: ideas.sort((a, b) => a.title.localeCompare(b.title) || a.id.localeCompare(b.id)),
       lastSyncedAt: now(),
     };
     if (Buffer.byteLength(JSON.stringify(nextSnapshot)) > MAX_SNAPSHOT_BYTES) throw Error("Workshop snapshot too large");
