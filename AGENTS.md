@@ -14,11 +14,11 @@ GitHub is implementation source of truth; Trello tracks work. Inspect current co
 
 ## Mikan project handoff
 
-Start each session by reading the [current resume.md on main](https://github.com/capnolithyl/AI-Desktop-Companion/blob/main/resume.md) and the Mikan master roadmap on the AI Desktop Companion Trello board. Check the relevant repository, branch, open PRs and deployed version before editing. GitHub records implementation. Trello records priorities, decisions and verification. Update existing cards before creating new ones.
+Start with the [master checkpoint](https://github.com/capnolithyl/AI-Desktop-Companion/blob/main/resume.md), then read the checkpoint for the component you are working on. Check current code, open PRs, deployed versions and relevant Trello cards.
 
-After a meaningful finding, decision, failed approach, implementation, deployment, validation or handoff, refresh the canonical resume.md on main in the same session. Re-read the latest copy before writing, preserve concurrent work and verify the saved result. If access is blocked, state what remains unsaved. Skip unchanged or purely conversational turns.
+After meaningful findings, decisions, failures, changes or verification, update the affected component checkpoints and Trello cards. For cross-component work, update each affected checkpoint and link their shared work. Update the master only when priorities, dependencies or the index change. Keep each checkpoint under 500 words. Include the last verified state, open issues, next steps and useful links. Preserve unrelated work and keep private data out of public repos.
 
-Keep the checkpoint under 500 words. Replace stale text. Include date, active goal, last verified state, unresolved failures, next concrete checks and a few paths or links. Separate observed facts from hypotheses, merged code from installed builds, and automated tests from live evidence. Leave history in Git and Trello. Never commit personal records, raw diagnostics, private infrastructure details or credentials.
+Local checkpoint lives in `nas/resume.md` on `preview`.
 
 ## Component map
 
