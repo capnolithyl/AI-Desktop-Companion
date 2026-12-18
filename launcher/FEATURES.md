@@ -1,6 +1,6 @@
 # Mikan Launcher — living feature reference
 
-**Source baseline:** v1.19.0 (versionCode 118), cloud briefing remarks, 2026-12-14.
+**Source baseline:** v1.20.0 (versionCode 119), Workshop tasks, 2026-12-17.
 **Development:** [PR #117](https://github.com/capnolithyl/AI-Desktop-Companion/pull/117), branch `feature/mikan-launcher-v01`. Check current branch and Gradle version before changing this document.
 **Purpose:** a free, personal, offline-first Android launcher inspired by the Mikan OS home-screen mockup. Separate from Pocket Mikan, desktop Mikan and the NAS. This document tracks the launcher only.
 
@@ -11,6 +11,14 @@
 - **Planned:** not implemented. Design targets are not current features.
 
 Build success, release publication, installation and individual feature verification are distinct. Do not promote a status without evidence.
+
+## v1.20.0 — Workshop tasks from Idea Dump
+
+Workshop reads explicit `*.task.md` files from Idea Dump through Beholder. Browse categories and projects, or open Inbox. Project names come from their README headings. Task rows show Open, In progress, or Done and an optional due date. Tap a task to open its source in GitHub. The illustrated Workshop and the classic Workshop room support the same sync.
+
+Connect once in Settings > Widgets > Tasks & reminders > Idea Dump connection. Beholder needs a read-only GitHub token scoped to the selected repository. The launcher stores a separate encrypted Beholder credential and keeps the last good task snapshot in app-private storage. Workshop checks on entry or resume when due and every minute while visible. The menu offers Sync now and opens the local task manager. Chronomancer still handles timed reminders.
+
+No new Android permission or dependency. APK CI and on-device sync, scrolling, and offline recovery are pending.
 
 ## v1.19.0 — Cloud briefing remarks
 
@@ -270,6 +278,8 @@ Weather card also exposes refresh, city, units and clear location. No full-scree
 
 ## 6. Release history
 
+- v1.20.0 (119): Read-only Workshop task sync through Beholder; APK CI and phone validation pending.
+
 - v1.15.1 (113): Fix welcome banner text/background sizing; CI and device verification pending.
 
 - v1.15.0 (112): Modular illustrated settings, reorganized room and service navigation; CI/device checks pending.
@@ -469,6 +479,8 @@ Weather card also exposes refresh, city, units and clear location. No full-scree
 - [ ] v1.0.8 verify charging shows system ETA or explicit unavailable state, including plugged-paused, full/unplugged, battery toggle, minute refresh and two-column layout. Compare stock Pixel estimate with Mikan if system API provides no value; exact cause not confirmed on device. Charge eligibility tests expanded; CI/device pending.
 
 ## 8. Roadmap (not implemented)
+
+Validate Workshop on Beholder and the phone using a new, edited, moved, and completed task. Check freshness and continued browsing offline. Widget edits are a possible follow-up.
 
 Settings hub observed on-device; verify corrected welcome banner at normal/large font scales and remaining submenu navigation.
 

@@ -85,6 +85,7 @@ public class HomeActivity extends Activity {
     private final MikanRemarks remarks=new MikanRemarks();
     private DashboardCards dashboard;
     private TaskPanel tasks;
+    private WorkshopTasksPanel workshopTasks;
     private FeastPanel feast;
     private CinemaPanel cinema;
     private BeholderPanel beholder;
@@ -146,6 +147,7 @@ public class HomeActivity extends Activity {
         getWindow().getDecorView().setSystemUiVisibility(0);
         prefs=getSharedPreferences("launcher",MODE_PRIVATE);
         tasks=new TaskPanel(this,prefs);
+        workshopTasks=new WorkshopTasksPanel(this,prefs,tasks::manage);
         feast=new FeastPanel(this,prefs);
         cinema=new CinemaPanel(this,prefs);
         beholder=new BeholderPanel(this,prefs);
@@ -198,6 +200,7 @@ public class HomeActivity extends Activity {
     @Override protected void onDestroy(){
         closed=true;foreground=false;stopDriveObservation();resetPageGesture();pageMotion.finish();closeQuickSearch();handler.removeCallbacksAndMessages(null);catalogWorker.shutdownNow();
         if(receiverRegistered)unregisterReceiver(packagesChanged);
+        if(workshopTasks!=null)workshopTasks.close();
         if(briefing!=null)briefing.close();if(runagaldr!=null)runagaldr.close();if(chatGpt!=null)chatGpt.detach();if(beholder!=null)beholder.close();if(cinema!=null)cinema.close();if(feast!=null)feast.close();if(dashboard!=null)dashboard.close();if(contacts!=null)contacts.close();if(nativeWidgets!=null)nativeWidgets.detach();super.onDestroy();
     }
     @Override protected void onNewIntent(Intent intent){
@@ -286,7 +289,7 @@ public class HomeActivity extends Activity {
         houseSceneActive=scene!=null;houseArtwork=scene;artworkHomeActive=false;
         final int top=compactHome?5:10,bottom=compactHome?4:10;
         driveVisible=false;resetPageGesture();pageMotion.finish();homeScroll=null;homeViewport=null;motionViewport=null;motionContent=null;
-        nativeWidgets.detach();tasks.detach();briefing.detach();contacts.detach();feast.detach();cinema.detach();beholder.detach();chatGpt.detach();runagaldr.detach();
+        nativeWidgets.detach();tasks.detach();workshopTasks.detach();briefing.detach();contacts.detach();feast.detach();cinema.detach();beholder.detach();chatGpt.detach();runagaldr.detach();
         closeQuickSearch();mixedScroll=null;mixedGrid=null;results=null;drawerAdapter=null;drawerIndex=null;drawerSortButton=null;drawerCategoryButton=null;systemStats=null;deviceBattery=null;deviceMemory=null;deviceCharge=null;handler.removeCallbacks(statsRefresh);
         badgeViews.clear();music=null;mikanCard=null;workDashboard=null;clock=null;artworkClock=null;date=null;greeting=null;ampm=null;dashboard.detach();
         root=new FrameLayout(this);root.setBackgroundColor(0xff191417);
@@ -452,7 +455,7 @@ public class HomeActivity extends Activity {
         if(showMusic){music=new MusicPanel(this,pair);widgetLink(music.view(),"Open music app",()->openWidgetApp("music"));}
         if(showMusic||showAgenda){addWidgetRow(bottomWidgets,showMusic?music.view():null,showAgenda?dashboard.agendaView():null,pair);gap(bottomWidgets,compactSpacing?5:10);}
         if(widgetHere("devicePage",0)){bottomWidgets.addView(deviceWidget());gap(bottomWidgets,compactSpacing?5:10);}
-        if(widgetHere("tasksPage",0)){bottomWidgets.addView(tasks.view());gap(bottomWidgets,compactSpacing?5:10);}
+        if(widgetHere("tasksPage",0)){bottomWidgets.addView(tasksWidget());gap(bottomWidgets,compactSpacing?5:10);}
         if(widgetHere("briefingPage",0)){bottomWidgets.addView(briefing.view());gap(bottomWidgets,compactSpacing?5:10);}
         if(widgetHere("contactsPage",0)){bottomWidgets.addView(contacts.view(false));gap(bottomWidgets,compactSpacing?5:10);}
         if(widgetHere("feastPage",0)){bottomWidgets.addView(feast.view());gap(bottomWidgets,compactSpacing?5:10);}
@@ -758,7 +761,7 @@ public class HomeActivity extends Activity {
     }
     private void renderArtworkWorkshop(LinearLayout header){
         ArtworkHomeLayout scene=installArtworkScene(header,true);
-        scene.anchor(tasks.artworkView(),38,254,438,748);
+        scene.anchor(workshopTasks.view(true),38,254,438,748);
         scene.anchor(dashboard.artworkAgendaView(),57,907,412,1290);
         View character=new View(this);character.setFocusable(true);character.setContentDescription("Open Pocket Mikan or Mikan Web");
         character.setOnClickListener(v->openMikan());scene.anchor(character,508,225,810,1400);
@@ -1623,6 +1626,7 @@ public class HomeActivity extends Activity {
                 widgetSetting(body,"Tasks & reminders","tasksPage",0);
                 settingsUi.heading(body,"TASKS");
                 settingsUi.toggle(body,"Paginate tasks widget","Use previous/next task pages instead of a continuous list",tasks.paginated(),on->{tasks.setPaginated(on);showSettings();});
+                settingsUi.row(body,"Idea Dump connection",workshopTasks.connected()?"Connected · syncs in Workshop":"Connect Beholder for Workshop tasks",()->workshopTasks.connection(this::showSettings));
                 settingsUi.row(body,"Manage local tasks","Add, edit or complete tasks",tasks::manage);
                 break;
             case W_BRIEFING:
@@ -2125,6 +2129,10 @@ public class HomeActivity extends Activity {
     private void confirmNativeRemoval(NativeWidgets.Entry entry){
         new AlertDialog.Builder(this).setTitle("Remove Android widget?").setMessage("Removes this widget from Mikan Home, not the app.").setNegativeButton("Cancel",null).setPositiveButton("Remove",(dd,j)->{if(editingMixed&&mixedScroll!=null)mixedScrollY=mixedScroll.getScrollY();nativeWidgets.remove(entry.id);refreshScreen();}).show();
     }
+    private View tasksWidget(){
+        boolean workshop=homePage>0&&("Workshop".equalsIgnoreCase(pageLabel(homePage))||(prefs.getBoolean("houseArtworkWorkshop",false)&&widgetPage("agendaPage")==homePage+1));
+        return workshop?workshopTasks.view(false):tasks.view();
+    }
     private View buildMixedWidget(String key,boolean compact){
         switch(key){
             case "clockPage":
@@ -2139,7 +2147,7 @@ public class HomeActivity extends Activity {
             case "musicPage":music=new MusicPanel(this,compact);widgetLink(music.view(),"Open music app",()->openWidgetApp("music"));return music.view();
             case "agendaPage":return dashboard.agendaView(true);
             case "devicePage":return deviceWidget();
-            case "tasksPage":return tasks.view();
+            case "tasksPage":return tasksWidget();
             case "briefingPage":return briefing.view();
             case "contactsPage":return contacts.view(compact);
             case "feastPage":return feast.view();
@@ -2606,6 +2614,7 @@ public class HomeActivity extends Activity {
         if(!drawer&&!settings&&!driveVisible&&!editingHome&&!editingMixed)feast.tick(widgetHere("feastPage",0)||(mikanCard!=null&&prefs.getBoolean("mikanRemarks",true)&&prefs.getBoolean("mikanFeastHints",false)));
         if(!drawer&&!settings&&!driveVisible&&!editingHome&&!editingMixed)cinema.tick(widgetHere("cinemaPage",0)||(mikanCard!=null&&prefs.getBoolean("mikanRemarks",true)&&prefs.getBoolean("mikanCinemaHints",false)));
         if(!drawer&&!settings&&!driveVisible&&!editingHome&&!editingMixed)beholder.tick(widgetHere("beholderPage",0)||(mikanCard!=null&&prefs.getBoolean("mikanRemarks",true)&&prefs.getBoolean("mikanBeholderHints",false)));
+        if(!drawer&&!settings&&!driveVisible&&!editingHome&&!editingMixed)workshopTasks.tick();
         boolean hints=mikanCard!=null&&MikanRemarks.notificationHintsEnabled(prefs);
         boolean access=(prefs.getBoolean("badges",false)||hints)&&LauncherNotifications.allowed(this);
         boolean enabled=prefs.getBoolean("badges",false)&&access;

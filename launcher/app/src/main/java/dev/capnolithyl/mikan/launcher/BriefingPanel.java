@@ -31,7 +31,7 @@ final class BriefingPanel {
     private String cloudStatus="";
     private static final int INK=0xff49230e,FADED_INK=0xff6c3b20;
     BriefingPanel(Activity activity,SharedPreferences prefs,DashboardCards dashboard,TaskPanel tasks,Runnable notificationAccess){
-        this.activity=activity;this.prefs=prefs;this.dashboard=dashboard;this.tasks=tasks;this.notificationAccess=notificationAccess;cloud=new BeholderClient(prefs,true);
+        this.activity=activity;this.prefs=prefs;this.dashboard=dashboard;this.tasks=tasks;this.notificationAccess=notificationAccess;cloud=new BeholderClient(prefs,BeholderClient.Scope.BRIEFING);
     }
     void detach(){date=greeting=weather=calendar=taskText=notifications=encouragement=null;}
     void close(){closed=true;detach();worker.shutdownNow();}

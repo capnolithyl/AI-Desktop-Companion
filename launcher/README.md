@@ -1,5 +1,13 @@
 # Mikan Launcher
 
+## v1.20.0 — Workshop tasks from Idea Dump
+
+Workshop reads explicit `*.task.md` files from Idea Dump through Beholder. Browse categories and projects, or open Inbox. Project names come from their README headings. Task rows show Open, In progress, or Done and an optional due date. Tap a task to open its source in GitHub. The illustrated Workshop and the classic Workshop room support the same sync.
+
+Connect once in Settings > Widgets > Tasks & reminders > Idea Dump connection. Beholder needs a read-only GitHub token scoped to the selected repository. The launcher stores a separate encrypted Beholder credential and keeps the last good task snapshot in app-private storage. Workshop checks on entry or resume when due and every minute while visible. The menu offers Sync now and opens the local task manager. Chronomancer still handles timed reminders.
+
+No new Android permission or dependency. APK CI and on-device sync, scrolling, and offline recovery are pending.
+
 ## v1.19.0 — Cloud briefing remarks
 
 Optional scoped cloud note in the existing Briefing footer. Connect in Widgets > Daily briefing > Cloud Mikan remark using the private NAS URL and access key once; a distinct encrypted scoped credential is stored, never the owner key. Only time-of-day, task urgency and remaining-calendar categories leave the phone. Local factual rows and deterministic fallback remain; tap note for full text and source/timestamp. Visible foreground polling at most once per minute, NAS admits at most one provider batch every four hours, retains last good note for 24h. Requires NAS 0.9.85. No new dependencies or permissions. CI and device/provider validation pending.
