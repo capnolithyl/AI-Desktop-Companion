@@ -42,7 +42,7 @@ final class WorkshopTasksPanel {
     private LinearLayout card;
     private TextView syncLabel;
     private String category = "", project = "", status = "";
-    private boolean busy, closed, artwork;
+    private boolean busy, closed, artwork, showingIdeas;
     private long nextRefresh;
 
     WorkshopTasksPanel(Activity activity, SharedPreferences prefs, Runnable localTasks) {
@@ -107,7 +107,7 @@ final class WorkshopTasksPanel {
     }
 
     private static boolean sameContent(JSONObject a, JSONObject b) {
-        for (String key : new String[]{"categories", "projects", "tasks"}) {
+        for (String key : new String[]{"categories", "projects", "tasks", "ideas"}) {
             if (!a.optString(key).equals(b.optString(key))) return false;
         }
         return true;
@@ -177,8 +177,9 @@ final class WorkshopTasksPanel {
         int scroll = resetScroll ? 0 : WidgetBody.position(card);
         card.removeAllViews();
         JSONObject selectedProject = find("projects", project);
-        JSONObject selectedCategory = find("categories", category);
         if (selectedProject == null) project = "";
+        else category = selectedProject.optString("category");
+        JSONObject selectedCategory = find("categories", category);
         if (selectedCategory == null) category = "";
 
         LinearLayout header = new LinearLayout(activity);
@@ -205,10 +206,16 @@ final class WorkshopTasksPanel {
         options.setOnClickListener(v -> options(options));
         header.addView(options);
         card.addView(header);
+        LinearLayout tabs = new LinearLayout(activity);
+        tabs.addView(tab("Tasks", false), new LinearLayout.LayoutParams(0, -2, 1));
+        tabs.addView(tab("Ideas", true), new LinearLayout.LayoutParams(0, -2, 1));
+        card.addView(tabs);
 
         if (snapshot == null) {
-            card.addView(label(connected() ? "Waiting for the first sync." : "Connect Beholder to sync Workshop tasks.", 12, MUTED, false));
+            card.addView(label(connected() ? "Waiting for the first sync." : "Connect Beholder to sync Idea Dump.", 12, MUTED, false));
             if (!connected()) card.addView(button("Connect", () -> connection(() -> {})));
+        } else if (showingIdeas && snapshot.optJSONArray("ideas") == null) {
+            card.addView(label("Sync with the updated Beholder service to see ideas.", 12, MUTED, false));
         } else if (!project.isEmpty()) {
             boolean hasSubprojects = false;
             for (JSONObject child : items("projects")) {
@@ -218,15 +225,14 @@ final class WorkshopTasksPanel {
                 }
             }
             int count = 0;
-            for (JSONObject task : items("tasks")) {
-                if (!project.equals(task.optString("project"))) continue;
-                String state = task.optString("status");
-                String due = task.isNull("due") ? "" : " · Due " + task.optString("due");
-                row(task.optString("title"), ("done".equals(state) ? "Done" : "in-progress".equals(state) ? "In progress" : "Open") + due,
-                    () -> open(task.optString("url")));
+            for (JSONObject entry : items(showingIdeas ? "ideas" : "tasks")) {
+                if (!project.equals(entry.optString("project"))) continue;
+                row(entry.optString("title"), showingIdeas ? "" : taskDetail(entry), () -> open(entry.optString("url")));
                 count++;
             }
-            if (count == 0 && !hasSubprojects) card.addView(label("No tasks in this project.", 12, MUTED, false));
+            if (count == 0 && !hasSubprojects) {
+                card.addView(label(showingIdeas ? "No ideas in this project." : "No tasks in this project.", 12, MUTED, false));
+            }
             if (selectedProject != null) card.addView(button("Open on GitHub ↗", () -> open(selectedProject.optString("url"))));
         } else if (!category.isEmpty()) {
             for (JSONObject item : items("projects")) {
@@ -239,16 +245,36 @@ final class WorkshopTasksPanel {
                 row(item.optString("name") + "  ›", "", () -> { category = item.optString("id"); render(true); });
             }
         }
-        WidgetBody.wrap(card, 1, 0, scroll, false);
+        WidgetBody.wrap(card, 2, 0, scroll, false);
+    }
+
+    private TextView tab(String title, boolean ideas) {
+        TextView tab = button(title, () -> {
+            if (showingIdeas == ideas) return;
+            showingIdeas = ideas;
+            render(true);
+        });
+        boolean selected = showingIdeas == ideas;
+        tab.setSelected(selected);
+        tab.setTextColor(selected ? CREAM : MUTED);
+        if (selected) tab.setBackground(MikanTheme.panel(activity, 8));
+        return tab;
+    }
+
+    private static String taskDetail(JSONObject task) {
+        String state = task.optString("status");
+        String due = task.isNull("due") ? "" : " · Due " + task.optString("due");
+        return ("done".equals(state) ? "Done" : "in-progress".equals(state) ? "In progress" : "Open") + due;
     }
 
     private void folder(JSONObject item) {
         String id = item.optString("id");
         int count = 0;
-        for (JSONObject task : items("tasks")) {
-            if (id.equals(task.optString("project")) && !"done".equals(task.optString("status"))) count++;
+        for (JSONObject entry : items(showingIdeas ? "ideas" : "tasks")) {
+            if (id.equals(entry.optString("project")) && !"done".equals(entry.optString("status"))) count++;
         }
-        row(item.optString("name") + "  ›", count + " open", () -> { project = id; render(true); });
+        String detail = showingIdeas ? count + (count == 1 ? " idea" : " ideas") : count + " open";
+        row(item.optString("name") + "  ›", detail, () -> { project = id; render(true); });
     }
 
     private List<JSONObject> items(String key) {

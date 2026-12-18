@@ -1,5 +1,11 @@
 # Mikan Launcher
 
+## v1.21.0 — Workshop Ideas tab
+
+Switch between Tasks and Ideas inside the same Workshop widget. Tasks show explicit `*.task.md` files and their status. Ideas show ordinary Markdown notes with their heading or filename as the title. Both tabs use the same Inbox and project folders, and switching tabs keeps the current folder. Tap a row to open its source on GitHub.
+
+Both tabs use the existing minute refresh, credential, and offline cache. The Ideas tab needs Beholder 0.9.88. Tasks remain available with the earlier Workshop snapshot. No new permissions or settings. Verify the tab layout on the phone in both Workshop renderers.
+
 ## v1.20.1 — Workshop tasks from Idea Dump
 
 Workshop reads explicit `*.task.md` files from Idea Dump through Beholder. Browse categories, projects, and subprojects, or open Inbox. Project names come from their README headings. Task rows show Open, In progress, or Done and an optional due date. Tap a task to open its source in GitHub. The illustrated Workshop and the classic Workshop room support the same sync.

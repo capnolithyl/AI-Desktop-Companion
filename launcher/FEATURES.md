@@ -1,6 +1,6 @@
 # Mikan Launcher — living feature reference
 
-**Source baseline:** v1.20.1 (versionCode 120), Workshop tasks, 2026-12-17.
+**Source baseline:** v1.21.0 (versionCode 121), Workshop Ideas, 2026-12-17.
 **Development:** [PR #117](https://github.com/capnolithyl/AI-Desktop-Companion/pull/117), branch `feature/mikan-launcher-v01`. Check current branch and Gradle version before changing this document.
 **Purpose:** a free, personal, offline-first Android launcher inspired by the Mikan OS home-screen mockup. Separate from Pocket Mikan, desktop Mikan and the NAS. This document tracks the launcher only.
 
@@ -11,6 +11,12 @@
 - **Planned:** not implemented. Design targets are not current features.
 
 Build success, release publication, installation and individual feature verification are distinct. Do not promote a status without evidence.
+
+## v1.21.0 — Workshop Ideas tab
+
+Switch between Tasks and Ideas inside the same Workshop widget. Tasks show explicit `*.task.md` files and their status. Ideas show ordinary Markdown notes with their heading or filename as the title. Both tabs use the same Inbox and project folders, and switching tabs keeps the current folder. Tap a row to open its source on GitHub.
+
+Both tabs use the existing minute refresh, credential, and offline cache. The Ideas tab needs Beholder 0.9.88. Tasks remain available with the earlier Workshop snapshot. No new permissions or settings. Verify the tab layout on the phone in both Workshop renderers.
 
 ## v1.20.1 — Workshop tasks from Idea Dump
 
@@ -278,7 +284,8 @@ Weather card also exposes refresh, city, units and clear location. No full-scree
 
 ## 6. Release history
 
-- v1.20.1 (120): Read-only Workshop task sync through Beholder; APK CI and phone validation pending.
+- v1.21.0 (121): Tasks and Ideas tabs share the Workshop folders, sync and offline cache. Phone validation pending.
+- v1.20.1 (120): Read-only Workshop task sync through Beholder. Signed APK published. Phone validation pending.
 
 - v1.15.1 (113): Fix welcome banner text/background sizing; CI and device verification pending.
 
@@ -479,6 +486,8 @@ Weather card also exposes refresh, city, units and clear location. No full-scree
 - [ ] v1.0.8 verify charging shows system ETA or explicit unavailable state, including plugged-paused, full/unplugged, battery toggle, minute refresh and two-column layout. Compare stock Pixel estimate with Mikan if system API provides no value; exact cause not confirmed on device. Charge eligibility tests expanded; CI/device pending.
 
 ## 8. Roadmap (not implemented)
+
+Verify switching between Workshop ideas and tasks in Inbox and nested projects, including reconnecting from an older NAS and browsing cached ideas offline.
 
 Validate Workshop on Beholder and the phone using a new, edited, moved, and completed task. Check freshness and continued browsing offline. Widget edits are a possible follow-up.
 
