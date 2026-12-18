@@ -16,4 +16,4 @@ Dec 18 · 0.9.87-nas a7f8e92 verified by export. Hardware replay passed via Dung
 
 [PR #181](https://github.com/capnolithyl/AI-Desktop-Companion/pull/181) merged into preview at `5cc3e446`. On December 18, Beholder’s live UI showed v0.9.88-nas after the [preview publication](https://github.com/capnolithyl/AI-Desktop-Companion/actions/runs/50315407866) passed. Launcher 1.21.0 (121) is published. Owner confirmed live Workshop sync after configuring Beholder.
 
-Idea Atlas PR #182 merged into preview at b2518acd; 0.9.89-nas publication pending. NAS smoke CI passed. Standalone /atlas/ uses scoped Workshop key, hierarchical graph, filters and basic Markdown reader. Launcher unchanged. Next: verify published image, install, test browser login and note access, then polish graph.
+Idea Atlas #182 deployed on 0.9.89-nas: owner verified scoped login, 44 open tasks, six ideas and note retrieval. Hierarchical graph too cramped. #183 proposes 0.9.90 radial constellations, collision spacing, drag, focus, adaptive labels and stable camera. CI and browser verification pending. Next: merge after CI, publish, install and test navigation.
