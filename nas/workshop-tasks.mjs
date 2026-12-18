@@ -28,6 +28,7 @@ export function createWorkshopTasks({repository = "", branch = "main", token = "
   const api = "https://api.github.com/repos/" + repository;
   const headers = {Authorization: "Bearer " + token, Accept: "application/vnd.github+json",
     "X-GitHub-Api-Version": "2022-11-28"};
+  let notes = new Map();
   let snapshot = null, treeSha = null, etag = null, noteCache = new Map();
   let nextCheck = 0, pending = null, status = configured ? "ready" : "disabled";
 
@@ -52,7 +53,7 @@ export function createWorkshopTasks({repository = "", branch = "main", token = "
     const files = tree.tree.filter(file => file.type === "blob" && /^(100644|100755)$/.test(file.mode)
       && /^(?:inbox|projects\/[^/]+\/[^/]+)\/.+\.md$/i.test(file.path) && !/^inbox\/(?:.*\/)?README\.md$/i.test(file.path));
     if (files.length > MAX_FILES) throw Error("Workshop file limit exceeded");
-    const nextCache = new Map();
+    const nextCache = new Map(), nextNotes = new Map();
     async function readNote(file) {
       if (file.size > MAX_NOTE_BYTES) return "";
       if (!nextCache.has(file.sha)) {
@@ -97,10 +98,10 @@ export function createWorkshopTasks({repository = "", branch = "main", token = "
           const entry = {id: file.path, project, url};
           if (/\.task\.md$/i.test(file.path)) {
             const task = parseTask(markdown);
-            if (task) tasks.push({...task, ...entry});
+            if (task) { tasks.push({...task, ...entry}); nextNotes.set(file.path, markdown); }
           } else {
             const title = heading(markdown) || slugLabel(parts.at(-1).slice(0, -3)).slice(0, 160);
-            ideas.push({...entry, title});
+            ideas.push({...entry, title}); nextNotes.set(file.path, markdown);
           }
         }
       }));
@@ -118,12 +119,13 @@ export function createWorkshopTasks({repository = "", branch = "main", token = "
     };
     if (Buffer.byteLength(JSON.stringify(nextSnapshot)) > MAX_SNAPSHOT_BYTES) throw Error("Workshop snapshot too large");
     snapshot = nextSnapshot;
+    notes = nextNotes;
     treeSha = tree.sha;
     etag = response.headers.get("etag");
     noteCache = nextCache;
   }
 
-  return async function view() {
+  async function view() {
     if (configured && !pending && now() >= nextCheck) {
       nextCheck = now() + POLL_MS;
       pending = refresh().then(() => {
@@ -133,5 +135,7 @@ export function createWorkshopTasks({repository = "", branch = "main", token = "
     }
     await pending;
     return {schema: 1, status, snapshot};
-  };
+  }
+  view.note = async id => { await view(); return notes.get(id) ?? null; };
+  return view;
 }
