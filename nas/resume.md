@@ -14,6 +14,6 @@ Dec 18 · 0.9.87-nas a7f8e92 verified by export. Hardware replay passed via Dung
 
 ## Workshop backend
 
-[PR #181](https://github.com/capnolithyl/AI-Desktop-Companion/pull/181) merged into preview at `5cc3e446`. Its smoke checks passed. On December 18, Beholder's Software Updates page showed 0.9.87-nas installed on the preview channel. A manual check completed before the new image was published. The [0.9.88 preview publication](https://github.com/capnolithyl/AI-Desktop-Companion/actions/runs/50314012805) was queued behind another build. The phone's [Launcher 1.21.0 build 121](https://github.com/capnolithyl/AI-Desktop-Companion/releases/tag/launcher-build-121) is published.
+[PR #181](https://github.com/capnolithyl/AI-Desktop-Companion/pull/181) merged into preview at `5cc3e446`. On December 18, Beholder’s live UI showed v0.9.88-nas after the [preview publication](https://github.com/capnolithyl/AI-Desktop-Companion/actions/runs/50315407866) passed. Launcher 1.21.0 (121) is published. Phone installation, Idea Dump credential configuration, and live Workshop sync are unverified.
 
-After publication, verify 0.9.88-nas is installed and both Workshop tabs populate. If needed, configure the repository and Contents read-only token in Beholder's private environment, then connect from Launcher Settings > Widgets > Tasks & reminders. See `nas/README.md` and the [Workshop card](https://trello.com/c/CkkuAZSP). Phone installation and live sync are unverified.
+If the app is disconnected, confirm the private repo and read-only token in Beholder’s environment and connect from Settings > Widgets > Tasks & reminders. Verify both tabs in Workshop and confirm the last sync time.
