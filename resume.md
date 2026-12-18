@@ -12,7 +12,7 @@ Read [AGENTS.md](AGENTS.md) and the checkpoint for the component you are continu
 
 ## Shared priorities and dependencies
 
-- Continue Hindsight diagnosis on Beholder. Hardware replay passed via Dungeon. Both target facts exist. Prioritize semantic recall comparison and review conflicting observations. Keep the current personality.
+- Continue Hindsight diagnosis on Beholder. Hardware replay passed via Dungeon. Both target facts exist. Baseline semantic recall before cleanup. Check capture freshness separately. Keep the current personality.
 - Workshop Ideas needs both the matching Launcher build and the Beholder API. Verify installation and phone sync using the two component checkpoints.
 - Keep Phylactery backup and recovery work independent. Use the Trello roadmap for current priorities.
 
