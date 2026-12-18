@@ -22,6 +22,8 @@ import java.time.Instant;
 import java.time.ZoneId;
 import java.time.format.DateTimeFormatter;
 import java.time.format.FormatStyle;
+import java.util.ArrayList;
+import java.util.List;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 
@@ -183,7 +185,7 @@ final class WorkshopTasksPanel {
         header.setGravity(Gravity.CENTER_VERTICAL);
         if (!project.isEmpty() || !category.isEmpty()) {
             TextView back = button("‹", () -> {
-                if (!project.isEmpty()) project = "";
+                if (selectedProject != null) project = selectedProject.optString("parent");
                 else category = "";
                 render(true);
             });
@@ -208,6 +210,13 @@ final class WorkshopTasksPanel {
             card.addView(label(connected() ? "Waiting for the first sync." : "Connect Beholder to sync Workshop tasks.", 12, MUTED, false));
             if (!connected()) card.addView(button("Connect", () -> connection(() -> {})));
         } else if (!project.isEmpty()) {
+            boolean hasSubprojects = false;
+            for (JSONObject child : items("projects")) {
+                if (project.equals(child.optString("parent"))) {
+                    folder(child);
+                    hasSubprojects = true;
+                }
+            }
             int count = 0;
             for (JSONObject task : items("tasks")) {
                 if (!project.equals(task.optString("project"))) continue;
@@ -217,11 +226,11 @@ final class WorkshopTasksPanel {
                     () -> open(task.optString("url")));
                 count++;
             }
-            if (count == 0) card.addView(label("No tasks in this project.", 12, MUTED, false));
+            if (count == 0 && !hasSubprojects) card.addView(label("No tasks in this project.", 12, MUTED, false));
             if (selectedProject != null) card.addView(button("Open on GitHub ↗", () -> open(selectedProject.optString("url"))));
         } else if (!category.isEmpty()) {
             for (JSONObject item : items("projects")) {
-                if (category.equals(item.optString("category"))) folder(item);
+                if (category.equals(item.optString("category")) && item.optString("parent").isEmpty()) folder(item);
             }
         } else {
             JSONObject inbox = find("projects", "inbox");
@@ -242,8 +251,8 @@ final class WorkshopTasksPanel {
         row(item.optString("name") + "  ›", count + " open", () -> { project = id; render(true); });
     }
 
-    private java.util.List<JSONObject> items(String key) {
-        java.util.List<JSONObject> values = new java.util.ArrayList<>();
+    private List<JSONObject> items(String key) {
+        List<JSONObject> values = new ArrayList<>();
         JSONArray array = snapshot == null ? null : snapshot.optJSONArray(key);
         if (array != null) for (int i = 0; i < array.length(); i++) {
             JSONObject item = array.optJSONObject(i);

@@ -1,6 +1,6 @@
 # Mikan Launcher — living feature reference
 
-**Source baseline:** v1.20.0 (versionCode 119), Workshop tasks, 2026-12-17.
+**Source baseline:** v1.20.1 (versionCode 120), Workshop tasks, 2026-12-17.
 **Development:** [PR #117](https://github.com/capnolithyl/AI-Desktop-Companion/pull/117), branch `feature/mikan-launcher-v01`. Check current branch and Gradle version before changing this document.
 **Purpose:** a free, personal, offline-first Android launcher inspired by the Mikan OS home-screen mockup. Separate from Pocket Mikan, desktop Mikan and the NAS. This document tracks the launcher only.
 
@@ -12,9 +12,9 @@
 
 Build success, release publication, installation and individual feature verification are distinct. Do not promote a status without evidence.
 
-## v1.20.0 — Workshop tasks from Idea Dump
+## v1.20.1 — Workshop tasks from Idea Dump
 
-Workshop reads explicit `*.task.md` files from Idea Dump through Beholder. Browse categories and projects, or open Inbox. Project names come from their README headings. Task rows show Open, In progress, or Done and an optional due date. Tap a task to open its source in GitHub. The illustrated Workshop and the classic Workshop room support the same sync.
+Workshop reads explicit `*.task.md` files from Idea Dump through Beholder. Browse categories, projects, and subprojects, or open Inbox. Project names come from their README headings. Task rows show Open, In progress, or Done and an optional due date. Tap a task to open its source in GitHub. The illustrated Workshop and the classic Workshop room support the same sync.
 
 Connect once in Settings > Widgets > Tasks & reminders > Idea Dump connection. Beholder needs a read-only GitHub token scoped to the selected repository. The launcher stores a separate encrypted Beholder credential and keeps the last good task snapshot in app-private storage. Workshop checks on entry or resume when due and every minute while visible. The menu offers Sync now and opens the local task manager. Chronomancer still handles timed reminders.
 
@@ -278,7 +278,7 @@ Weather card also exposes refresh, city, units and clear location. No full-scree
 
 ## 6. Release history
 
-- v1.20.0 (119): Read-only Workshop task sync through Beholder; APK CI and phone validation pending.
+- v1.20.1 (120): Read-only Workshop task sync through Beholder; APK CI and phone validation pending.
 
 - v1.15.1 (113): Fix welcome banner text/background sizing; CI and device verification pending.
 
