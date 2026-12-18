@@ -143,6 +143,16 @@ export function makeServer({store,config,key,musicCatalogFile="/data/music-libra
       if (req.method==="GET" && path==="/style.css") return serveFile(res,join(ROOT,"public/style.css"),"text/css; charset=utf-8");
       if (req.method==="GET" && path==="/avatar.webp") return serveFile(res,join(ROOT,"assets/mikan-chat-avatar.webp"),"image/webp");
       if (req.method==="GET" && path==="/api/health") return json(res,200,{ok:true,service:"mikan-nas",maintenance:maintenance(),idle:!unavailable()&&activeWrites===0});
+      if(req.method==="GET" && (path==="/atlas"||path==="/atlas/")) return serveFile(res,join(ROOT,"public/atlas/index.html"),TYPES[".html"]);
+      if(req.method==="GET" && path==="/atlas/app.js") return serveFile(res,join(ROOT,"public/atlas/app.js"),TYPES[".js"]);
+      if(req.method==="GET" && path==="/atlas/style.css") return serveFile(res,join(ROOT,"public/atlas/style.css"),TYPES[".css"]);
+      if(path==="/api/workshop/note"){
+        if(!safeEqual(req.headers.authorization?.replace(/^Bearer /i,""),workshopKey))return json(res,401,{error:"Workshop authorization required"});
+        if(req.method!=="GET")return json(res,405,{error:"Workshop notes are read-only"});
+        const id=new URL(req.url,"http://localhost").searchParams.get("id");
+        const markdown=await workshopTasks.note(id);
+        return markdown===null?json(res,404,{error:"Note not found"}):json(res,200,{markdown});
+      }
       if(path==="/api/workshop/tasks"){
         if(!safeEqual(req.headers.authorization?.replace(/^Bearer /i,""),workshopKey))return json(res,401,{error:"Workshop authorization required"});
         if(req.method!=="GET")return json(res,405,{error:"Workshop tasks are read-only"});
