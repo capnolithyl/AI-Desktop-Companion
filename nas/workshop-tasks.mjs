@@ -55,7 +55,7 @@ export function createWorkshopTasks({repository = "", branch = "main", token = "
     if (files.length > MAX_FILES) throw Error("Workshop file limit exceeded");
     const nextCache = new Map(), nextNotes = new Map();
     async function readNote(file) {
-      if (file.size > MAX_NOTE_BYTES) return "";
+      if (file.size > MAX_NOTE_BYTES) return null;
       if (!nextCache.has(file.sha)) {
         const value = noteCache.get(file.sha) ?? (async () => {
           if (!/^[a-f0-9]{40}$/.test(file.sha)) throw Error("Invalid blob ID");
@@ -86,6 +86,7 @@ export function createWorkshopTasks({repository = "", branch = "main", token = "
       await Promise.all(files.slice(i, i + 8).map(async file => {
         const parts = file.path.split("/");
         const markdown = await readNote(file);
+        if (markdown === null) return;
         const url = "https://github.com/" + repository + "/blob/" + encodeURIComponent(branch)
           + "/" + parts.map(encodeURIComponent).join("/");
         if (/^readme\.md$/i.test(parts[parts.length - 1])) {
