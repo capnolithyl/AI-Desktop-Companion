@@ -1,10 +1,10 @@
 # Mikan checkpoint · 2026-12-17
 
-## Workshop task sync
+## Workshop Tasks and Ideas
 
-Launcher v1.20.1 source is on [PR #117](https://github.com/capnolithyl/AI-Desktop-Companion/pull/117) at `e3a8f6d`. Beholder 0.9.87 source is in [PR #180](https://github.com/capnolithyl/AI-Desktop-Companion/pull/180) at `5d93b7b`, targeting preview. All 306 NAS tests passed locally. [APK CI](https://github.com/capnolithyl/AI-Desktop-Companion/actions/runs/50202678829) and [NAS smoke CI](https://github.com/capnolithyl/AI-Desktop-Companion/actions/runs/50202688341) passed. [Launcher build 120](https://github.com/capnolithyl/AI-Desktop-Companion/releases/tag/launcher-build-120) is published. Deployment, phone installation and live private sync are unverified.
+Launcher v1.21.0 (121) adds Tasks and Ideas tabs on [PR #117](https://github.com/capnolithyl/AI-Desktop-Companion/pull/117) at `abe6605`. Beholder 0.9.88 is in [PR #181](https://github.com/capnolithyl/AI-Desktop-Companion/pull/181) at `a382a11`, targeting preview. Five focused Workshop tests passed locally. Track [APK CI](https://github.com/capnolithyl/AI-Desktop-Companion/actions/runs/50207884360) and [NAS smoke CI](https://github.com/capnolithyl/AI-Desktop-Companion/actions/runs/50207913895). Previous backend PR #180 merged. The last owner-verified Beholder install is still 0.9.86.
 
-Workshop reads explicit `*.task.md` files via Beholder every minute while visible, groups by the closest project README, and caches the last good snapshot. After preview is built and deployed, configure the repository and its fine-grained Contents read token in Beholder's private environment using `nas/README.md`. Connect in Launcher Settings > Widgets > Tasks & reminders > Idea Dump connection. Verify add, move, complete, timestamp and offline cache on the phone. See `nas/workshop-tasks.mjs` and the [task card](https://trello.com/c/CkkuAZSP). Local tasks and Chronomancer are independent.
+Both tabs keep the current Inbox/project folder, refresh through the same scoped endpoint each minute while visible, and cache the last good snapshot. Tasks are explicit `*.task.md` files. Ideas are ordinary project or Inbox Markdown notes. Both navigate to GitHub. Older snapshots still serve Tasks. To enable Ideas, deploy the NAS preview update, confirm the repo/token in Beholder's private environment, and install Launcher build 121. Verify same-folder tab switching, promoting an idea, and offline recovery on the phone. See `nas/workshop-tasks.mjs`, `nas/README.md`, and the [task card](https://trello.com/c/CkkuAZSP).
 
 ## Hindsight recall diagnostics
 
