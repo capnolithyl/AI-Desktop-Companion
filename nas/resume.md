@@ -1,17 +1,21 @@
-# Beholder and Pocket Mikan checkpoint · 2026-12-18
+# Beholder and Pocket Mikan checkpoint · 2026-12-19
 
 [Master checkpoint](https://github.com/capnolithyl/AI-Desktop-Companion/blob/main/resume.md)
 
-## Hindsight recall diagnostics
+## Obsidian first
 
-Dec 18 · [Brain Lab 2.0](https://github.com/capnolithyl/AI-Desktop-Companion/pull/179) uses ordinary chat and intercepts writes. Original eight scenarios / eleven turns match `src/web/brain-prompts.ts`. On 0.9.86 two of five lookups timed out. Qwen 4 via Strata preserved voice and corrections. Hardware replay on 0.9.87 passed via Dungeon after Hindsight missed. Research freshness remains unverified.
+Dec 19 decision · Evaluate original approved Dungeon Markdown with Foundations, personality and current chat before spending more time tuning Hindsight. No reset, migration or changes to live banks. Last verified live version 0.9.91-nas, local Qwen 4 via Strata. Research freshness remains unverified.
 
-- Verified 0.9.91-nas in the live UI. Ten sequential local semantic probes. The original hardware question returned seven unrelated catalogue rows twice (7.485 / 8.096 s). Qwen's exact proposed wording ranked a mixed hardware observation first and a conflicting summary second twice (8.129 / 8.992 s). Original food prompt timed out at 10.004 s, succeeded on retry. Nine successes took 7.485–9.714 s.
-- `nas/turn.mjs` deliberately substitutes bounded owner text for generated search terms in private Foundation chat. Protect this privacy boundary. `nas/hindsight.mjs` prefers observations and has a ten-second deadline. No prompt, model, capture or ranking changes.
-- General capture enabled, private Foundation owner capture disabled on host. Fourteen recent skips follow Foundation activity. Last confirmed retain Dec 3. Verify the extraction destination before considering private learning. A local chat provider alone is insufficient.
-- New database snapshots passed checksums. SQLite integrity passed. First isolated PostgreSQL init failed. Retried with explicit libraries and revised initialization. Restored both banks (886 / 46) offline. Ten uncertain items span five batches. Two owner messages have exact fact links. Seven owner and one character item remain uncorroborated. Never replay blindly.
-- Private review matched all 96 excerpts across 25 summaries. Original chat disproves a derived hardware claim. 59 observations cite summaries. Preserve evidence. Drafts split 240 bulk interests from five favorites and 19 other items. No live migration.
-- Measured exact cosine ranks on the restored snapshot. Excluding 240 catalogue sources and 207 linked observations left all five targets unchanged. Also holding out summary evidence moved the clean hardware fact from fourth to first and the food observation from third to first. Similarity alone cannot explain final recall. Compare the original against an isolated copy holding out only 25 summaries and 59 linked observations (802 rows left). Trace candidates, reranking and final context before any migration. Replay the original Brain Lab scenarios. See [recall](https://trello.com/c/crqdt3YR) and [auditor](https://trello.com/c/4cjEB9xk).
+[PR #185](https://github.com/capnolithyl/AI-Desktop-Companion/pull/185) targets preview 0.9.92-nas. Local NAS build, 309 NAS and 212 brain tests passed. Tests with simulated model calls verified shared tools, persistence and fail-closed behavior. Chromium smoke test confirmed ten chats, twelve turns, JSON note metadata and switching back to Hindsight. Live recall and latency are unmeasured.
+
+1. Check merge, preview publication and installed version. With local inference, Foundations, whole Markdown and Web research Off, enable **Memory engine & dreaming → Use Obsidian only**. Chat and Brain Lab pause Hindsight, indexed fallback, SQLite recall, learning, imports, audits and dreams. Switching off restores previous settings.
+2. Brain Lab 2.0 → Run Obsidian baseline, private search unchecked. Ten fresh chats, twelve sequential turns. Keep the JSON report private. Separate context already present in Foundations from retrieved files. Check missing documentation, selection misses, bad interpretations, uncertainty, unnecessary calls, first text, total and file times, bytes and available tokens. No automatic grading. See `src/web/brain-prompts.ts`, `nas/dungeon-files.mjs`, `nas/server.mjs`, [Lab](https://trello.com/c/YPCt3BuU) and [Dungeon](https://trello.com/c/reHTeOm2).
+
+## Parked Hindsight work
+
+- Original hardware wording returned unrelated items twice. Model wording found mixed evidence. Nine successful probes took 7.485–9.714 s, one timed out. Preserve the owner-text privacy boundary in `nas/turn.mjs`.
+- Verified offline restores of both banks. Ten uncertain items, two exact links, eight uncorroborated. Never replay blindly. Private owner capture off. Verify extraction destination before private learning.
+- All 96 summary quotes matched, yet one inferred claim was wrong. Catalogue exclusion did not improve five vector ranks. Excluding summaries too helped. If revisiting, isolate summaries alone and trace reranking. [Recall](https://trello.com/c/crqdt3YR) · [Auditor](https://trello.com/c/4cjEB9xk).
 
 ## Workshop backend
 
