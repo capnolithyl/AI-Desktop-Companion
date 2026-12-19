@@ -1,4 +1,4 @@
-# Mikan master checkpoint · 2026-12-18
+# Mikan master checkpoint · 2026-12-19
 
 Read [AGENTS.md](AGENTS.md) and the checkpoint for the component you are continuing. This index tracks shared priorities and dependencies. Each component keeps its own verified state, failures and next steps.
 
@@ -12,7 +12,7 @@ Read [AGENTS.md](AGENTS.md) and the checkpoint for the component you are continu
 
 ## Shared priorities and dependencies
 
-- Hindsight cleanup on Beholder. The two database backups passed an isolated restore. Private Foundation capture is off. The model’s proposed wording retrieved the target that conversational wording missed. Catalogue removal alone left five vector ranks unchanged. Next compare a summaries-only holdout in isolated Hindsight and trace where the correct candidate disappears before making live changes. See the [NAS checkpoint](https://github.com/capnolithyl/AI-Desktop-Companion/blob/preview/nas/resume.md). Keep the current personality.
+- Baseline Mikan with Obsidian first. [PR #185](https://github.com/capnolithyl/AI-Desktop-Companion/pull/185) targets preview, 0.9.92-nas. Last verified live version is 0.9.91. Keep personality, Foundations and current chat. Use original approved Markdown, pause conversational memory and learning, and preserve both banks. After install run the 10 Brain Lab scenarios. Measure note selection, answer quality, latency and cost in calls and tokens before deciding whether Hindsight adds value. [NAS checkpoint](https://github.com/capnolithyl/AI-Desktop-Companion/blob/preview/nas/resume.md).
 - Workshop Ideas needs both the matching Launcher build and the Beholder API. Verify installation and phone sync using the two component checkpoints.
 - Keep Phylactery backup and recovery work independent. Use the Trello roadmap for current priorities.
 
