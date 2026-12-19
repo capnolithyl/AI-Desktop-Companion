@@ -154,3 +154,90 @@ test("filesystem errors are sanitized and distinguish permissions from quota",as
     assert.doesNotMatch(JSON.stringify(events),/PRIVATE_HOST_PATH/);
   }finally{store.db.close();}
 });
+
+import {makeServer} from "../server.mjs";
+import {providerSettings} from "../provider-settings.mjs";
+import {createHindsight} from "../hindsight.mjs";
+import {obsidianBaseline,pack,parsePack,runQueue} from "../../src/web/brain-prompts.ts";
+
+test("Obsidian baseline round-trips with separate chats and sequential follow-ups",async()=>{
+  const tests=parsePack(JSON.stringify(pack(obsidianBaseline)));
+  assert.deepEqual(tests,obsidianBaseline);
+  const sent=[];
+  await runQueue(tests,()=>false,async()=>String(sent.push([])),async(id,test,i,last)=>{
+    assert.equal(last,i?String(i):null);
+    sent[Number(id)-1].push(test.turns[i]);
+    return String(i+1);
+  });
+  assert.equal(sent.length,10);
+  assert.equal(sent.flat().length,12);
+  assert.deepEqual(sent,tests.map(t=>t.turns));
+});
+
+test("Obsidian only isolates both chat paths, survives restart and restores the previous engine",async()=>{
+  const store=openStore(":memory:"),key="x".repeat(40),dir=mkdtempSync(join(tmpdir(),"mikan-isolation-"));
+  let server,mode="off",unexpected=0;
+  const stop=()=>new Promise(resolve=>server.close(resolve));
+  const calls=[];
+  try{
+    const models=providerSettings({db:store.db,env:{MIKAN_INFERENCE_PROVIDER_LOCK:"custom",MIKAN_LOCAL_INFERENCE_BASE_URL:"https://mikan.example.ts.net/v1"}});
+    const hindsight=createHindsight({db:store.db,namespace:"local",foundationOwnerCapture:true});
+    hindsight.backend=()=>"local";
+    const forbidden=()=>{unexpected++;throw Error("Inactive memory path");};
+    hindsight.context=hindsight.enqueue=hindsight.tick=forbidden;
+    store.db.exec("UPDATE nas_hindsight_local_config SET mode='hindsight',capture=1,dreams=1");
+    const settings=hindsight.config();
+    store.addMemory("PRIVATE_SENTINEL");
+    writeFileSync(join(dir,"Beholder.md"),"# Beholder\nWhole file test.");
+    async function start(mounted){
+      server=makeServer({store,models,key,hindsight,research:{get:()=>mode,engine:()=>"native"},
+        foundationLoader:()=>({guardian:"G",keeper:"K",bytes:2}),foundationOwnerCapture:true,
+        dungeonSearch:forbidden,dungeonFiles:mounted?createDungeonFileSearch({root:dir,rootNotes:{}}):undefined,
+        generate:async args=>{
+          calls.push(args);
+          if(args.history.at(-1).role==="tool")return {content:"Found the note.",toolCalls:[]};
+          return {content:"",toolCalls:[{id:"one",type:"function",function:{name:"read_dungeon",arguments:'{"query":"Beholder"}'}}]};
+        }});
+      await new Promise(resolve=>server.listen(0,"127.0.0.1",resolve));
+    }
+    const request=(route,method="GET",body,token=key)=>fetch("http://127.0.0.1:"+server.address().port+"/api/"+route,
+      {method,headers:{authorization:"Bearer "+token,"content-type":"application/json"},body:JSON.stringify(body)});
+    const toggle=enabled=>request("obsidian-only","PUT",{enabled});
+    await start(true);
+    assert.equal((await request("obsidian-only","PUT",{enabled:true},"wrong")).status,401);
+    mode="auto";
+    assert.equal((await toggle(true)).status,409);
+    mode="off";
+    assert.equal((await (await toggle(true)).json()).obsidianOnly,true);
+    assert.equal((await request("hindsight/probe","POST",{})).status,409);
+    assert.equal((await request("research","PUT",{mode:"auto"})).status,409);
+    const normal=store.newConversation().id;
+    const send=conversationId=>request("chat","POST",{conversationId,text:"Tell me about Beholder"});
+    assert.match(await (await send(normal)).text(),/Found the note/);
+    assert.equal(store.messages(normal).at(-1).inference.memoryEngine,"obsidian");
+    const lab=await (await request("brain-lab/chat","POST",{})).json();
+    const stream=await (await send(lab.id)).text();
+    const report=JSON.parse(stream.match(/event: lab-report\ndata: (.*)/)[1]);
+    assert.equal(report.memoryMode,"obsidian");
+    assert.equal(report.captureSkipped,true);
+    assert.equal(report.dungeon.files[0].path,"Shared/Beholder.md");
+    assert.equal(calls.length,4);
+    for(const i of [0,2]){
+      assert.deepEqual(calls[i].agentTools.map(t=>t.function.name),["read_dungeon"]);
+      assert.match(JSON.stringify(calls[i+1].history),/Whole file test/);
+      assert.doesNotMatch(JSON.stringify([calls[i].system,calls[i+1].history]),/PRIVATE_SENTINEL/);
+    }
+    assert.equal(unexpected,0);
+    await stop();
+    await start(false);
+    assert.equal((await (await request("hindsight")).json()).obsidianOnly,true);
+    assert.equal((await send(normal)).status,409);
+    assert.equal((await (await toggle(false)).json()).obsidianOnly,false);
+    assert.equal((await toggle(true)).status,409);
+    assert.deepEqual(hindsight.config(),settings);
+    assert.match(JSON.stringify(store.listMemories()),/PRIVATE_SENTINEL/);
+  }finally{
+    if(server?.listening)await stop();
+    store.db.close();rmSync(dir,{recursive:true,force:true});
+  }
+});

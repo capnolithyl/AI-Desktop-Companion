@@ -1,11 +1,11 @@
 import {useEffect,useRef,useState} from "react";
 import type {NasClient,NasMessage,NasStatus,PrivateSearchApproval} from "./nas-client";
 import {saveNasJson} from "./nas-json-export";
-import {pack,parsePack,runQueue,starters,type Scenario} from "./brain-prompts";
+import {pack,parsePack,runQueue,starters,obsidianBaseline,type Scenario} from "./brain-prompts";
 import "./brain-lab.css";
 
 const storageKey="mikan.brain-prompts.v2";
-type Diagnostic={memoryAttempts:{source:string;eligible?:boolean;blocked:boolean;tool?:string;role?:string;validationFailed?:boolean}[];captureError?:boolean};
+type Diagnostic={memoryMode?:string;dungeon?:{files:{path:string;bytes:number}[]};memoryAttempts:{source:string;eligible?:boolean;blocked:boolean;tool?:string;role?:string;validationFailed?:boolean}[];captureError?:boolean};
 function captureSummary(data?:Diagnostic){
   if(!data)return "No diagnostics";
   if(data.captureError)return "Memory check failed";
@@ -72,6 +72,8 @@ export function NasBrainLab({client,models,busy}:{client:NasClient;models:NasSta
               report:value=>{step.diagnostics=value as Diagnostic;}
             });
           step.answer=answer;
+          if(queue===obsidianBaseline&&step.diagnostics&&step.diagnostics.memoryMode!=="obsidian")
+            throw Error("Memory mode changed. Restart the baseline in Obsidian only mode.");
           if(!step.diagnostics)throw Error("Missing diagnostic event. Check the Beholder version.");
           return answer.id;
         }catch(error){step.error=String(error);throw error;}
@@ -89,8 +91,12 @@ export function NasBrainLab({client,models,busy}:{client:NasClient;models:NasSta
     <section>
       <h2>Brain Lab 2.0</h2>
       <small>{models.provider} · {models.model}</small>
-      <p>Each test starts a fresh chat. Follow-ups run in order. Mikan can read real memories. Memory captures and note drafts are recorded and discarded.</p>
+      <p>Each test starts a fresh chat. Follow-ups run in order. {models.memoryEngine==="obsidian"?"Obsidian only · Foundations and approved Markdown.":"Live memory settings apply."} Write attempts are recorded and discarded.</p>
       <div className="lab-actions">
+        {models.memoryEngine==="obsidian"&&<>
+          <button disabled={busy||running} onClick={()=>void run(obsidianBaseline)}>Run Obsidian baseline ({obsidianBaseline.length})</button>
+          <button onClick={()=>download("obsidian",pack(obsidianBaseline))}>Export baseline</button>
+        </>}
         <button disabled={running} onClick={()=>edit(JSON.stringify(pack(tests),null,2))}>Edit library</button>
         <button disabled={running} onClick={()=>file.current?.click()}>Import JSON</button>
         <input hidden ref={file} type="file" accept=".json,application/json" onChange={async e=>{
@@ -122,7 +128,10 @@ export function NasBrainLab({client,models,busy}:{client:NasClient;models:NasSta
     {report&&<section><h3>{report.status} · {report.steps.length} turns</h3>
       <p>Reports can contain private prompts, memories and tool results. Export before leaving this page or starting another run.</p>
       <button disabled={running} onClick={()=>download("report",report)}>Export report</button>
-      {report.steps.map((s,i)=><details key={i}><summary>{s.test} · {captureSummary(s.diagnostics)}</summary><strong>{s.prompt}</strong><p>{s.answer?.content??s.error}</p>
+      {report.steps.map((s,i)=><details key={i}><summary>{s.test} · {captureSummary(s.diagnostics)}</summary><strong>{s.prompt}</strong>
+        {s.diagnostics?.dungeon&&<p>{s.diagnostics.dungeon.files.map(f=>f.path+" ("+f.bytes+" bytes)").join(" · ")||"No notes returned"}</p>}
+        {s.answer?.inference?.timing&&<p>{s.diagnostics?.memoryMode} · {s.answer.inference.timing.totalMs} ms total · {s.answer.inference.timing.modelCalls} model calls · {s.answer.inference.timing.stages.filter(t=>t.stage==="dungeon-files").map(t=>"Markdown "+t.elapsedMs+" ms"+(t.success?"":" (failed)")).join(", ")||"No Markdown read"}</p>}
+        <p>{s.answer?.content??s.error}</p>
         <button disabled={running} onClick={()=>download("turn",{...report,steps:[s]})}>Export turn</button></details>)}
     </section>}
   </div>;
