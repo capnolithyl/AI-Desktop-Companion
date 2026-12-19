@@ -45,6 +45,18 @@ export function observeTurn({build,selected,mode,requestModel,scrub}){
     const call={stage:metricStage,system,history:structuredClone(history),tools:agentTools,
       toolChoice:agentToolChoice,maxTokens};
     report.requests.push(call);
+    // Summarize the evidence actually handed to the model, without another file read.
+    if(!report.dungeon)for(const entry of history??[]){
+      if(entry.role!=="tool")continue;
+      let data;
+      try{data=JSON.parse(entry.content);}catch{continue;}
+      if(data?.coverage!=="whole-files"||!Array.isArray(data.notes))continue;
+      const {notes,...coverage}=data;
+      report.dungeon={...coverage,files:notes.map(({path,modifiedAt,content})=>({
+        path,modifiedAt,bytes:Buffer.byteLength(content??"")
+      }))};
+      break;
+    }
     const start=Date.now();
     try{
       const result=await requestModel(args);

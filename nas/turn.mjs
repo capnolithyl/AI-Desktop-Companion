@@ -57,7 +57,7 @@ export async function executeNasTurn({store,conversationId,question,selected,mod
     const rawHistory=store.messages(conversationId,80);
     const history=boundedHistory(rawHistory,selected.historyChars);
     const profile=currentProfile(promptFile,store);
-    const memory={text:"",ids:[],auditLines:[],engine:"foundation-only"};
+    const memory={text:"",ids:[],auditLines:[],engine:runtime.memoryMode==="obsidian"?"obsidian":"foundation-only"};
     const ownerQuery=question.trim().slice(0,400);
     const ownerHistory=history.filter(m=>m.role==="user").slice(-2).map(m=>({role:"user",content:m.content.slice(0,400)}));
     const localMemory=typeof privateMemoryEngine==="function"?args=>privateMemoryEngine({...args,question:ownerQuery,history:ownerHistory}):undefined;

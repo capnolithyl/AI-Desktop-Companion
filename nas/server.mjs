@@ -90,7 +90,13 @@ export function makeServer({store,config,key,musicCatalogFile="/data/music-libra
     try{await Promise.race([task,new Promise((_,reject)=>{listener=()=>reject(signal.reason);signal.addEventListener("abort",listener,{once:true});})]);}
     finally{signal.removeEventListener("abort",listener);}
   };
-  const operations=()=>({memoryEngine:hindsight.config().mode,hindsightBackend:hindsight.backend?.()??"legacy",busy:foregroundUnavailable(),memoryBusy:store.learning.isRunning()||!!memoryTask,activeChat:activeChat?{id:activeChat.id,stopping:activeChat.controller.signal.aborted}:null});
+  // A reversible overlay. Never switch underlying engines or clear pending jobs.
+  store.db.exec("CREATE TABLE IF NOT EXISTS nas_obsidian_only(id INTEGER PRIMARY KEY CHECK(id=1))");
+  let obsidianOnly=!!store.db.prepare("SELECT id FROM nas_obsidian_only WHERE id=1").get();
+  const obsidianAvailable=!!(foundationLoader&&dungeonFiles&&models.inferenceProviderLock==="custom");
+  const memoryMode=()=>obsidianOnly?"obsidian":hindsight.config().mode;
+  const memorySettings=()=>({...hindsight.status(),obsidianOnly,obsidianAvailable});
+  const operations=()=>({memoryEngine:memoryMode(),hindsightBackend:hindsight.backend?.()??"legacy",busy:foregroundUnavailable(),memoryBusy:store.learning.isRunning()||!!memoryTask,activeChat:activeChat?{id:activeChat.id,stopping:activeChat.controller.signal.aborted}:null});
   const requestModel=async(args,source="chat")=>{
     if(models.inferenceProviderLock&&args.config.provider!==models.inferenceProviderLock)throw Object.assign(Error("NAS inference is locked to "+(models.inferenceProviderLock==="custom"?"local Strata":"Arli")),{status:409});
     if(models.inferenceProviderLock==="custom"){
@@ -180,6 +186,20 @@ export function makeServer({store,config,key,musicCatalogFile="/data/music-libra
         if(maintenance())return json(res,503,{error:"Mikan is installing an update. Please retry shortly."});
         writing=true;activeWrites++;
       }
+      if(req.method==="PUT"&&path==="/api/obsidian-only"){
+        const body=await readJson(req,512);
+        if(typeof body?.enabled!=="boolean")return json(res,400,{error:"Expected an enabled flag"});
+        if(unavailable()||activeWrites>1)return json(res,409,{error:"Wait for the current operation to finish."});
+        if(body.enabled&&(!obsidianAvailable||research.get()!=="off"))
+          return json(res,409,{error:"Obsidian only requires local inference, Foundations, original Dungeon files and Web research Off."});
+        store.db.exec(body.enabled?"INSERT OR IGNORE INTO nas_obsidian_only VALUES(1)":"DELETE FROM nas_obsidian_only WHERE id=1");
+        obsidianOnly=body.enabled;
+        return json(res,200,memorySettings());
+      }
+      if(req.method==="GET"&&path==="/api/hindsight")return json(res,200,memorySettings());
+      if(obsidianOnly&&(path.startsWith("/api/hindsight")||path==="/api/diagnostics/memory-export"||
+          (writing&&(path.startsWith("/api/learning")||path.startsWith("/api/memories")))))
+        return json(res,409,{error:"Memory services are paused in Obsidian only mode."});
       if(path==="/api/dungeon-proposals"){
         if(req.method==="GET")return json(res,200,dungeonProposals?.list()??{enabled:false,canPublish:false,items:[]});
         if(req.method!=="POST")return json(res,405,{error:"Invalid proposal operation"});
@@ -281,7 +301,6 @@ export function makeServer({store,config,key,musicCatalogFile="/data/music-libra
         }
         return json(res,404,{error:"Unknown library operation"});
       }
-      if(req.method==="GET"&&path==="/api/hindsight")return json(res,200,hindsight.status());
       if(path==="/api/hindsight/import"){
         if(!hindsight.importer)return json(res,404,{error:"Local importer unavailable"});
         if(req.method==="GET")return json(res,200,hindsight.importer.status());
@@ -342,6 +361,7 @@ export function makeServer({store,config,key,musicCatalogFile="/data/music-libra
       if(req.method==="PUT"&&path==="/api/research"){
         const body=await readJson(req,1024);if(unavailable())return json(res,409,{error:"Wait for current reply"});
         if(body?.engine!==undefined&&!["legacy","native"].includes(body.engine))return json(res,400,{error:"Invalid research engine"});
+        if(obsidianOnly&&body?.mode!==undefined&&body.mode!=="off")return json(res,409,{error:"Turn off Obsidian only before leaving private chat."});
         if(body?.mode!==undefined)research.save(body.mode);
         if(body?.engine!==undefined)research.saveEngine(body.engine);
         return json(res,200,{mode:research.get(),engine:research.engine()});
@@ -414,16 +434,16 @@ export function makeServer({store,config,key,musicCatalogFile="/data/music-libra
         return json(res,200,store.learning.resolve(body.id,body.action));
       }
       if (req.method==="GET" && path==="/api/library")
-        return json(res,200,store.library.execute("snapshot",{}));
+        return json(res,200,obsidianOnly?{facts:[],characterFacts:[],interests:[],sessionSummaries:[]}:store.library.execute("snapshot",{}));
       if (req.method==="POST" && path==="/api/library") {
         const body=await readJson(req,3500000);
         if(unavailable()) return json(res,409,{error:"Wait for the current model request before changing memories"});
         if(!body||typeof body.action!=="string")return json(res,400,{error:"Invalid memory request"});
-        if(hindsight.config().mode==="hindsight"&&body.action!=="deleteChat")return json(res,409,{error:"SQLite Legacy is inactive; switch engines to edit its library."});
+        if(memoryMode()!=="sqlite"&&body.action!=="deleteChat")return json(res,409,{error:"SQLite Legacy is inactive; switch engines to edit its library."});
         return json(res,200,store.library.execute(body.action,body.args??{}));
       }
       if (req.method==="GET" && path==="/api/memories")
-        return json(res,200,{memories:store.listMemories()});
+        return json(res,200,{memories:obsidianOnly?[]:store.listMemories()});
       if (req.method==="POST" && path==="/api/memories") {
         if(hindsight.config().mode==="hindsight")return json(res,409,{error:"SQLite Legacy is inactive"});
         const body=await readJson(req,2048);
@@ -478,6 +498,8 @@ export function makeServer({store,config,key,musicCatalogFile="/data/music-libra
           Object.fromEntries(Object.entries(failedAttempt).filter(([name])=>["provider","requestedModel","actualModel","outcome","upstreamStatus","errorCode","timing","failedAt","requestTimeoutMs","firstOutputTimeoutMs","streamIdleTimeoutMs"].includes(name)))
         ].slice(-10):[];
         const selected=models.active(),mode=research.get();
+        if(obsidianOnly&&(!obsidianAvailable||mode!=="off"||selected.provider!=="custom"||!selected.localInference))
+          return json(res,409,{error:"Obsidian only is unavailable. Check local inference, Foundations, Dungeon files and Web research Off."});
         if(body.privateSearch!==undefined&&typeof body.privateSearch!=="boolean")return json(res,400,{error:"Invalid private search option"});
         if(body.privateSearch===true&&(!foundationLoader||!models.inferenceProviderLock||selected.provider!==models.inferenceProviderLock||mode!=="off"))return json(res,409,{error:"Approved private search requires locked private Foundation mode with Web research Off."});
         const timeoutMetadata=selected.provider==="arli"?{firstOutputTimeoutMs:(selected.arliFirstOutputSeconds??90)*1000,streamIdleTimeoutMs:(selected.arliStreamIdleSeconds??60)*1000}:{requestTimeoutMs:120000};
@@ -488,7 +510,10 @@ export function makeServer({store,config,key,musicCatalogFile="/data/music-libra
           for(const secret of [key,selected.key,config?.key])if(secret)clean=clean.split(secret).join("[credential removed]");
           return clean;
         }}):null;
-        if(diagnostic)lab.hold();
+        if(diagnostic){
+          diagnostic.report.memoryMode=memoryMode();
+          lab.hold();
+        }
         busy=true;lastInteractionAt=Date.now();
         const controller=new AbortController(),signal=controller.signal;
         activeChat={id:randomUUID(),controller};
@@ -517,14 +542,14 @@ export function makeServer({store,config,key,musicCatalogFile="/data/music-libra
           const propose=drafts=>diagnostic
             ?diagnostic.draft(drafts,()=>dungeonProposals.stage(conversationId,drafts,{previewDb:transcript.db}))
             :dungeonProposals.stage(conversationId,drafts);
-          const {answer,memory,researched}=await executeNasTurn({store,conversationId,question,selected,mode,promptFile,requestModel:diagnostic?.observe??requestModel,trace,signal,foundationLoader,privateSearch:privateSearchGate?.request,dungeonFiles:!!models.inferenceProviderLock?dungeonFiles:undefined,dungeonPropose:!!models.inferenceProviderLock&&dungeonProposals?propose:undefined,runtime:{memoryMode:hindsight.config().mode,memoryBackend:hindsight.backend?.()??"legacy"},publicAgent:research.engine()==="native",search,read:(url,opts)=>knowledge.cachedRead(url,opts),knowledge,dungeonSearch:!!models.inferenceProviderLock&&hindsight.backend?.()==="local"?dungeonSearch:undefined,privateMemoryEngine:!!models.inferenceProviderLock&&hindsight.backend?.()==="local"&&hindsight.config().mode==="hindsight"?args=>hindsight.context(args):undefined,memoryEngine:hindsight.config().mode==="hindsight"?args=>hindsight.context(args):undefined,retrievalStrategy:hindsight.config().retrievalStrategy,
+          const {answer,memory,researched}=await executeNasTurn({store,conversationId,question,selected,mode,promptFile,requestModel:diagnostic?.observe??requestModel,trace,signal,foundationLoader,privateSearch:privateSearchGate?.request,dungeonFiles:!!models.inferenceProviderLock?dungeonFiles:undefined,dungeonPropose:!!models.inferenceProviderLock&&dungeonProposals?propose:undefined,runtime:{memoryMode:memoryMode(),memoryBackend:hindsight.backend?.()??"legacy"},publicAgent:research.engine()==="native",search,read:(url,opts)=>knowledge.cachedRead(url,opts),knowledge,dungeonSearch:!obsidianOnly&&!!models.inferenceProviderLock&&hindsight.backend?.()==="local"?dungeonSearch:undefined,privateMemoryEngine:!!models.inferenceProviderLock&&hindsight.backend?.()==="local"&&memoryMode()==="hindsight"?args=>hindsight.context(args):undefined,memoryEngine:memoryMode()==="hindsight"?args=>hindsight.context(args):undefined,retrievalStrategy:hindsight.config().retrievalStrategy,
             canRequest:(slots=1)=>models.available(selected.provider,slots),reserve:()=>models.reserve(selected.provider),
             streamNative:body.streamNative===true&&selected.nativeStreaming!==false&&["arli","nvidia","groq","cerebras","custom"].includes(selected.provider),onPreview:part=>sse(res,"preview",{text:part}),onDelta:part=>sse(res,"delta",{text:part}),activity:event=>{if(diagnostic){diagnostic.report.activity.push(event);return;}try{store.learning.recordSearch(conversationId,user.id,event);}catch{console.error("Could not record NAS research activity");}}});
           signal.throwIfAborted();
           const saved=store.append(conversationId,"assistant",answer,{provider:selected.provider,requestedModel:selected.model,actualModel:trace.actualModel(),outcome:"completed",...timeoutMetadata,...(previousAttempts.length?{previousAttempts}:{}),...(researched.truncated?{truncated:true}:{}),memoryEngine:researched.foundationUsed?(memory.engine??"foundation-only"):hindsight.config().mode,timing:trace.snapshot(),...(researched.dungeonUsed?{dungeonUsed:true}:{}),...(researched.foundationUsed?{foundationUsed:true}:{}),...(researched.task?{researchTask:researched.task}:{}),...(researched.agentEvidence?.length?{agentEvidence:researched.agentEvidence}:{}),...(researched.sources.length?{sources:researched.sources.map(({content,...source})=>source)}:{})});
           if(retryUser?.inference?.outcome==="failed")store.recordInference(user.id,null);
           if(diagnostic)diagnostic.report.recall={ids:memory.ids,lines:memory.auditLines,diagnostics:memory.recallDiagnostics};
-          else store.library.markRecalled(memory.ids);
+          else if(!obsidianOnly)store.library.markRecalled(memory.ids);
           if(!diagnostic)try{store.learning.recordRecall(conversationId,saved.id,memory.auditLines);}catch{console.error('Could not record NAS memory recall activity');}
           try{
             const history=store.messages(conversationId,80);
@@ -536,7 +561,9 @@ export function makeServer({store,config,key,musicCatalogFile="/data/music-libra
             };
             const skip=()=>{if(diagnostic)diagnostic.report.captureSkipped=true;
               else store.learning.recordKnowledgeSkip(conversationId,saved.id);};
-            if(privateChat&&foundationOwnerCaptureAllowed({enabled:foundationOwnerCapture,selected,mode,backend:hindsight.backend?.(),prefs,researched,user,history})){
+            if(obsidianOnly){
+              if(diagnostic)diagnostic.report.captureSkipped=true;
+            }else if(privateChat&&foundationOwnerCaptureAllowed({enabled:foundationOwnerCapture,selected,mode,backend:hindsight.backend?.(),prefs,researched,user,history})){
               // Never retain assistant, Foundation or tool text from this path.
               if(enqueue(user,prefs.capture)){
                 if(!diagnostic)store.learning.recordSearch(conversationId,user.id,{title:"Private owner memory queued",detail:"Owner message only; local Hindsight extraction after idle",lines:[]});
@@ -580,7 +607,7 @@ export function makeServer({store,config,key,musicCatalogFile="/data/music-libra
   });
   server.requestTimeout=30000;
   const timer=setInterval(()=>{
-    if(hindsight.config().mode!=="sqlite"||maintenance()||unavailable()||activeWrites>0||Date.now()-lastInteractionAt<memoryIdleMs)return;
+    if(memoryMode()!=="sqlite"||maintenance()||unavailable()||activeWrites>0||Date.now()-lastInteractionAt<memoryIdleMs)return;
     let selected;try{
       selected=!models.inferenceProviderLock&&store.learning.settings().extractionProvider==="groq"
         ?{...models.configFor("groq","openai/gpt-oss-20b"),reasoningEffort:"low"}
@@ -603,9 +630,9 @@ export function makeServer({store,config,key,musicCatalogFile="/data/music-libra
     });
   },memoryPollMs);
   timer.unref();
-  const dreamTimer=setInterval(()=>{if(maintenance()||unavailable()||activeWrites)return;const allowLlm=models.available(hindsight.backend?.()==="local"?models.view().provider:"nvidia",3);if(!allowLlm&&hindsight.backend?.()!=="local")return;void hindsight.tick({idleMs:Date.now()-lastInteractionAt,consent:hindsight.config().capture,characterConsent:hindsight.config().captureCharacter,allowLlm}).catch(()=>console.error("Hindsight background worker failed"));},30000);
+  const dreamTimer=setInterval(()=>{if(obsidianOnly||maintenance()||unavailable()||activeWrites)return;const allowLlm=models.available(hindsight.backend?.()==="local"?models.view().provider:"nvidia",3);if(!allowLlm&&hindsight.backend?.()!=="local")return;void hindsight.tick({idleMs:Date.now()-lastInteractionAt,consent:hindsight.config().capture,characterConsent:hindsight.config().captureCharacter,allowLlm}).catch(()=>console.error("Hindsight background worker failed"));},30000);
   const auditTimer=setInterval(()=>{
-    if(maintenance()||unavailable()||activeWrites||Date.now()-lastInteractionAt<memoryIdleMs||!auditor.eligible())return;
+    if(obsidianOnly||maintenance()||unavailable()||activeWrites||Date.now()-lastInteractionAt<memoryIdleMs||!auditor.eligible())return;
     let selected;try{const reviewer=auditor.settings().provider;selected=reviewer==="nvidia"?{...models.configFor("nvidia","nvidia/nemotron-3-ultra-550b-a55b"),reasoningEffort:"high"}:reviewer==="groq"?{...models.configFor("groq","openai/gpt-oss-20b"),reasoningEffort:"low"}:reviewer==="arli"?models.configFor("arli",models.view().providers.find(p=>p.provider==="arli").model):models.active();}catch{return;}
     if(!models.available(selected.provider,3)||models.quota(selected.provider).requestsLastMinute>0)return;
     const controller=new AbortController();memoryAbort=controller;memoryProvider=selected.provider;

@@ -10,11 +10,19 @@ const backendName=(backend?:HindsightSettings["backend"])=>backend==="local"?"Lo
 export function NasHindsight({client,onSaved}:{client:NasClient;onSaved?:()=>Promise<void>}){
   const [status,setStatus]=useState<HindsightStatus|null>(null),[draft,setDraft]=useState<HindsightSettings|null>(null),[saved,setSaved]=useState<HindsightSettings|null>(null),[error,setError]=useState(""),[notice,setNotice]=useState(""),[saving,setSaving]=useState(false);
   useEffect(()=>{let live=true;const load=async()=>{try{const s=await client.hindsight();if(live){setStatus(s);setDraft(d=>d??settings(s));setSaved(d=>d??settings(s));}}catch(e){if(live)setError(String(e));}};void load();const timer=setInterval(()=>void load(),5000);return()=>{live=false;clearInterval(timer);};},[client]);
+  async function switchObsidian(enabled:boolean){
+    setSaving(true);setError("");setNotice("");
+    try{
+      const s=await client.setObsidianOnly(enabled);
+      setStatus(s);setDraft(settings(s));setSaved(settings(s));
+      await onSaved?.();
+    }catch(e){setError(String(e));}finally{setSaving(false);}
+  }
   async function action(save:boolean){
     setSaving(true);setError("");setNotice("");
     try{
       const s=save&&draft?await client.saveHindsight(draft):await client.probeHindsight(draft?.backend);
-      if(save||!s.selectedBackend||s.selectedBackend===s.backend)setStatus(s);
+      if(save||!s.selectedBackend||s.selectedBackend===s.backend)setStatus(previous=>({...previous,...s}));
       if(save){const next=settings(s);setDraft(next);setSaved(next);await onSaved?.();setNotice("Memory settings saved.");}
       else setNotice(backendName(s.backend)+" connection: "+(s.lastProbe===null?"untested":s.lastProbe?"healthy":"unavailable")+".");
     }catch(e){setError(String(e));}finally{setSaving(false);}
@@ -24,7 +32,19 @@ export function NasHindsight({client,onSaved}:{client:NasClient;onSaved?:()=>Pro
   const hindsight=draft.mode==="hindsight",dirty=JSON.stringify(draft)!==JSON.stringify(saved);
   const disabled=saving||!hindsight;
   const connection=status.lastProbe===null?"Untested":status.lastProbe?"Healthy":"Unavailable";
+  const obsidian=(status.obsidianAvailable||status.obsidianOnly)&&<MemorySection title="Obsidian only" icon={<Database size={18}/>}
+    description="Use Foundations, this chat and approved Dungeon Markdown. Pause Hindsight, SQLite recall, learning, imports, audits and dreams.">
+    <MemoryToggle label="Use Obsidian only" checked={!!status.obsidianOnly} disabled={saving||dirty}
+      help={dirty?"Save your pending settings first.":status.obsidianOnly?"Switch off to resume "+engineName(status.mode)+" with its saved settings.":"Applies immediately to chat and Brain Lab. Set Web research to Off first."}
+      onChange={enabled=>void switchObsidian(enabled)}/>
+  </MemorySection>;
+  if(status.obsidianOnly)return <div className="nas-mem-workspace nas-mem-settings">
+    {obsidian}
+    <p className="nas-mem-help">Start a fresh chat to avoid earlier replies influencing the baseline. Both memory libraries remain intact.</p>
+    {error&&<p role="alert">{error}</p>}
+  </div>;
   return <div className="nas-mem-workspace nas-mem-settings">
+    {obsidian}
     <div className="nas-mem-overview"><span className="nas-mem-icon nas-mem-icon-large"><Brain size={24}/></span><div><small>Active memory engine</small><h2>{engineName(status.mode)}</h2><p>{status.mode==="hindsight"?backendName(status.selectedBackend??status.backend)+" retrieval · Beholder":"Original memory library · Beholder"}</p></div><span className="nas-mem-state">{status.busy?"Processing":"Idle"}</span></div>
     <MemorySection title="Memory engine" icon={<Database size={18}/>} description="One active engine. Both libraries stay intact.">
       <MemoryField label="Engine"><select disabled={saving} value={draft.mode} onChange={e=>change({mode:e.target.value as HindsightSettings["mode"]})}><option value="sqlite">SQLite Legacy</option><option value="hindsight">Hindsight</option></select></MemoryField>
