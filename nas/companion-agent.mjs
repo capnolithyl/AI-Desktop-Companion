@@ -129,11 +129,12 @@ export async function companionTurn({store,conversationId,question,history,rawHi
   const canPropose=privateChat&&approvedPrivateProvider(selected)&&typeof dungeonPropose==="function";
   const canUseDungeon=!canUseFiles&&typeof dungeonSearch==="function"&&approvedPrivateProvider(selected);
   const canUseRecall=!privateChat||typeof memoryEngine==="function";
-  const canUseKnowledge=!privateChat&&!!knowledge;
+  const canUseWriting=privateChat&&selected.provider==="custom"&&selected.localInference===true&&!!knowledge;
+  const canUseKnowledge=canUseWriting||(!privateChat&&!!knowledge);
   // The per-turn opt-in allows a proposal, never an outbound request. The approval gate enforces consent; let the model interpret conversational intent.
   const canRequestPrivateSearch=privateChat&&typeof privateSearch==="function"&&!containsCredential(question);
   let privateSearchUsed=false;
-  const tools=[...(canUseRecall?[recallTool]:[]),...(canUseFiles?[fullDungeonTool]:canUseDungeon?[dungeonTool]:[]),...(canPropose?[proposalTool]:[]),...(canUseKnowledge?[findTool,readTool]:[]),...(webAllowed?[searchTool,pageTool]:[]),...(canRequestPrivateSearch?[approvedSearchTool]:[])];
+  const tools=[...(canUseRecall?[recallTool]:[]),...(canUseFiles?[fullDungeonTool]:canUseDungeon?[dungeonTool]:[]),...(canPropose?[proposalTool]:[]),...(canUseKnowledge?[canUseWriting?{...findTool,function:{...findTool.function,description:"Search synced Notion creative writing by title or topic. Returns page IDs. Read relevant pages before discussing their contents. Fiction is never personal memory. No live access."}}:findTool,readTool]:[]),...(webAllowed?[searchTool,pageTool]:[]),...(canRequestPrivateSearch?[approvedSearchTool]:[])];
   const privateRecalls=new Set();
   const identities=webAllowed?privateIdentityFacts(store.listMemories(2000)):[];
   const suppliedURLs=new Set(suppliedWebURLs(question)),seenQueries=new Set(),readURLs=new Set();
@@ -178,7 +179,7 @@ export async function companionTurn({store,conversationId,question,history,rawHi
   // recover when a prior tool response contained only a subset of the sources.
   const publicIndex=()=>publicSources.map((s,i)=>({source:i+1,title:s.title,url:s.url,kind:s.kind,publishedDate:s.publishedDate??null,retrievedAt:s.retrievedAt,readAttempted:readURLs.has(s.url)}));
   for(let round=0;round<maxCalls&&available();round++){
-    const privateExhausted=privateChat&&(!canUseRecall||privateRecalls.has("owner")&&privateRecalls.has("character"))&&(!(canUseDungeon||canUseFiles)||privateRecalls.has("dungeon"))&&(!canPropose||privateRecalls.has("proposal"))&&(!canRequestPrivateSearch||privateSearchUsed);
+    const privateExhausted=privateChat&&!canUseWriting&&(!canUseRecall||privateRecalls.has("owner")&&privateRecalls.has("character"))&&(!(canUseDungeon||canUseFiles)||privateRecalls.has("dungeon"))&&(!canPropose||privateRecalls.has("proposal"))&&(!canRequestPrivateSearch||privateSearchUsed);
     const allowTools=round<maxCalls-1&&available(2)&&toolCount<10&&!privateExhausted;
     // Keep the tool schema present even for the final forced-prose call so
     // adapters retain the actual assistant/tool messages in the transcript.
@@ -268,7 +269,7 @@ export async function companionTurn({store,conversationId,question,history,rawHi
             activity({title:"Knowledge search",detail:matches.length+" available documents",lines:[]});
           }else if(call.function.name==="read_knowledge"&&canUseKnowledge&&handles.has(a.id)&&["excerpt","full","manuscript","scenes"].includes(a.scope)){
             const {manuscriptEvidence,...doc}=await knowledge.load(handles.get(a.id),a.scope,question,selected.provider);
-            local=true;sources.push(doc);out={document:doc};activity({title:"Knowledge read",detail:doc.coverage,lines:[doc.title]});
+            local=true;sources.push(doc);out={document:doc};activity({title:"Knowledge read",detail:doc.coverage,lines:privateChat?[]:[doc.title]});
           }else if(name==="read_knowledge"){
             out=error("Unknown private document ID or invalid scope. Use find_knowledge for private document IDs, or read_webpage for public search results.");
           }else if(name==="request_public_search"&&canRequestPrivateSearch&&!privateSearchUsed){

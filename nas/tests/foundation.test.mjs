@@ -198,3 +198,35 @@ test("private owner capture opt-in is limited to local reference-free completed 
     {history:[{inference:{sources:[{}]}}]},{history:[{inference:{agentEvidence:[{}]}}]}
   ])assert.equal(foundationOwnerCaptureAllowed({...base,...override}),false,JSON.stringify(override));
 });
+
+test("local private writing uses Notion handles independently of Obsidian recall",async()=>{
+  const store=openStore(":memory:");
+  try{
+    const chat=store.newConversation(),question="Read the draft";
+    store.append(chat.id,"user",question);
+    let calls=0;
+    const ask=(name,args)=>({content:"",toolCalls:[{id:String(calls),type:"function",function:{name,arguments:JSON.stringify(args)}}]});
+    const result=await executeNasTurn({
+      store,conversationId:chat.id,question,selected:{provider:"custom",localInference:true,model:"test",historyChars:32000},mode:"off",
+      foundationLoader:()=>({guardian:"guardian",keeper:"keeper",bytes:14}),
+      runtime:{memoryMode:"obsidian"},reserve:()=>{},canRequest:()=>true,
+      knowledge:{localWriting:()=>({
+        candidates:()=>[{kind:"notion",id:"draft",title:"Draft"}],
+        load:async p=>({...p,content:"A fictional dragon.",coverage:"complete cached page"})
+      })},
+      requestModel:async args=>{
+        calls++;
+        if(calls===1){
+          assert.deepEqual(args.agentTools.map(t=>t.function.name),["find_knowledge","read_knowledge"]);
+          return ask("find_knowledge",{query:"Draft"});
+        }
+        if(calls===2)return ask("read_knowledge",{id:"draft",scope:"full"});
+        assert.match(args.history.at(-1).content,/fictional dragon/);
+        return {content:"A dragon.",toolCalls:[]};
+      }
+    });
+    assert.equal(result.memory.engine,"obsidian");
+    assert.deepEqual(result.memory.ids,[]);
+    assert.equal(result.researched.sources[0].kind,"notion");
+  }finally{store.db.close();}
+});

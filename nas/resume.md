@@ -1,6 +1,10 @@
-# Beholder and Pocket Mikan checkpoint · 2026-12-19
+# Beholder and Pocket Mikan checkpoint · 2026-12-22
 
 [Master checkpoint](https://github.com/capnolithyl/AI-Desktop-Companion/blob/main/resume.md)
+
+## Creative writing
+
+0.9.93-nas candidate · Private chat previously excluded Notion and cache reads required cloud consent. Separate opt-in under Knowledge & Notion exposes only synced writing to local Foundation chat. Keep off during baseline. 310 NAS tests passed with simulated inference. Check CI, install, verify connection and shared pages, sync, enable local writing and test a known chapter in fresh chat with cloud access off. Live reads unverified. [Tracking](https://trello.com/c/N6GxkJoj).
 
 ## Obsidian first
 
