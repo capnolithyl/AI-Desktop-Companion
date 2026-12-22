@@ -4,11 +4,10 @@
 
 ## Creative writing
 
-0.9.93-nas candidate · Private chat previously excluded Notion and cache reads required cloud consent. Separate opt-in under Knowledge & Notion exposes only synced writing to local Foundation chat. Keep off during baseline. 310 NAS tests passed with simulated inference. Check CI, install, verify connection and shared pages, sync, enable local writing and test a known chapter in fresh chat with cloud access off. Live reads unverified. [Tracking](https://trello.com/c/N6GxkJoj).
-
+[PR #186](https://github.com/capnolithyl/AI-Desktop-Companion/pull/186) merged. 310 NAS tests and publication passed. Verified 0.9.93-nas live. Knowledge & Notion → Creative writing enabled for synced pages in private local chat. Cloud setting unchanged. Disable writing during strict baseline. Sync and cached scene links verified. Local inference returned HTTP 502 twice before tool use. Restore inference, retry chapter lookup and verify intended project sharing. [Tracking](https://trello.com/c/N6GxkJoj).\n
 ## Obsidian first
 
-Dec 19 decision · Evaluate original approved Dungeon Markdown with Foundations, personality and current chat before spending more time tuning Hindsight. No reset, migration or changes to live banks. Last verified live version 0.9.91-nas, local Qwen 4 via Strata. Research freshness remains unverified.
+Dec 19 decision · Evaluate original approved Dungeon Markdown with Foundations, personality and current chat before spending more time tuning Hindsight. No reset, migration or changes to live banks. Current setup uses local Qwen 4 via Strata. Research freshness remains unverified.
 
 [PR #185](https://github.com/capnolithyl/AI-Desktop-Companion/pull/185) targets preview 0.9.92-nas. Local NAS build, 309 NAS and 212 brain tests passed. Tests with simulated model calls verified shared tools, persistence and fail-closed behavior. Chromium smoke test confirmed ten chats, twelve turns, JSON note metadata and switching back to Hindsight. Live recall and latency are unmeasured.
 
