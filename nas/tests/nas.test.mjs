@@ -643,6 +643,14 @@ test("NAS knowledge preserves approved scenes and separates cloud permission and
     lib.settings({allPages:true});lib.sync();for(let i=0;i<100&&lib.isRunning();i++)await new Promise(r=>setTimeout(r,5));
     assert.equal(lib.status().job.state,"finished");assert.equal(lib.status().pages.length,2);
     assert.equal(lib.candidates("Chapter 1",[]).length,0);
+    assert.equal(lib.localWriting(),undefined);
+    lib.settings({allowNotionLocal:true});
+    const writing=lib.localWriting();
+    const page=writing.candidates("Chapter 1").find(p=>p.id===chapter);
+    assert.match((await writing.load(page,"manuscript","Chapter 1")).content,/A lantern stood beside the window/);
+    assert.equal(lib.candidates("Chapter 1",[]).length,0);
+    lib.settings({allowNotionLocal:false});
+    await assert.rejects(writing.load(page,"full","Chapter 1"),/disabled/);
     lib.settings({allowNotionCloud:true});
     const candidates=lib.candidates("Chapter 1",[]);assert.ok(candidates.some(p=>p.id===chapter));
     const result=await lib.load(candidates.find(p=>p.id===chapter),"manuscript","Chapter 1","nvidia");

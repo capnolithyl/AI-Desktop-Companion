@@ -62,10 +62,11 @@ export async function executeNasTurn({store,conversationId,question,selected,mod
     const ownerHistory=history.filter(m=>m.role==="user").slice(-2).map(m=>({role:"user",content:m.content.slice(0,400)}));
     const localMemory=typeof privateMemoryEngine==="function"?args=>privateMemoryEngine({...args,question:ownerQuery,history:ownerHistory}):undefined;
     const localDungeon=typeof dungeonSearch==="function"?(_query,signal)=>dungeonSearch(ownerQuery,signal):undefined;
-    const privateTools=!!(localMemory||localDungeon||dungeonFiles||dungeonPropose||privateSearch);
+    const writing=selected.provider==="custom"&&selected.localInference===true?knowledge?.localWriting?.():undefined;
+    const privateTools=!!(writing||localMemory||localDungeon||dungeonFiles||dungeonPropose||privateSearch);
     activity({title:"Private Foundation",detail:"2 approved notes; "+foundation.bytes+" body bytes; "+(selected.localInference?"local inference only":"Arli only")+"; "+(privateTools?"local read-only recall available":"tools disabled")+(dungeonPropose?"; private draft review available":""),lines:[]});
     if(privateTools){
-      return companionTurn({store,conversationId,question,history,rawHistory,memory,profile,selected,mode:"off",foundation,
+      return companionTurn({store,conversationId,question,history,rawHistory,memory,profile,selected,mode:"off",foundation,knowledge:writing,
         memoryEngine:localMemory,dungeonSearch:localDungeon,dungeonFiles,dungeonPropose,privateSearch,requestModel,reserve,canRequest,trace,onDelta,activity,signal,now,onPreview,streamNative,runtime});
     }
     const system=companionSystem(profile,memory,"off",now,foundation)+"\n\n"+runtimeAwareness({...runtime,selected,mode:"off",foundation:true});
