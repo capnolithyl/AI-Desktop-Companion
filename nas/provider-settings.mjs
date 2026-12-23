@@ -19,13 +19,15 @@ export function providerSettings({initial,env={},file="",db,now=Date.now,fetchIm
   // A private custom lock is host-configured, never a browser-selected cloud endpoint.
   // The operator must restrict Tailscale Serve to Beholder and verify its target.
   const localInference=inferenceProviderLock==="custom";
-  let localBase="",localModel="",localKey="";
+  let localBase="",localModel="",localKey="",localContextWindow=32768;
   if(localInference){
     localBase=customBaseUrl(env.MIKAN_LOCAL_INFERENCE_BASE_URL);
     const u=new URL(localBase);
     if(!u.hostname.endsWith(".ts.net")||u.pathname!=="/v1")throw Error("Local inference requires a trusted Tailscale HTTPS /v1 endpoint");
     localModel=env.MIKAN_LOCAL_INFERENCE_MODEL||"qwen4-35b-a3b-ud-q4_k_xl";
     localKey=env.MIKAN_LOCAL_INFERENCE_API_KEY||"";
+    localContextWindow=Number(env.MIKAN_LOCAL_INFERENCE_CONTEXT_TOKENS||32768);
+    if(!Number.isSafeInteger(localContextWindow)||localContextWindow<8192||localContextWindow>262144)throw Error("Invalid host local inference context window");
     if(!modelValid("custom",localModel)||localKey&&(!keyValid(localKey)||localBase.includes(localKey)||localModel.includes(localKey)))throw Error("Invalid host local inference configuration");
   }
   const initialProvider=initial?.provider??env.MIKAN_PROVIDER??"nvidia";
@@ -120,7 +122,7 @@ export function providerSettings({initial,env={},file="",db,now=Date.now,fetchIm
     if(!PROVIDERS.includes(p)||!models(p).includes(model))throw invalid("Select an approved configured model");
     if(!configured(p))throw invalid("Configure the selected provider API key in Models & providers.",503);
     if(!modelValid(p,model))throw invalid("Select an approved cloud model.",400);
-    return {provider:p,model,key:credential(p),historyChars:saved.historyChars,nativeStreaming:saved.nativeStreaming,...(p==="arli"?{arliCompletionTokens:saved.arliCompletionTokens,arliTimeoutSeconds:saved.arliTimeoutSeconds,arliFirstOutputSeconds:saved.arliFirstOutputSeconds,arliStreamIdleSeconds:saved.arliStreamIdleSeconds}:{}),...(p==="custom"?{baseUrl:localInference?localBase:saved.customBaseUrl,customNativeTools:localInference?true:saved.customNativeTools,...(localInference?{localInference:true}:{})}:{}),...(effortOptions(p,model).includes(saved.efforts[p])?{reasoningEffort:saved.efforts[p]}:{})};
+    return {provider:p,model,key:credential(p),historyChars:saved.historyChars,nativeStreaming:saved.nativeStreaming,...(p==="arli"?{arliCompletionTokens:saved.arliCompletionTokens,arliTimeoutSeconds:saved.arliTimeoutSeconds,arliFirstOutputSeconds:saved.arliFirstOutputSeconds,arliStreamIdleSeconds:saved.arliStreamIdleSeconds}:{}),...(p==="custom"?{baseUrl:localInference?localBase:saved.customBaseUrl,customNativeTools:localInference?true:saved.customNativeTools,...(localInference?{localInference:true,contextWindow:localContextWindow}:{})}:{}),...(effortOptions(p,model).includes(saved.efforts[p])?{reasoningEffort:saved.efforts[p]}:{})};
   }
   // Fixed, independent briefing-only model IDs; never select or change chat.
   function briefingConfig(p,model){
