@@ -2298,3 +2298,30 @@ test("local reply errors are not labeled cloud or quota errors and cached token 
  await generateReply({config:{provider:"custom",localInference:true,baseUrl:"https://api.example.com/v1",key:"",model:"test"},system:"test",history:[],onUsage:v=>usages.push(v),fetchImpl:async()=>new Response(JSON.stringify({choices:[{message:{content:"Hi"},finish_reason:"stop"}],usage:{prompt_tokens:100,prompt_tokens_details:{cached_tokens:80}}}),{headers:{"content-type":"application/json"}})});
  assert.equal(usages[0].cachedInputTokens,80);
 });
+
+test("local document navigation admits a bounded continuation without a novel-specific route",async()=>{
+ const {companionTurn}=await import("../companion-agent.mjs"),{turnTrace}=await import("../turn.mjs");
+ const store=openStore(":memory:");
+ try{
+   const question="Read the deployment manual",reads=[],reports=[];let calls=0,dungeonBudget;
+   const toolCall=(name,args,id)=>({content:"",toolCalls:[{id,type:"function",function:{name,arguments:JSON.stringify(args)}}]});
+   const answer=await companionTurn({store,conversationId:store.newConversation().id,question,history:[{role:"user",content:question}],rawHistory:[],memory:{text:"",ids:[],auditLines:[]},profile:store.getProfile(),selected:{provider:"custom",localInference:true,contextWindow:32768,model:"test"},mode:"off",foundation:{guardian:"synthetic",keeper:"synthetic"},runtime:{memoryMode:"obsidian"},knowledge:{
+     candidates:()=>Array.from({length:40},(_,i)=>({id:"doc"+i,kind:"notion",title:"Manual "+i,readScopes:["outline","ordered"]})),
+     load:async(p,scope,q,provider,local,opts)=>{reads.push({scope,...opts});if(scope==="outline")return {...p,content:"Outline only",coverage:"outline only",outline:[{section:1,title:"Installation"}],revision:"version"};return {...p,content:opts.offset?"rest":"start",coverage:"ordered partial section range",range:{hasMore:!opts.offset,nextOffset:5}};}
+   },dungeonFiles:(q,s,opts)=>{dungeonBudget=opts.maxBytes;return {notes:[{path:"Manual.md",content:"Synthetic note."}],returnedFiles:1,omittedFiles:0,unavailableFiles:0};},
+   trace:turnTrace("off"),activity:e=>reports.push(e),onDelta:()=>{},reserve:()=>{},canRequest:()=>true,requestModel:async args=>{
+     const n=++calls;
+     args.onUsage({inputTokens:n===4?25000:5000});
+     if(n===1)return toolCall("find_knowledge",{query:"deployment manual"},"a");
+     if(n===2){const result=JSON.parse(args.history.at(-1).content);assert.equal(result.documents.length,16);assert.equal(result.nextOffset,16);return toolCall("read_knowledge",{id:"doc0",scope:"outline"},"b");}
+     if(n===3)return toolCall("read_knowledge",{id:"doc0",scope:"ordered"},"c");
+     if(n===4)return toolCall("read_knowledge",{id:"doc0",scope:"ordered",offset:5,revision:"version"},"d");
+     if(n===5)return toolCall("read_dungeon",{query:"specific deployment note"},"e");
+     return {content:"Read the manual sections.",toolCalls:[]};
+   }});
+   assert.equal(calls,6);assert.equal(reads.length,3);
+   assert.ok(reads[2].maxBytes<reads[1].maxBytes);assert.equal(reads[2].offset,5);
+   assert.ok(dungeonBudget<=13107);
+   assert.equal(answer.researched.sources.length,2);assert.ok(answer.researched.sources.every(s=>s.coverage!=="outline only"));
+ }finally{store.db.close();}
+});

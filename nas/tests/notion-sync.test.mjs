@@ -206,7 +206,7 @@ test("project paths persist and distinguish duplicate titles without exposing di
   lib.sync();await waitUntilDone(lib);
   const duplicates=lib.status().pages.filter(p=>p.title==="Chapter 1");
   assert.deepEqual(duplicates.map(p=>p.projectPaths),[["Sample 1"],["Sample 2"]]);
-  assert.deepEqual(lib.localWriting().candidates("Chapter").find(p=>p.id===id(3)).readScopes,["manuscript","scenes","excerpt"]);
+  assert.deepEqual(lib.localWriting().candidates("Chapter").find(p=>p.id===id(3)).readScopes,["outline","ordered","manuscript","scenes","excerpt"]);
   await assert.rejects(lib.localWriting().load({id:id(3),kind:"notion"},"full",""),{code:"knowledge-manuscript-scope"});
   lib.settings({sources:[{id:id(1),mode:"active"},{id:id(2),mode:"disabled"}]});
   assert.ok(!JSON.stringify(lib.localWriting().candidates("Chapter")).includes("Sample 2"));
@@ -250,5 +250,48 @@ test("directed local search ranks chapter title and project ancestry above unrel
   lib.settings({sources:[{id:root.id,mode:"active"},{id:other.id,mode:"disabled"}]});
   assert.equal(writing.candidates("Chapter One").some(p=>p.id===duplicate.id),false);
   assert.equal(lib.status().pages.length,catalog.length);
+ }finally{db.close();}
+});
+
+test("generic navigation preserves source order, range coverage, Unicode and revision across bounded reads",async()=>{
+ const db=new DatabaseSync(":memory:");
+ const root=page(1),child=page(2);
+ const heading=t=>({type:"heading_2",heading_2:{rich_text:[{plain_text:t}]}});
+ const paragraph=t=>({type:"paragraph",paragraph:{rich_text:[{plain_text:t}]}});
+ const client={request:async path=>path==="users/me"?{}:path.endsWith(root.id)?root:child,list:async path=>{
+   if(path==="search")return [root,child];
+   if(path.includes(root.id))return [heading("Reference"),paragraph("Planning material only."),heading("Scene One · Approved"),paragraph("Synthetic first section. ".repeat(100)),heading("Scene Two · Provisionally accepted"),paragraph("A 🐈 and a quoted \"sentence\". ".repeat(140)),heading("Scene Three · Approved"),paragraph("Synthetic last section."),{id:child.id,type:"child_page",child_page:{title:"Child"}}];
+   return [paragraph("Child text.")];
+ }};
+ const lib=createKnowledge({db,apiFactory:()=>client});
+ try{
+   await lib.connect("synthetic-notion-secret");lib.settings({sources:[{id:root.id,mode:"active"}],allowNotionLocal:true});lib.sync();await waitUntilDone(lib);
+   const writing=lib.localWriting(),p={kind:"notion",id:root.id};
+   const outline=await writing.load(p,"outline","");
+   assert.deepEqual(outline.outline.map(s=>s.title),["Reference","Scene One · Approved","Scene Two · Provisionally accepted","Scene Three · Approved"]);
+   assert.equal(outline.childPages[0].id,child.id);assert.equal(outline.childLinksKnown,true);
+   assert.doesNotMatch(JSON.stringify(outline),/Synthetic first section|Planning material only/);
+   await assert.rejects(writing.load(p,"manuscript",""),{code:"knowledge-manuscript-incomplete"});
+   const expected=lib.inspect("notion",root.id).content;
+   let offset=0,reconstructed="",parts=0;
+   do{
+     const result=await writing.load(p,"ordered","",undefined,false,{offset,revision:outline.revision,maxBytes:2000});
+     assert.equal(result.range.offset,offset);assert.ok(result.range.endOffset>offset);
+     assert.equal(result.range.completePage,false);assert.equal(result.coverage,"ordered partial section range");
+     reconstructed+=result.content;parts++;offset=result.range.nextOffset;
+     if(parts>30)assert.fail("non-progressing continuation");
+   }while(offset!==undefined);
+   assert.equal(reconstructed,expected);assert.ok(parts>1);
+   const range=await writing.load(p,"ordered","",undefined,false,{startSection:2,endSection:4,maxBytes:20000});
+   assert.equal(range.coverage,"complete selected section range");assert.equal(range.range.completePage,false);
+   assert.match(range.content,/Provisionally accepted/);assert.doesNotMatch(range.content,/Planning material/);
+   await assert.rejects(writing.load(p,"ordered","",undefined,false,{offset:5,revision:"stale"}),{code:"knowledge-section-range"});
+   await assert.rejects(writing.load(p,"ordered","",undefined,false,{startSection:0}),{code:"knowledge-section-range"});
+   // Old cache: headings still readable, child metadata honestly unknown.
+   db.exec("DELETE FROM notion_page_navigation");
+   assert.equal((await writing.load(p,"outline","")).childLinksKnown,false);
+   lib.settings({sources:[{id:root.id,mode:"disabled"}]});
+   await assert.rejects(writing.load(p,"outline",""),{code:"knowledge-not-cached"});
+   assert.equal(lib.status().pages.length,2);
  }finally{db.close();}
 });

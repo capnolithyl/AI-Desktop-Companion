@@ -107,7 +107,8 @@ export function dungeonByteBudget(value){
 export function createDungeonFileSearch({root=DEFAULT_ROOT,rootNotes=ROOT_NOTES,maxBytes=DEFAULT_BUDGET,secretCheck=()=>false}={}){
   const budget=dungeonByteBudget(maxBytes);
   const safe=s=>!containsCredential(s)&&!secretCheck(s);
-  return (query,signal,{all=false}={})=>{
+  return (query,signal,{all=false,maxBytes}={})=>{
+    const responseBudget=Number.isSafeInteger(maxBytes)?Math.min(budget,Math.max(0,maxBytes)):budget;
     if(typeof query!=="string"||!query.trim()||query.length>400||!safe(query))throw Object.assign(Error("Invalid Dungeon query"),{code:"dungeon-invalid-query"});
     signal?.throwIfAborted();
     let list;
@@ -131,7 +132,7 @@ export function createDungeonFileSearch({root=DEFAULT_ROOT,rootNotes=ROOT_NOTES,
     let used=Buffer.byteLength(JSON.stringify(result))+256;
     for(const note of ranked){
       const size=Buffer.byteLength(JSON.stringify(note))+1;
-      if(used+size>budget){result.omittedFiles++;continue;}
+      if(used+size>responseBudget){result.omittedFiles++;continue;}
       used+=size;result.notes.push(note);
     }
     result.returnedFiles=result.notes.length;

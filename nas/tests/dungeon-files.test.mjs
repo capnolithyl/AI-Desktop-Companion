@@ -241,3 +241,24 @@ test("Obsidian only isolates both chat paths, survives restart and restores the 
     store.db.close();rmSync(dir,{recursive:true,force:true});
   }
 });
+
+test("per-turn evidence budget keeps Dungeon notes whole and reports omissions",()=>{
+  const root=mkdtempSync(join(tmpdir(),"mikan-budget-"));
+  try{
+    const body="# Reference\n"+"Synthetic evidence.\n".repeat(180);
+    writeFileSync(join(root,"Reference A.md"),body);
+    writeFileSync(join(root,"Reference B.md"),body);
+    const search=createDungeonFileSearch({root,rootNotes:{},maxBytes:16384});
+    const full=search("Reference",undefined,{all:true});
+    assert.equal(full.returnedFiles,2);
+    assert.equal(full.completeCollection,true);
+    const limited=search("Reference",undefined,{all:true,maxBytes:4700});
+    assert.equal(limited.returnedFiles,1);
+    assert.equal(limited.omittedFiles,1);
+    assert.equal(limited.completeCollection,false);
+    assert.equal(limited.notes[0].content,body);
+    const empty=search("Reference",undefined,{all:true,maxBytes:0});
+    assert.equal(empty.returnedFiles,0);
+    assert.equal(empty.omittedFiles,2);
+  }finally{rmSync(root,{recursive:true,force:true});}
+});

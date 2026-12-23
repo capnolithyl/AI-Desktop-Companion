@@ -149,6 +149,11 @@ function approvedSceneSections(text:string):Array<{title:string;prose:string}> {
   });
 }
 
+function hasUnapprovedSceneHeadings(text:string,approvedCount:number):boolean {
+  // Compare declared structural sections, not the meaning of their labels.
+  return [...text.matchAll(/^#{1,6}[ \t]+Scene[ \t]+[^\n]+$/gim)].length>approvedCount;
+}
+
 export function extractApprovedManuscriptProse(text:string):string {
   const normalized=text.replace(/\r\n?/g,"\n");
   const marker=/^#{1,3}\s+(?:approved manuscript prose|full chapter prose|manuscript text)\s*$/im.exec(normalized);
@@ -158,6 +163,7 @@ export function extractApprovedManuscriptProse(text:string):string {
     return remaining.slice(0,nextHeading?.index ?? remaining.length).trim();
   }
   const scenes=approvedSceneSections(normalized);
+  if(scenes.length&&hasUnapprovedSceneHeadings(normalized,scenes.length))return "";
   if(scenes.length)return scenes.every(scene=>scene.prose)?scenes.map(scene=>scene.prose).join("\n\n"):"";
   // Backward compatibility for plain-text imported chapters. Never confuse
   // another Markdown section (e.g. Research, Drafting, Continuity) for prose.
@@ -185,6 +191,7 @@ export function buildNotionChapterEvidence(document:NotionDocument):NotionChapte
   const raw=joinNotionChunks(document.chunks);
   const sections=approvedSceneSections(raw);
   if(sections.length){
+    if(hasUnapprovedSceneHeadings(raw,sections.length))throw readingError("knowledge-manuscript-incomplete","Not all declared scene sections have explicit approval. Inspect the source outline.");
     if(sections.some(scene=>!scene.prose))throw readingError("knowledge-prose-missing","An approved scene heading has no cached manuscript text.");
     return {title:document.title,scenes:sections.map(scene=>({...scene,url:document.url}))};
   }

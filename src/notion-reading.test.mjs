@@ -358,3 +358,9 @@ test("standalone approved scene headings reconstruct the ordered chapter from ol
   assert.throws(()=>buildNotionChapterEvidence(doc("## Scene One\nUnapproved draft.")),{code:"knowledge-prose-missing"});
   assert.throws(()=>buildNotionChapterEvidence(doc("## Scene One · Approved\nFirst scene.\n## Scene Two · Approved")), {code:"knowledge-prose-missing"});
 });
+
+test("partially approved sections cannot be labelled a complete approved manuscript",()=>{
+ const d=doc("## Scene One · Approved\nFirst.\n## Scene Two · Provisionally accepted\nSecond.\n## Scene Three · Approved\nThird.");
+ assert.throws(()=>buildNotionChapterEvidence(d),{code:"knowledge-manuscript-incomplete"});
+ assert.equal(extractApprovedManuscriptProse(joinNotionChunks(d.chunks)),"");
+});
