@@ -4,13 +4,11 @@
 
 ## Creative writing / local agent
 
-[#188](https://github.com/capnolithyl/AI-Desktop-Companion/pull/188) directed sync verified: 145 active, 262 paused retained (407 total); all-workspace sync exceeded block guard.
+Directed sync #188 verified: 145 active, 262 paused retained; all-workspace sync exceeded the block guard. Strata MTP off after AMDGPU reset; causality unconfirmed.
 
-AMDGPU reset during Strata; MTP off after reboot, no repeat reset; cause unconfirmed.
+0.9.97 (#190) live: original approved scene extraction worked in Brain Lab; subsequent chapters exposed false completeness when scene approval labels varied, context exhaustion and repeated document lookup. Direct inspection confirmed mixed labels; do not invent approval or treat partial sections as a complete manuscript.
 
-[#189](https://github.com/capnolithyl/AI-Desktop-Companion/pull/189) merged and live 0.9.96-nas (f5492c8, matching hashes). Brain Lab replay confirmed cached prompt tokens and typed missing-prose errors. Both chapter copies appeared at the bottom of 40 results; recovery repeated serialized tool syntax. Direct Notion inspection confirmed the canonical page contains explicitly approved standalone scene headings after a continuity summary. The derived copy lacks approval labels.
-
-0.9.97-nas correction on `fix/notion-approved-scenes`: extract all explicitly approved scene sections in order (including old flattened headings), exclude planning notes, retain source and fail closed on empty or missing scenes. Preserve heading levels on future syncs. Rank unique results by title, project ancestry, recent user context and FTS; include requested section in search tool guidance. Local final recovery now removes tool schemas and passes retrieved evidence as untrusted text. No cloud, cache deletion or mandatory resync. 263 targeted repository tests passed using synthetic fixtures. CI, merge, deployment and live replay pending. Re-run original Brain Lab prompt; expect canonical chapter to be read and review grounded in the approved scenes. [Tracking](https://trello.com/c/N6GxkJoj).
+Proposed 0.9.98: generic cached document outlines, ordered section ranges with revision-checked offsets, linked page discovery on ordinary sync, paginated relevance-ranked search, explicit coverage, strict manuscript completeness, local context-aware evidence budget and bounded whole-note Dungeon reads. Local context defaults to 32768 tokens; match host setting if different. No special book routing, cloud fallback, cache reset or manuscript content in GitHub. Targeted tests use synthetic documents. Review CI, obtain merge/deploy approval, then replay original chapter sequence and verify coverage, context, latency and character interpretation. See `nas/knowledge.mjs`, `nas/companion-agent.mjs`, `nas/provider-settings.mjs` and [tracking](https://trello.com/c/N6GxkJoj).
 
 ## Obsidian first
 
