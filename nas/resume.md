@@ -4,9 +4,9 @@
 
 ## Creative writing / local agent
 
-[#188](https://github.com/capnolithyl/AI-Desktop-Companion/pull/188) merged and live 0.9.95-nas, commit f7d6e9d, matching backend hashes. Directed sync succeeded: 145 active pages, 262 paused retained (407 total). Prior all-workspace sync hit 30,000-block guard; original failure at 400 not independently confirmed.
+[#188](https://github.com/capnolithyl/AI-Desktop-Companion/pull/188) directed sync verified: 145 active, 262 paused retained (407 total); all-workspace sync exceeded block guard.
 
-Owner test: AMDGPU compute queue reset during local Strata inference; MTP disabled after reboot. No repeat reset in later tests; cause unconfirmed.
+AMDGPU reset during Strata; MTP off after reboot, no repeat reset; cause unconfirmed.
 
 [#189](https://github.com/capnolithyl/AI-Desktop-Companion/pull/189) merged and live 0.9.96-nas (f5492c8, matching hashes). Brain Lab replay confirmed cached prompt tokens and typed missing-prose errors. Both chapter copies appeared at the bottom of 40 results; recovery repeated serialized tool syntax. Direct Notion inspection confirmed the canonical page contains explicitly approved standalone scene headings after a continuity summary. The derived copy lacks approval labels.
 
@@ -16,10 +16,10 @@ Owner test: AMDGPU compute queue reset during local Strata inference; MTP disabl
 
 Dec 19 · Baseline approved Dungeon Markdown with Foundations, personality and current chat before tuning Hindsight. Preserve both banks. Research freshness unverified.
 
-[PR #185](https://github.com/capnolithyl/AI-Desktop-Companion/pull/185) targets preview 0.9.92-nas. Local NAS build, 309 NAS and 212 brain tests passed. Tests with simulated model calls verified shared tools, persistence and fail-closed behavior. Chromium smoke test confirmed ten chats, twelve turns, JSON note metadata and switching back to Hindsight. Live recall and latency are unmeasured.
+[PR #185](https://github.com/capnolithyl/AI-Desktop-Companion/pull/185) targets preview 0.9.92-nas. Local NAS build, 309 NAS and 212 brain tests passed. Simulated tools and persistence passed; Chromium verified Lab and engine switching. Live recall/latency unmeasured.
 
 1. With local inference, Foundations, whole Markdown and Web research Off, enable **Memory engine & dreaming → Use Obsidian only**. Chat/Lab pause Hindsight, indexed fallback, SQLite recall and learning; switching off restores settings.
-2. Brain Lab 2.0 → Run Obsidian baseline, private search unchecked. Ten fresh chats, twelve sequential turns. Keep the JSON report private. Separate context already present in Foundations from retrieved files. Check missing documentation, selection misses, bad interpretations, uncertainty, unnecessary calls, first text, total and file times, bytes and available tokens. No auto-grading. See `src/web/brain-prompts.ts`, `nas/dungeon-files.mjs`, `nas/server.mjs`, [Lab](https://trello.com/c/YPCt3BuU) and [Dungeon](https://trello.com/c/reHTeOm2).
+2. Brain Lab 2.0 → Run Obsidian baseline, private search unchecked. Ten fresh chats, twelve sequential turns. Keep the JSON report private. Separate Foundation context from retrieval. Check selection, interpretation, latency, calls and tokens; no auto-grading. See `src/web/brain-prompts.ts`, `nas/dungeon-files.mjs`, `nas/server.mjs`, [Lab](https://trello.com/c/YPCt3BuU) and [Dungeon](https://trello.com/c/reHTeOm2).
 
 ## Parked Hindsight work
 
