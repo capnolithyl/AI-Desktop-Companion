@@ -2265,7 +2265,7 @@ test("local private agent preserves prompt prefix, reports safe read failure, bu
     if(n===2){assert.match(args.history.at(-1).content,/Sample \/ Chapters/);return toolCall("read_knowledge",{id:"doc1",scope:"full"},"b");}
     if(n===3){assert.match(args.history.at(-1).content,/knowledge-manuscript-scope/);assert.doesNotMatch(args.history.at(-1).content,/private example text/);return toolCall("read_knowledge",{id:"doc1",scope:"manuscript"},"c");}
     if(n===4){assert.equal(args.agentToolChoice,"none");args.onAgentText("Premature prose ");return {content:'<tool_call>{"name":"read_knowledge"}</tool_call>',toolCalls:[]};}
-    assert.equal(args.agentToolChoice,"none");assert.match(args.history.at(-1).content,/Synthetic chapter prose/);return {content:"I read the chapter.",toolCalls:[]};
+    assert.equal(args.agentToolChoice,"none");assert.equal(args.agentTools,undefined);assert.ok(args.history.every(m=>["user","assistant"].includes(m.role)));assert.match(args.history.at(-1).content,/Synthetic chapter prose/);return "I read the chapter.";
   }});
   assert.equal(reservations,5);assert.equal(reads,2);assert.equal(result.answer,"I read the chapter.");
   assert.deepEqual(previews,["I read the chapter."]);
