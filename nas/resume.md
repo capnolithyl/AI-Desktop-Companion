@@ -2,11 +2,13 @@
 
 [Master checkpoint](https://github.com/capnolithyl/AI-Desktop-Companion/blob/main/resume.md)
 
-## Creative writing
+## Creative writing / local agent
 
-[#186](https://github.com/capnolithyl/AI-Desktop-Companion/pull/186) shipped local writing on 0.9.93-nas; cloud permission unchanged. Expanded sharing failed at 400 pages, preserving 262 cached pages. [#187](https://github.com/capnolithyl/AI-Desktop-Companion/pull/187) added bounded retries and visible errors in 0.9.94; owner error receipt identified the 30,000-block aggregate safety guard, not a 400-page API limit.
+[#188](https://github.com/capnolithyl/AI-Desktop-Companion/pull/188) merged and live 0.9.95-nas, commit f7d6e9d, matching backend hashes. Directed sync succeeded: 145 active pages, 262 paused retained (407 total). Prior all-workspace sync hit 30,000-block guard; original failure at 400 not independently confirmed.
 
-Directed sync implemented on `feat/notion-directed-project-sync`, targeting 0.9.95-nas. Explicit project roots and descendant traversal; active sync/retrieval, paused cache-only, disabled no retrieval. Per-project atomic replacement, independent status, bounded overlap reuse, no deletion of legacy or unassigned cached pages. Guard applies per root. New roots adopt cached descendants where discovery metadata establishes ancestry. Cloud live fallback disabled in directed mode; global permissions unchanged. 47 targeted synthetic tests passed; full CI pending. No merge/deploy before owner approval. After update, refresh page list, enable project sync, add desired roots, sync active only, verify private retrieval and retained cache. [Tracking](https://trello.com/c/N6GxkJoj).
+Owner test: AMDGPU compute queue reset during local Strata inference; MTP disabled after reboot, subsequent four model calls completed without another reset. Cause not established. Local test found 40 documents, one failed read, one complete cached page, final answer rejected as tool syntax; zero reused prompt tokens. No raw rejected output retained. No quota or cloud call indicated.
+
+0.9.96 PR branch `fix/local-agent-recovery-notion`: local-aware errors, bounded prose-only retry without tool execution, buffered local previews, safe typed knowledge read failures, raw response content only in explicit private Brain Lab export. Stable local private system prefix, runtime budget in tool results; report cached-token counts when provided. Project paths and scope hints, dark dropdowns. Existing cache/permissions unchanged. Full CI and original live replay pending. Refresh page list to backfill known paths; active sync fills actual traversal paths. Keep MTP off for comparison; measure prompt reuse in engine log. [Tracking](https://trello.com/c/N6GxkJoj).
 
 ## Obsidian first
 

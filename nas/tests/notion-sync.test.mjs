@@ -187,3 +187,32 @@ test("block guard applies separately to each project, not the whole workspace",a
     assert.equal(directed.pages.length,2);
   }finally{db.close();}
 });
+
+test("project paths persist and distinguish duplicate titles without exposing disabled project ancestry",async()=>{
+ const db=new DatabaseSync(":memory:");
+ const root=page(1),other=page(2),child={...page(3),parent:{type:"page_id",page_id:id(1)}},child2={...page(4),parent:{type:"page_id",page_id:id(2)}};
+ child.properties.Name.title=[{plain_text:"Chapter 1"}];child2.properties.Name.title=[{plain_text:"Chapter 1"}];
+ child.properties.Scenes={type:"relation",relation:[{id:id(4)}]};
+ const catalog=[root,other,child,child2];
+ const client={request:async path=>path==="users/me"?{}:catalog.find(p=>p.id===path.split("/")[1]),list:async path=>{
+  if(path==="search")return catalog;
+  const n=Number(path.split("/")[1].slice(7,8));
+  return [block(n),...([1,2].includes(n)?[{id:id(n+2),type:"child_page",child_page:{title:"Chapter 1"}}]:[])];
+ }};
+ const lib=createKnowledge({db,apiFactory:()=>client});
+ try{
+  await lib.connect("synthetic-notion-secret");
+  lib.settings({sources:[{id:id(1),mode:"active"},{id:id(2),mode:"active"}],allowNotionLocal:true});
+  lib.sync();await waitUntilDone(lib);
+  const duplicates=lib.status().pages.filter(p=>p.title==="Chapter 1");
+  assert.deepEqual(duplicates.map(p=>p.projectPaths),[["Sample 1"],["Sample 2"]]);
+  assert.deepEqual(lib.localWriting().candidates("Chapter").find(p=>p.id===id(3)).readScopes,["manuscript","scenes","excerpt"]);
+  await assert.rejects(lib.localWriting().load({id:id(3),kind:"notion"},"full",""),{code:"knowledge-manuscript-scope"});
+  lib.settings({sources:[{id:id(1),mode:"active"},{id:id(2),mode:"disabled"}]});
+  assert.ok(!JSON.stringify(lib.localWriting().candidates("Chapter")).includes("Sample 2"));
+  await assert.rejects(lib.localWriting().load({id:id(3),kind:"notion"},"manuscript",""),{code:"knowledge-scenes-missing"});
+  assert.equal(lib.status().pages.length,4);
+  const reopened=createKnowledge({db});
+  assert.deepEqual(reopened.status().pages.filter(p=>p.title==="Chapter 1").map(p=>p.projectPaths),[["Sample 1"],["Sample 2"]]);
+ }finally{db.close();}
+});

@@ -205,3 +205,8 @@ html:has(.nas-app),body:has(.nas-app),body:has(.nas-gate){background:#211412!imp
 .nas-app .nas-model-field{display:grid;gap:8px;margin-bottom:17px;color:#f8d9cf;font-size:13px;font-weight:650;min-width:0;}
 .nas-app .nas-model-dialog .nas-model-search input{border:0!important;background:transparent;box-shadow:none;min-height:44px;margin:0;}
 @media(min-width:390px) and (max-width:650px){.nas-app .nas-provider-tabs{grid-template-columns:repeat(3,minmax(0,1fr));}}
+
+.nas-app .nas-knowledge select{color-scheme:dark;min-width:0;max-width:100%;min-height:38px;border:1px solid #805548;border-radius:9px;background:#291e20;color:#fff0e5;padding:8px 10px;font:inherit;}
+.nas-app .nas-knowledge select option{background:#291e20;color:#fff0e5;}
+.nas-app .nas-knowledge select:focus-visible{outline:2px solid #ffc18a;outline-offset:2px;}
+.nas-app .nas-knowledge select:disabled{opacity:.55;cursor:not-allowed;}
