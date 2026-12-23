@@ -117,7 +117,7 @@ function blockText(block){
   const kind=block.type,v=block[kind]??{};
   if(kind==="table_row")return (v.cells??[]).map(rt).join(" | ");
   let text=rt(v.rich_text)||rt(v.caption);
-  if(kind.startsWith("heading_")&&text)text="# "+text;
+  if(/^heading_[123]$/.test(kind)&&text)text="#".repeat(Number(kind.at(-1)))+" "+text;
   if(kind==="to_do")text=(v.checked?"[x] ":"[ ] ")+text;
   return text;
 }
@@ -350,17 +350,29 @@ export function createKnowledge({db,file="",apiFactory=notionApi,now=Date.now,re
     }
     return {...chapter,relatedPages,missingRelatedPages,syncedAt:Math.floor(now()/1000),live:true};
   }
-  const terms=q=>[...new Set(String(q).normalize("NFKC").toLowerCase().match(/[\p{L}\p{N}]+/gu)??[])].filter(t=>t.length>=2).slice(0,24).map(t=>'"'+t+'"').join(" OR ");
-  function candidates(question,history,previous=[],localOnly=false){
-    const query=terms([...history.filter(m=>m.role==="user").slice(-3).map(m=>m.content),question].join(" "));
+  const words=q=>[...new Set(String(q).normalize("NFKC").toLowerCase().match(/[\p{L}\p{N}]+/gu)??[])].filter(t=>t.length>=2);
+  const terms=q=>words(q).slice(0,24).map(t=>'"'+t+'"').join(" OR ");
+  function candidates(question,history=[],previous=[],localOnly=false){
+    const recent=history.filter(m=>m.role==="user").slice(-3).map(m=>m.content).join(" ");
+    const query=terms(question+" "+recent);
     const out=[];
     if(localOnly?localEnabled():enabled()){
       const prior=previous.filter(s=>s.kind==="notion").map(s=>s.id);
       const allowed=allowedSources();
       const rows=query?db.prepare("SELECT c.page_id AS id FROM notion_fts JOIN notion_chunks c ON c.id=notion_fts.rowid WHERE notion_fts MATCH ?"+(allowed===null?"":" AND "+scopeSql("c.page_id"))+" ORDER BY bm25(notion_fts,5,1) LIMIT 500").all(query,...(allowed===null?[]:[JSON.stringify(allowed)])):[];
-      const all=visiblePages();const wanted=[...new Set([...prior,...rows.map(r=>r.id)])];
-      const chosen=[...wanted.map(id=>all.find(p=>p.id===id)).filter(Boolean),...all.filter(p=>!wanted.includes(p.id))].slice(0,120);
-      for(const p of pageContexts(chosen,true)){
+      // Rank unique documents before enforcing the result limit. A long page
+      // can occupy many FTS chunk rows; project ancestry and title matches
+      // must still surface the requested document, not just its hub.
+      const queryWords=new Set(words(question)),historyWords=new Set(words(recent));
+      const overlap=(tokens,set)=>tokens.filter(t=>set.has(t)).length;
+      const ftsRank=new Map([...new Set(rows.map(r=>r.id))].map((id,i)=>[id,i]));
+      const ranked=pageContexts(visiblePages(),true).map(p=>{
+        const title=words(p.title),path=words(p.projectPaths.join(" "));
+        const qt=overlap(title,queryWords),qp=overlap(path,queryWords);
+        const ht=overlap(title,historyWords),hp=overlap(path,historyWords);
+        return {p,score:qt*8+qp*6+ht*3+hp*2+(prior.includes(p.id)?1:0),fts:ftsRank.get(p.id)??Infinity};
+      }).sort((a,b)=>b.score-a.score||a.fts-b.fts);
+      for(const {p} of ranked.slice(0,120)){
         const linked=!!db.prepare("SELECT 1 FROM notion_page_relations WHERE page_id=? AND property='Scenes' LIMIT 1").get(p.id);
         out.push({id:p.id,title:p.title.slice(0,180),kind:"notion",url:p.url,syncedAt:p.syncedAt,projectPaths:p.projectPaths.slice(0,3).map(path=>path.slice(0,300)),readScopes:linked?["manuscript","scenes","excerpt"]:["full","manuscript","excerpt"]});
       }
@@ -427,7 +439,7 @@ export function createKnowledge({db,file="",apiFactory=notionApi,now=Date.now,re
   function localWriting(){
     if(!localEnabled())return;
     return {
-      candidates:query=>candidates(query,[],[],true),
+      candidates:(query,history=[],previous=[])=>candidates(query,history,previous,true),
       load:(page,scope,question)=>{
         if(page.kind!=="notion")throw invalid("Expected a Notion page");
         return load(page,scope,question,"custom",true);

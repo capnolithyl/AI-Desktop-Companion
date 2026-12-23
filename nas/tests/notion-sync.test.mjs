@@ -216,3 +216,39 @@ test("project paths persist and distinguish duplicate titles without exposing di
   assert.deepEqual(reopened.status().pages.filter(p=>p.title==="Chapter 1").map(p=>p.projectPaths),[["Sample 1"],["Sample 2"]]);
  }finally{db.close();}
 });
+
+test("directed local search ranks chapter title and project ancestry above unrelated body hits",async()=>{
+ const db=new DatabaseSync(":memory:");
+ const named=(n,title)=>({...page(n),properties:{Name:{type:"title",title:[{plain_text:title}]}}});
+ const root=named(1,"Mountain Library"),other=named(2,"Other Project"),target=named(3,"Chapter One"),duplicate=named(4,"Chapter One");
+ const noise=Array.from({length:45},(_,i)=>named(i+10,"Unrelated document "+i));
+ const catalog=[root,other,target,duplicate,...noise];
+ const child=p=>({id:p.id,type:"child_page",child_page:{title:p.properties.Name.title[0].plain_text}});
+ const heading=t=>({type:"heading_2",heading_2:{rich_text:[{plain_text:t}]}});
+ const paragraph=t=>({type:"paragraph",paragraph:{rich_text:[{plain_text:t}]}});
+ const client={request:async path=>path==="users/me"?{}:catalog.find(p=>p.id===path.split("/")[1]),list:async path=>{
+  if(path==="search")return catalog;
+  const pid=path.split("/")[1];
+  if(pid===root.id)return [child(target)];
+  if(pid===other.id)return [child(duplicate),...noise.map(child)];
+  if(pid===target.id)return [heading("Chapter summary · Continuity reference (not manuscript)"),paragraph("Planning only."),heading("Scene One · Approved"),paragraph("A synthetic scene."),heading("Scene Two · Approved"),paragraph("Another synthetic scene.")];
+  return [paragraph("Mountain Library Chapter One ".repeat(30))];
+ }};
+ const lib=createKnowledge({db,apiFactory:()=>client});
+ try{
+  await lib.connect("synthetic-notion-secret");
+  lib.settings({sources:[{id:root.id,mode:"active"},{id:other.id,mode:"active"}],allowNotionLocal:true});
+  lib.sync();await waitUntilDone(lib);
+  const writing=lib.localWriting();
+  const matches=writing.candidates("Mountain Library Chapter One");
+  assert.equal(matches[0].id,target.id);
+  const broad=writing.candidates("Mountain Library",[{role:"user",content:"Read Chapter One"}]);
+  assert.ok(broad.findIndex(p=>p.id===target.id)<broad.findIndex(p=>p.id===duplicate.id));
+  assert.match(lib.inspect("notion",target.id).content,/## Scene One/);
+  const result=await writing.load(matches[0],"manuscript","");
+  assert.match(result.coverage,/2 scenes/);assert.match(result.content,/Another synthetic scene/);assert.doesNotMatch(result.content,/Planning only/);
+  lib.settings({sources:[{id:root.id,mode:"active"},{id:other.id,mode:"disabled"}]});
+  assert.equal(writing.candidates("Chapter One").some(p=>p.id===duplicate.id),false);
+  assert.equal(lib.status().pages.length,catalog.length);
+ }finally{db.close();}
+});

@@ -341,3 +341,20 @@ test("overlong NVIDIA chapter fails immediately instead of running local section
   assert.equal(localCalls,0);
   assert.equal(notionReadingProfile("local",16384).processing,"local-notes");
 });
+
+
+test("standalone approved scene headings reconstruct the ordered chapter from old and new caches",async()=>{
+  for(const h of ["#","##"]){
+    const first="A synthetic traveler opened a door. ".repeat(75),second="The traveler visited a garden.",third="The traveler returned home.";
+    const d=doc([h+" Chapter summary · Continuity reference (not manuscript)","Do not read this planning note.",h+" Scene One · Approved",first,h+" Scene Two · Approved",second,h+" Scene Three · Approved",third,h+" Editorial notes","Discard this outline."].join("\n"));
+    const evidence=buildNotionChapterEvidence(d);
+    assert.deepEqual(evidence.scenes.map(s=>s.title),["Scene One","Scene Two","Scene Three"]);
+    assert.deepEqual(evidence.scenes.map(s=>s.prose),[first.trim(),second,third]);
+    assert.equal(extractApprovedManuscriptProse(joinNotionChunks(d.chunks)),[first.trim(),second,third].join("\n\n"));
+    const context=await readNotionChapter(d,async()=>assert.fail("No auxiliary inference needed"));
+    assert.match(context,/opened a door/);assert.match(context,/returned home/);
+    assert.doesNotMatch(context,/planning note|Discard this outline/);
+  }
+  assert.throws(()=>buildNotionChapterEvidence(doc("## Scene One\nUnapproved draft.")),{code:"knowledge-prose-missing"});
+  assert.throws(()=>buildNotionChapterEvidence(doc("## Scene One · Approved\nFirst scene.\n## Scene Two · Approved")), {code:"knowledge-prose-missing"});
+});

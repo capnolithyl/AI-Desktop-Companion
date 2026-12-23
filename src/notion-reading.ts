@@ -134,6 +134,21 @@ function notePrompt(content:string,part:number,total:number,reduction=false,plai
  * Notion scene pages may also contain outlines, abandoned ideas, research,
  * editor instructions and old dialogue. None of those are the novel.
  */
+// Some standalone manuscript pages explicitly approve each scene instead of
+// placing the entire chapter under one manuscript heading. Preserve the
+// section boundaries and original order; never include the continuity summary.
+function approvedSceneSections(text:string):Array<{title:string;prose:string}> {
+  const normalized=text.replace(/\r\n?/g,"\n");
+  const headings=[...normalized.matchAll(/^(#{1,6})[ \t]+(.+?)[ \t]*$/gm)];
+  return headings.flatMap((heading,index)=>{
+    const title=/^(Scene\s+.+?)\s*[·–—-]\s*Approved$/i.exec(heading[2]);
+    if(!title)return [];
+    const next=headings.slice(index+1).find(h=>h[1].length<=heading[1].length);
+    const prose=normalized.slice(heading.index!+heading[0].length,next?.index??normalized.length).trim();
+    return [{title:title[1],prose}];
+  });
+}
+
 export function extractApprovedManuscriptProse(text:string):string {
   const normalized=text.replace(/\r\n?/g,"\n");
   const marker=/^#{1,3}\s+(?:approved manuscript prose|full chapter prose|manuscript text)\s*$/im.exec(normalized);
@@ -142,6 +157,8 @@ export function extractApprovedManuscriptProse(text:string):string {
     const nextHeading=/^#{1,2}\s+\S.*$/m.exec(remaining);
     return remaining.slice(0,nextHeading?.index ?? remaining.length).trim();
   }
+  const scenes=approvedSceneSections(normalized);
+  if(scenes.length)return scenes.every(scene=>scene.prose)?scenes.map(scene=>scene.prose).join("\n\n"):"";
   // Backward compatibility for plain-text imported chapters. Never confuse
   // another Markdown section (e.g. Research, Drafting, Continuity) for prose.
   return /^#{1,3}\s+\S/m.test(normalized) ? "" : normalized.trim();
@@ -166,6 +183,11 @@ export function buildNotionChapterEvidence(document:NotionDocument):NotionChapte
     return {title:document.title,scenes};
   }
   const raw=joinNotionChunks(document.chunks);
+  const sections=approvedSceneSections(raw);
+  if(sections.length){
+    if(sections.some(scene=>!scene.prose))throw readingError("knowledge-prose-missing","An approved scene heading has no cached manuscript text.");
+    return {title:document.title,scenes:sections.map(scene=>({...scene,url:document.url}))};
+  }
   const prose=extractApprovedManuscriptProse(raw);
   if(!prose) {
     throw readingError("knowledge-prose-missing","Only chapter planning notes were cached, without its linked manuscript scenes. Press Sync now in Settings > Notion to rebuild scene relationships; also share the Scenes database with Mikan.");
