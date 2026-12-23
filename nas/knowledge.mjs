@@ -1,12 +1,14 @@
 import {readFileSync,writeFileSync,renameSync,unlinkSync} from "node:fs";
-import {randomUUID} from "node:crypto";
+import {randomUUID,createHash} from "node:crypto";
 import {joinNotionChunks,buildNotionChapterEvidence,readNotionChapter,notionManuscriptCharacterCount,notionReadingProfile,shouldRefetchNotionDocument,notionSceneLinksNeedRefresh,describeNotionSceneLinks} from "../src/notion-reading.ts";
 import {webURL} from "./research.mjs";
 const invalid=(message,status=400,code)=>Object.assign(Error(message),{status,...(code?{code}:{})});
 const readFailures={
   "knowledge-scenes-missing":"Linked scene manuscripts are missing or outside enabled projects. Sync the relevant source or choose an available scene. Do not claim a complete chapter read.",
   "knowledge-prose-missing":"This page or linked scene has no approved manuscript prose. Locate the manuscript version; planning notes are not the story.",
-  "knowledge-reading-budget":"The document exceeds the direct reading budget. Read a shorter scene or excerpt and accurately describe coverage.",
+  "knowledge-reading-budget":"The document exceeds the direct reading budget. Use ordered reading with a continuation cursor, or inspect the outline and read selected sections. Do not substitute random excerpts for a complete read.",
+  "knowledge-manuscript-incomplete":"Some document sections are not explicitly approved. Inspect the outline or read the ordered source; distinguish version labels and do not claim a complete approved manuscript.",
+  "knowledge-section-range":"Invalid section range or stale continuation. Inspect the current outline and restart the ordered read.",
   "knowledge-manuscript-scope":"This chapter has linked scenes. Use manuscript scope to read the complete chapter.",
   "knowledge-not-cached":"The requested page is not cached or is outside enabled projects. Find another available document.",
   "knowledge-disabled":"Reading this source is disabled.",
@@ -113,6 +115,43 @@ export function notionChunks(text){
   for(let i=0;i<chars.length;i+=1580){out.push(chars.slice(i,i+1800).join(""));if(i+1800>=chars.length)break;}
   return out;
 }
+// Structural navigation over the existing cache. Heading labels are source data,
+// not inferred categories. A pre-heading section preserves all leading text.
+export function documentSections(text){
+  const matches=[...text.matchAll(/^(#{1,6})[ \t]+([^\n]+)$/gm)];
+  const sections=[];
+  if(!matches.length||matches[0].index>0)sections.push({title:"Opening text",level:0,start:0,end:matches[0]?.index??text.length});
+  for(let i=0;i<matches.length;i++){
+    const h=matches[i];sections.push({title:h[2].trim(),level:h[1].length,start:h.index,end:matches[i+1]?.index??text.length});
+  }
+  return sections.map((s,i)=>({section:i+1,...s,characters:Array.from(text.slice(s.start,s.end)).length}));
+}
+function orderedDocument(doc){
+  const raw=joinNotionChunks(doc.chunks);
+  // Related sources remain separate from the current page; links aren't a
+  // license to read disabled projects or claim their contents were delivered.
+  return {raw,sections:documentSections(raw),revision:createHash("sha256").update(raw).digest("hex").slice(0,24)};
+}
+function readOrdered(doc,scope,options,maxBytes){
+  const {raw,sections,revision}=orderedDocument(doc);
+  const outline=sections.map(({section,title,level,characters})=>({section,title:title.slice(0,180),level,characters}));
+  if(scope==="outline")return {content:"Document outline only; no section body has been read.",coverage:"outline only",outline,revision,relatedPages:doc.relatedPages.map(s=>({id:s.id,title:s.title,url:s.url,kind:"notion"})),missingRelatedPages:doc.missingRelatedPages,childPages:doc.childPages??[],childLinksKnown:doc.childLinksKnown??false,unavailableChildPages:doc.unavailableChildPages??0};
+  const start=options.startSection??1,end=options.endSection??sections.length,offset=options.offset??0;
+  if(!Number.isSafeInteger(start)||!Number.isSafeInteger(end)||!Number.isSafeInteger(offset)||start<1||end<start||end>sections.length||offset<0||(options.revision!==undefined&&options.revision!==revision)||(offset>0&&options.revision!==revision))throw invalid("Invalid or stale section range",400,"knowledge-section-range");
+  const chars=Array.from(raw.slice(sections[start-1].start,sections[end-1].end));
+  if(offset>=chars.length)throw invalid("Invalid continuation offset",400,"knowledge-section-range");
+  let next=offset,bytes=0;
+  while(next<chars.length){const size=Buffer.byteLength(JSON.stringify(chars[next]))-2;if(bytes+size>Math.max(0,maxBytes-900))break;bytes+=size;next++;}
+  if(next===offset)throw invalid("Not enough context to read a section",400,"knowledge-reading-budget");
+  // Prefer a paragraph/line boundary without skipping or repeating characters.
+  if(next<chars.length){
+    const lower=offset+Math.floor((next-offset)*0.75);
+    for(let i=next-1;i>=lower;i--)if(chars[i]==="\n"){next=i+1;break;}
+  }
+  const completeRange=offset===0&&next===chars.length;
+  const completePage=completeRange&&start===1&&end===sections.length;
+  return {content:chars.slice(offset,next).join(""),coverage:completePage?(doc.relatedPages.length||doc.missingRelatedPages?"complete cached page (linked pages not read)":"complete cached page"):completeRange?"complete selected section range":"ordered partial section range",revision,range:{startSection:start,endSection:end,sectionCount:sections.length,offset,endOffset:next,totalCharacters:chars.length,completeRange,completePage,hasMore:next<chars.length,...(next<chars.length?{nextOffset:next}:{})},missingRelatedPages:doc.missingRelatedPages,linkedPageCount:doc.relatedPages.length};
+}
 function blockText(block){
   const kind=block.type,v=block[kind]??{};
   if(kind==="table_row")return (v.cells??[]).map(rt).join(" | ");
@@ -172,7 +211,7 @@ async function collect(api,roots,progress,memo=null){
     await visit(id,0);
     const content=[...properties,...text].join("\n\n");if(content.length>1000000)throw invalid("A Notion page exceeds safe text budget");chars+=content.length;
     if(chars>MAX_CHARS)throw invalid("Knowledge library exceeds "+MAX_CHARS+" characters; select fewer pages");
-    const row={...page,chunks:notionChunks(content),relations};pages.push({...row,path:root.path});enqueue(children);remember(id,{page:row,children,blocks:blocks-beforeBlocks,chars:content.length});
+    const row={...page,chunks:notionChunks(content),relations,childIds:children.filter(c=>c.kind==="page").map(c=>c.id)};pages.push({...row,path:root.path});enqueue(children);remember(id,{page:row,children,blocks:blocks-beforeBlocks,chars:content.length});
   }
   return pages;
 }
@@ -180,6 +219,7 @@ export function createKnowledge({db,file="",apiFactory=notionApi,now=Date.now,re
   db.exec("CREATE TABLE IF NOT EXISTS notion_pages(id TEXT PRIMARY KEY,title TEXT NOT NULL,url TEXT NOT NULL,last_edited TEXT NOT NULL,synced_at INTEGER NOT NULL); CREATE TABLE IF NOT EXISTS notion_chunks(id INTEGER PRIMARY KEY,page_id TEXT NOT NULL REFERENCES notion_pages(id) ON DELETE CASCADE,title TEXT NOT NULL,content TEXT NOT NULL); CREATE VIRTUAL TABLE IF NOT EXISTS notion_fts USING fts5(title,content,tokenize='unicode61 remove_diacritics 2'); CREATE TABLE IF NOT EXISTS notion_page_relations(page_id TEXT NOT NULL,property TEXT NOT NULL,target_id TEXT NOT NULL,position INTEGER NOT NULL,PRIMARY KEY(page_id,property,target_id)); CREATE TABLE IF NOT EXISTS nas_knowledge_config(key TEXT PRIMARY KEY,value TEXT NOT NULL); CREATE TABLE IF NOT EXISTS nas_web_cache(url TEXT PRIMARY KEY,resolved_url TEXT NOT NULL,title TEXT NOT NULL,content TEXT NOT NULL,fetched_at INTEGER NOT NULL); CREATE VIRTUAL TABLE IF NOT EXISTS nas_web_fts USING fts5(url UNINDEXED,title,content,tokenize='unicode61 remove_diacritics 2')");
   db.exec("CREATE TABLE IF NOT EXISTS notion_source_pages(source_id TEXT NOT NULL,page_id TEXT NOT NULL,PRIMARY KEY(source_id,page_id)); CREATE INDEX IF NOT EXISTS notion_source_page_lookup ON notion_source_pages(page_id,source_id)");
   db.exec("CREATE TABLE IF NOT EXISTS notion_source_paths(source_id TEXT NOT NULL,page_id TEXT NOT NULL,path TEXT NOT NULL,PRIMARY KEY(source_id,page_id))");
+  db.exec("CREATE TABLE IF NOT EXISTS notion_page_navigation(page_id TEXT PRIMARY KEY,child_ids TEXT NOT NULL)");
   const get=(key,fallback)=>{const r=db.prepare("SELECT value FROM nas_knowledge_config WHERE key=?").get(key);return r?JSON.parse(r.value):fallback;};
   const set=(key,value)=>db.prepare("INSERT INTO nas_knowledge_config VALUES(?,?) ON CONFLICT(key) DO UPDATE SET value=excluded.value").run(key,JSON.stringify(value));
   let token="",syncing=false,job={state:"idle",done:0,title:"",error:null},available=[];
@@ -272,7 +312,7 @@ export function createKnowledge({db,file="",apiFactory=notionApi,now=Date.now,re
   function tx(fn){db.exec("BEGIN IMMEDIATE");try{const value=fn();db.exec("COMMIT");return value;}catch(e){db.exec("ROLLBACK");throw e;}}
   function replacePages(rows,sourceId=null){
     tx(()=>{
-      if(sourceId===null)db.exec("DELETE FROM notion_source_paths; DELETE FROM notion_source_pages; DELETE FROM notion_page_relations; DELETE FROM notion_fts; DELETE FROM notion_chunks; DELETE FROM notion_pages;");
+      if(sourceId===null)db.exec("DELETE FROM notion_source_paths; DELETE FROM notion_source_pages; DELETE FROM notion_page_relations; DELETE FROM notion_page_navigation; DELETE FROM notion_fts; DELETE FROM notion_chunks; DELETE FROM notion_pages;");
       else {db.prepare("DELETE FROM notion_source_paths WHERE source_id=?").run(sourceId);db.prepare("DELETE FROM notion_source_pages WHERE source_id=?").run(sourceId);}
       const page=db.prepare("INSERT INTO notion_pages(id,title,url,last_edited,synced_at) VALUES(?,?,?,?,?) ON CONFLICT(id) DO UPDATE SET title=excluded.title,url=excluded.url,last_edited=excluded.last_edited,synced_at=excluded.synced_at"),chunk=db.prepare("INSERT INTO notion_chunks(page_id,title,content) VALUES(?,?,?)"),fts=db.prepare("INSERT INTO notion_fts(rowid,title,content) VALUES(?,?,?)"),rel=db.prepare("INSERT OR IGNORE INTO notion_page_relations(page_id,property,target_id,position) VALUES(?,?,?,?)");
       for(const p of rows){
@@ -281,7 +321,7 @@ export function createKnowledge({db,file="",apiFactory=notionApi,now=Date.now,re
           db.prepare("DELETE FROM notion_chunks WHERE page_id=?").run(p.id);
           db.prepare("DELETE FROM notion_page_relations WHERE page_id=?").run(p.id);
         }
-        page.run(p.id,p.title,p.url,p.lastEdited,Math.floor(now()/1000));for(const [i,r] of p.relations.entries())rel.run(p.id,r.property,r.id,i);for(const c of p.chunks){const row=chunk.run(p.id,p.title,c);fts.run(row.lastInsertRowid,p.title,c);}if(sourceId!==null){db.prepare("INSERT INTO notion_source_pages VALUES(?,?)").run(sourceId,p.id);db.prepare("INSERT INTO notion_source_paths VALUES(?,?,?)").run(sourceId,p.id,JSON.stringify(p.path));}}
+        page.run(p.id,p.title,p.url,p.lastEdited,Math.floor(now()/1000));db.prepare("INSERT OR REPLACE INTO notion_page_navigation VALUES(?,?)").run(p.id,JSON.stringify(p.childIds??[]));for(const [i,r] of p.relations.entries())rel.run(p.id,r.property,r.id,i);for(const c of p.chunks){const row=chunk.run(p.id,p.title,c);fts.run(row.lastInsertRowid,p.title,c);}if(sourceId!==null){db.prepare("INSERT INTO notion_source_pages VALUES(?,?)").run(sourceId,p.id);db.prepare("INSERT INTO notion_source_paths VALUES(?,?,?)").run(sourceId,p.id,JSON.stringify(p.path));}}
     });
   }
   function sync(sourceId){
@@ -331,8 +371,15 @@ export function createKnowledge({db,file="",apiFactory=notionApi,now=Date.now,re
     const chunks=id=>db.prepare("SELECT content FROM notion_chunks WHERE page_id=? ORDER BY id").all(id).map(r=>r.content);
     const targets=db.prepare("SELECT target_id FROM notion_page_relations WHERE page_id=? AND property='Scenes' ORDER BY position").all(id);
     const relatedPages=[];let missingRelatedPages=0;
-    for(const t of targets){const scene=db.prepare("SELECT title,url FROM notion_pages WHERE id=?").get(t.target_id);if(scene&&(!scoped||visible(t.target_id)))relatedPages.push({...scene,chunks:chunks(t.target_id)});else missingRelatedPages++;}
-    const doc={...p,chunks:chunks(id),relatedPages,missingRelatedPages};
+    for(const t of targets){const scene=db.prepare("SELECT id,title,url FROM notion_pages WHERE id=?").get(t.target_id);if(scene&&(!scoped||visible(t.target_id)))relatedPages.push({...scene,chunks:chunks(t.target_id)});else missingRelatedPages++;}
+    const navigation=db.prepare("SELECT child_ids FROM notion_page_navigation WHERE page_id=?").get(id);
+    const childIds=navigation?JSON.parse(navigation.child_ids):[];
+    const childPages=childIds.flatMap(childId=>{
+      if(scoped&&!visible(childId))return [];
+      const child=db.prepare("SELECT id,title,url FROM notion_pages WHERE id=?").get(childId);
+      return child?[{...child,kind:"notion"}]:[];
+    });
+    const doc={...p,chunks:chunks(id),relatedPages,missingRelatedPages,childPages,childLinksKnown:!!navigation,unavailableChildPages:childIds.length-childPages.length};
     if(doc.chunks.reduce((n,c)=>n+c.length,0)+relatedPages.reduce((n,s)=>n+s.chunks.reduce((x,c)=>x+c.length,0),0)>2000000)throw invalid("Document exceeds reading limit",400,"knowledge-reading-budget");
     return doc;
   }
@@ -374,7 +421,7 @@ export function createKnowledge({db,file="",apiFactory=notionApi,now=Date.now,re
       }).sort((a,b)=>b.score-a.score||a.fts-b.fts);
       for(const {p} of ranked.slice(0,120)){
         const linked=!!db.prepare("SELECT 1 FROM notion_page_relations WHERE page_id=? AND property='Scenes' LIMIT 1").get(p.id);
-        out.push({id:p.id,title:p.title.slice(0,180),kind:"notion",url:p.url,syncedAt:p.syncedAt,projectPaths:p.projectPaths.slice(0,3).map(path=>path.slice(0,300)),readScopes:linked?["manuscript","scenes","excerpt"]:["full","manuscript","excerpt"]});
+        out.push({id:p.id,title:p.title.slice(0,180),kind:"notion",url:p.url,syncedAt:p.syncedAt,cachedCharacters:p.characters,projectPaths:p.projectPaths.slice(0,3).map(path=>path.slice(0,300)),readScopes:linked?["outline","ordered","manuscript","scenes","excerpt"]:["outline","ordered","full","manuscript","excerpt"]});
       }
     }
     if(!localOnly&&webEnabled()&&query){
@@ -383,13 +430,20 @@ export function createKnowledge({db,file="",apiFactory=notionApi,now=Date.now,re
     }
     return out;
   }
-  async function load(p,scope,question,provider,localOnly=false){
+  async function load(p,scope,question,provider,localOnly=false,options={}){
     if(p.kind==="notion"){
       if(localOnly?!localEnabled():!enabled())throw invalid("Notion retrieval is disabled",400,"knowledge-disabled");
       let doc=document(p.id,true);
       let text,coverage="excerpt",manuscriptEvidence;
+      const configuredBudget=provider==="nvidia"?75000:localOnly?60000:24000;
+      const maxBytes=Math.min(configuredBudget,Number.isSafeInteger(options.maxBytes)?Math.max(0,options.maxBytes):configuredBudget);
+      if(scope==="outline"||scope==="ordered"){
+        const result=readOrdered(doc,scope,options,maxBytes);
+        if(Buffer.byteLength(JSON.stringify(result))>maxBytes&&scope==="outline")throw invalid("Outline exceeds available context",400,"knowledge-reading-budget");
+        return {id:p.id,url:doc.url,title:doc.title,kind:"notion",syncedAt:doc.syncedAt,publishedDate:null,...result};
+      }
       if(scope==="manuscript"){
-        const profile=notionReadingProfile(provider,16384);
+        const profile=notionReadingProfile(provider,localOnly?(options.contextWindow??32768):16384);
         // NAS has no desktop Ollama sidecar. Never substitute hidden cloud
         // note-generation calls for the desktop's local summarizer.
         const readApproved=async()=>readNotionChapter(doc,async()=>{throw Error("No auxiliary summarization");},()=>{},()=>false,profile.contextWindow,"direct-only");
@@ -402,7 +456,7 @@ export function createKnowledge({db,file="",apiFactory=notionApi,now=Date.now,re
         text=describeNotionSceneLinks(doc);coverage="linked scene metadata";
       }else if(scope==="full"){
         const original=joinNotionChunks(doc.chunks);if(doc.relatedPages.length||doc.missingRelatedPages)throw invalid("Select manuscript reading to include linked scenes",400,"knowledge-manuscript-scope");
-        if(original.length>(provider==="nvidia"?75000:24000))throw invalid("Page exceeds direct reading budget; request a shorter section",400,"knowledge-reading-budget");
+        if(Buffer.byteLength(original)>maxBytes)throw invalid("Page exceeds direct reading budget; request a shorter section",400,"knowledge-reading-budget");
         text=original;coverage="complete cached page";
       }else{
         const query=terms(question);
@@ -410,6 +464,7 @@ export function createKnowledge({db,file="",apiFactory=notionApi,now=Date.now,re
         text=(hits.length?hits.map(r=>r.content):doc.chunks.slice(0,2)).join("\n\n").slice(0,10000);
       }
       if(!text.trim())throw invalid("No readable cached text",400,"knowledge-empty");
+      if(Buffer.byteLength(text)>maxBytes)throw invalid("Document exceeds remaining context",400,"knowledge-reading-budget");
       return {id:p.id,url:doc.url,title:doc.title,kind:"notion",content:text,syncedAt:doc.syncedAt,coverage,publishedDate:null,...(manuscriptEvidence?{manuscriptEvidence}:{}),...(doc.live?{live:true}:{})};
     }
     if(!webEnabled())throw invalid("Web cache disabled",400,"knowledge-disabled");
@@ -431,7 +486,7 @@ export function createKnowledge({db,file="",apiFactory=notionApi,now=Date.now,re
   }
   function remove(kind,id){
     idle();tx(()=>{if(kind==="notion"){
-      db.prepare("DELETE FROM notion_source_paths WHERE page_id=?").run(id);db.prepare("DELETE FROM notion_source_pages WHERE page_id=?").run(id);db.prepare("DELETE FROM notion_fts WHERE rowid IN (SELECT id FROM notion_chunks WHERE page_id=?)").run(id);db.prepare("DELETE FROM notion_page_relations WHERE page_id=?").run(id);db.prepare("DELETE FROM notion_chunks WHERE page_id=?").run(id);db.prepare("DELETE FROM notion_pages WHERE id=?").run(id);
+      db.prepare("DELETE FROM notion_source_paths WHERE page_id=?").run(id);db.prepare("DELETE FROM notion_source_pages WHERE page_id=?").run(id);db.prepare("DELETE FROM notion_fts WHERE rowid IN (SELECT id FROM notion_chunks WHERE page_id=?)").run(id);db.prepare("DELETE FROM notion_page_relations WHERE page_id=?").run(id);db.prepare("DELETE FROM notion_page_navigation WHERE page_id=?").run(id);db.prepare("DELETE FROM notion_chunks WHERE page_id=?").run(id);db.prepare("DELETE FROM notion_pages WHERE id=?").run(id);
     }else if(kind==="web"){db.prepare("DELETE FROM nas_web_fts WHERE url=?").run(id);db.prepare("DELETE FROM nas_web_cache WHERE url=?").run(id);}else throw invalid("Unknown knowledge kind");});return status();
   }
   function inspect(kind,id){if(kind==="notion"){const doc=document(id);return {title:doc.title,url:doc.url,content:joinNotionChunks(doc.chunks).slice(0,30000),relatedPages:doc.relatedPages.map(s=>({title:s.title,url:s.url})),missingRelatedPages:doc.missingRelatedPages};}if(kind==="web"){const row=db.prepare("SELECT title,resolved_url AS url,content FROM nas_web_cache WHERE url=?").get(id);if(row)return row;}throw invalid("Cached document not found",404);}
@@ -440,9 +495,9 @@ export function createKnowledge({db,file="",apiFactory=notionApi,now=Date.now,re
     if(!localEnabled())return;
     return {
       candidates:(query,history=[],previous=[])=>candidates(query,history,previous,true),
-      load:(page,scope,question)=>{
+      load:(page,scope,question,_provider,_localOnly,options={})=>{
         if(page.kind!=="notion")throw invalid("Expected a Notion page");
-        return load(page,scope,question,"custom",true);
+        return load(page,scope,question,"custom",true,options);
       }
     };
   }
