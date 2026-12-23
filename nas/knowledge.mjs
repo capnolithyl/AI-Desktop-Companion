@@ -14,17 +14,71 @@ function meta(value){
   const id=canonical(value.id),title=value.object==="page"?rt(Object.values(value.properties??{}).find(p=>p.type==="title")?.title):rt(value.title);
   return {id,title:title||"Untitled Notion "+value.object,url:notionUrl(id),kind:value.object,lastEdited:value.last_edited_time??""};
 }
-export function notionApi(token,{fetchImpl=fetch,wait=sleep}={}){
+// Only read operations use this client, including POST search and data-source queries.
+const RETRYABLE_NOTION_HTTP=new Set([429,500,502,503,504,529]);
+const MAX_NOTION_RETRIES=4,MAX_RETRY_WAIT_MS=120000;
+async function notionErrorCode(response){
+  // Inspect only bounded error metadata; never expose the upstream message or body.
+  const reader=response.body?.getReader();if(!reader)return {};
+  const parts=[];let size=0;
+  try{
+    while(true){const {done,value}=await reader.read();if(done)break;size+=value.length;if(size>16384)return {};parts.push(Buffer.from(value));}
+    const data=JSON.parse(Buffer.concat(parts).toString("utf8"));
+    const codes=new Set(["validation_error","invalid_request","unauthorized","restricted_resource","object_not_found","rate_limited","service_overload","internal_server_error","service_unavailable"]);
+    return {code:codes.has(data?.code)?data.code:null,blocked:data?.additional_data?.rate_limit_reason==="public_api_request_blocked"};
+  }catch{return {};}
+  finally{await reader.cancel().catch(()=>{});reader.releaseLock();}
+}
+function notionOperation(path){
+  if(path.startsWith("search"))return "page discovery";
+  if(path.startsWith("blocks/"))return "block children";
+  if(path.startsWith("data_sources/"))return "data source query";
+  if(path.startsWith("databases/"))return "database metadata";
+  if(path.startsWith("pages/"))return path.includes("/properties/")?"page property":"page metadata";
+  return "connection check";
+}
+export function notionApi(token,{fetchImpl=fetch,wait=sleep,jitter=()=>Math.random()*250,onRetry=()=>{}}={}){
   let next=0;
   async function request(path,body){
-    const delay=Math.max(0,next-Date.now());if(delay)await wait(delay);next=Date.now()+350;
-    const response=await fetchImpl("https://api.notion.com/v1/"+path,{method:body?"POST":"GET",redirect:"error",signal:AbortSignal.timeout(30000),headers:{Authorization:"Bearer "+token,"Notion-Version":"2025-09-03","Content-Type":"application/json"},...(body?{body:JSON.stringify(body)}:{})});
-    if(!response.ok){await response.body?.cancel().catch(()=>{});throw invalid(response.status===429?"Notion rate limit reached; retry sync later":"Notion request failed (HTTP "+response.status+")",response.status===429?429:502);}
-    const reader=response.body?.getReader();if(!reader)throw invalid("Empty Notion response",502);
-    let size=0;const parts=[];
-    try{while(true){const {done,value}=await reader.read();if(done)break;size+=value.length;if(size>5000000)throw invalid("Notion response exceeds safe size",502);parts.push(Buffer.from(value));}}
-    finally{await reader.cancel().catch(()=>{});reader.releaseLock();}
-    return JSON.parse(Buffer.concat(parts).toString("utf8"));
+    const operation=notionOperation(path);
+    const opts={method:body?"POST":"GET",redirect:"error",headers:{Authorization:"Bearer "+token,"Notion-Version":"2025-09-03","Content-Type":"application/json"},...(body?{body:JSON.stringify(body)}:{})};
+    // Never retry a future mutation merely because it uses the same client.
+    const readOnly=!body||path==="search"||/^data_sources\/[^/]+\/query$/.test(path);
+    for(let attempt=0;;attempt++){
+      const delay=Math.max(0,next-Date.now());if(delay)await wait(delay);next=Date.now()+350;
+      let failure,retryable=false,retryAfter=0;
+      try{
+        const response=await fetchImpl("https://api.notion.com/v1/"+path,{...opts,signal:AbortSignal.timeout(30000)});
+        if(!response.ok){
+          const code=response.status;
+          const header=response.headers.get("retry-after");
+          if(header!==null&&/^\d+$/.test(header))retryAfter=Number(header)*1000;
+          const detail=await notionErrorCode(response);
+          failure=invalid("Notion "+operation+" failed (HTTP "+code+")"+(detail.code?" · "+detail.code:"")+(detail.blocked?" · API access restricted; contact Notion support":""),code===429?429:502);
+          retryable=RETRYABLE_NOTION_HTTP.has(code)&&!detail.blocked;
+        }else{
+          const reader=response.body?.getReader();if(!reader)throw invalid("Empty Notion "+operation+" response",502);
+          let size=0;const parts=[];
+          try{while(true){const {done,value}=await reader.read();if(done)break;size+=value.length;if(size>5000000)throw invalid("Notion "+operation+" response exceeds safe size",502);parts.push(Buffer.from(value));}}
+          finally{await reader.cancel().catch(()=>{});reader.releaseLock();}
+          try{const data=JSON.parse(Buffer.concat(parts).toString("utf8"));if(attempt)onRetry(null);return data;}
+          catch{throw invalid("Invalid JSON in Notion "+operation+" response",502);}
+        }
+      }catch(e){
+        if(e?.status)throw e;
+        // Fetch and response-stream failures may contain URLs or private details.
+        failure=invalid("Notion "+operation+" "+(e?.name==="TimeoutError"||e?.name==="AbortError"?"timed out":"network request failed"),502);
+        retryable=true;
+      }
+      if(!readOnly||!retryable||attempt>=MAX_NOTION_RETRIES){
+        if(attempt&&retryable)failure.message+=" after "+(attempt+1)+" attempts";
+        throw failure;
+      }
+      if(retryAfter>MAX_RETRY_WAIT_MS)throw invalid(failure.message+"; Notion requested a long retry delay. Try again after "+Math.ceil(retryAfter/1000)+" seconds.",failure.status);
+      const pause=Math.max(retryAfter,1000*2**attempt)+Math.floor(jitter());
+      onRetry({operation,attempt:attempt+1,max:MAX_NOTION_RETRIES,waitSeconds:Math.ceil(pause/1000)});
+      await wait(pause);
+    }
   }
   async function list(path,body=null,max=MAX_BLOCKS){
     let cursor=null;const result=[],seen=new Set();
@@ -32,7 +86,7 @@ export function notionApi(token,{fetchImpl=fetch,wait=sleep}={}){
       const params=new URLSearchParams({page_size:"100",...(cursor?{start_cursor:cursor}:{})});
       const data=await request(body?path:path+"?"+params,body?{...body,page_size:100,...(cursor?{start_cursor:cursor}:{})}:undefined);
       if(!Array.isArray(data.results))throw invalid("Incomplete Notion pagination",502);
-      result.push(...data.results);if(result.length>max)throw invalid("Notion library exceeds safe sync limit");
+      result.push(...data.results);if(result.length>max)throw invalid("Notion "+notionOperation(path)+" exceeds safe limit of "+max+" results");
       if(!data.has_more)break;
       cursor=data.next_cursor;if(typeof cursor!=="string"||!cursor||seen.has(cursor))throw invalid("Incomplete Notion pagination",502);seen.add(cursor);
     }while(true);
@@ -89,7 +143,7 @@ async function collect(api,roots,progress){
     async function visit(parent,depth){
       if(depth>24)throw invalid("Notion nesting exceeds safe limit");
       for(const b of await api.list("blocks/"+parent+"/children")){
-        if(++blocks>MAX_BLOCKS)throw invalid("Notion block limit exceeded");
+        if(++blocks>MAX_BLOCKS)throw invalid("Notion library exceeds "+MAX_BLOCKS+" blocks; select fewer pages");
         if(b.type==="child_page"||b.type==="child_database"){
           if(idOk(b.id))queue.push({id:canonical(b.id),kind:b.type==="child_page"?"page":"database",title:b[b.type]?.title??"Untitled"});continue;
         }
@@ -99,7 +153,7 @@ async function collect(api,roots,progress){
     }
     await visit(id,0);
     const content=[...properties,...text].join("\n\n");if(content.length>1000000)throw invalid("A Notion page exceeds safe text budget");chars+=content.length;
-    if(chars>MAX_CHARS)throw invalid("Knowledge library exceeds safe text budget");
+    if(chars>MAX_CHARS)throw invalid("Knowledge library exceeds "+MAX_CHARS+" characters; select fewer pages");
     pages.push({...page,chunks:notionChunks(content),relations});
   }
   return pages;
@@ -116,7 +170,7 @@ export function createKnowledge({db,file="",apiFactory=notionApi,now=Date.now,re
   function pages(){return db.prepare("SELECT p.id,p.title,p.url,p.synced_at AS syncedAt,p.last_edited AS lastEdited,COUNT(c.id) AS chunkCount,COALESCE(SUM(length(c.content)),0) AS characters FROM notion_pages p LEFT JOIN notion_chunks c ON c.page_id=p.id GROUP BY p.id ORDER BY p.title COLLATE NOCASE LIMIT 10000").all();}
   function webPages(){return db.prepare("SELECT url AS id,resolved_url AS url,title,length(content) AS characters,fetched_at AS fetchedAt FROM nas_web_cache ORDER BY fetched_at DESC LIMIT 200").all();}
   function status(){return {connected:!!token,allowNotionLocal:localEnabled(),allowNotionCloud:enabled(),cacheWeb:webEnabled(),allPages:get("allPages",false),selected:get("selected",[]),available,job:{...job},pages:pages(),webPages:webPages()};}
-  function api(){if(!token)throw invalid("Connect Notion first",409);return apiFactory(token);}
+  function api(options){if(!token)throw invalid("Connect Notion first",409);return apiFactory(token,options);}
   function idle(){if(syncing)throw invalid("Notion sync is running",409);}
   async function listWith(client){const result=(await client.list("search",{},MAX_PAGES)).map(meta).filter(Boolean);return [...new Map(result.map(r=>[r.id,r])).values()];}
   async function connect(secret){
@@ -146,14 +200,14 @@ export function createKnowledge({db,file="",apiFactory=notionApi,now=Date.now,re
     });
   }
   function sync(){
-    idle();const client=api(),all=get("allPages",false),selected=get("selected",[]);
+    idle();const client=api({onRetry:retry=>{job={...job,retry};}}),all=get("allPages",false),selected=get("selected",[]);
     if(!all&&!selected.length)throw invalid("Choose shared pages or all shared pages before syncing");
     syncing=true;job={state:"running",done:0,title:"Discovering pages",error:null};
     void (async()=>{try{
       available=await listWith(client);const roots=available.filter(r=>all||selected.includes(r.id));
       const rows=await collect(client,roots,(done,title)=>{job={state:"running",done,title,error:null};});
       replacePages(rows);job={state:"finished",done:rows.length,title:"",error:null};
-    }catch(e){job={...job,state:"failed",error:e?.status?e.message:"Notion sync failed; previous cache preserved"};}
+    }catch(e){job={...job,state:"failed",retry:null,error:e?.status?e.message:"Notion sync failed unexpectedly (internal error)"};}
     finally{syncing=false;}})();
     return status();
   }
