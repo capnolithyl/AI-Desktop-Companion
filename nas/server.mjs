@@ -348,7 +348,7 @@ export function makeServer({store,config,key,musicCatalogFile="/data/music-libra
       }
       if(req.method==="POST"&&path==="/api/knowledge"){
         const body=await readJson(req,100000);if(unavailable()||maintenance())return json(res,409,{error:"Wait for Mikan to become idle"});
-        const actions={connect:()=>knowledge.connect(body.secret),refresh:()=>knowledge.refresh(),settings:()=>knowledge.settings(body.patch),sync:()=>knowledge.sync(),disconnect:()=>knowledge.disconnect(),remove:()=>knowledge.remove(body.kind,body.id),refreshWeb:async()=>{busy=true;try{await knowledge.cachedRead(body.id,{fresh:true});return knowledge.status();}finally{busy=false;}}};
+        const actions={connect:()=>knowledge.connect(body.secret),refresh:()=>knowledge.refresh(),settings:()=>knowledge.settings(body.patch),sync:()=>knowledge.sync(body.sourceId),disconnect:()=>knowledge.disconnect(),remove:()=>knowledge.remove(body.kind,body.id),refreshWeb:async()=>{busy=true;try{await knowledge.cachedRead(body.id,{fresh:true});return knowledge.status();}finally{busy=false;}}};
         if(!Object.hasOwn(actions,body.action))return json(res,400,{error:"Unknown knowledge action"});
         return json(res,200,await actions[body.action]());
       }
