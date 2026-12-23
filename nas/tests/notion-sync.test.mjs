@@ -110,3 +110,80 @@ test("450-page paginated sync survives interruption after 400 pages and atomical
     assert.equal(lib.inspect("notion",id(450)).content,"Synthetic text 450");
   }finally{db.close();}
 });
+
+test("project sync migrates existing cache, isolates failed roots, gates retrieval and reuses overlapping pages",async()=>{
+  const db=new DatabaseSync(":memory:");
+  db.exec("PRAGMA foreign_keys=ON");
+  const parent=(n,p)=>({...page(n),parent:{type:"page_id",page_id:id(p)}});
+  const catalog=[page(1),parent(2,1),page(3),parent(4,3),page(5)];
+  catalog[0].properties.Scenes={type:"relation",relation:[{id:id(4)}]};
+  let fail=false,removed=false,calls=[],revision=1;
+  const client={request:async path=>{
+    calls.push(path);if(path==="users/me")return {};
+    return catalog.find(p=>p.id===path.split("/")[1]);
+  },list:async path=>{
+    calls.push(path);if(path==="search")return catalog;
+    const n=parseInt(path.split("/")[1].split("-")[0],16);
+    if(n===5&&fail)throw Object.assign(Error("Notion block children failed (HTTP 404)"),{status:502});
+    const children=n===1&&!removed?[2]:n===3?[4]:[];
+    return [{type:"paragraph",paragraph:{rich_text:[{plain_text:"Revision "+revision+" page "+n}]}},...children.map(c=>({id:id(c),type:"child_page",child_page:{title:"Sample "+c}}))];
+  }};
+  const lib=createKnowledge({db,apiFactory:()=>client});
+  const source=(n,mode)=>({id:id(n),mode});
+  try{
+    await lib.connect("synthetic-notion-secret");
+    lib.settings({allPages:true,allowNotionLocal:true,allowNotionCloud:true});
+    lib.sync();assert.equal((await waitUntilDone(lib)).pages.length,5);
+    lib.settings({sources:[source(1,"active"),source(3,"paused"),source(5,"active"),source(2,"active")]});
+    assert.deepEqual(lib.status().sources.map(s=>s.cachedPages),[2,2,1,1]);
+    assert.equal(lib.status().pages.length,5);
+    revision=2;fail=true;calls=[];
+    lib.sync();const result=await waitUntilDone(lib);
+    assert.equal(result.job.state,"failed");
+    assert.equal(result.sources[0].error,null);
+    assert.match(result.sources[2].error,/404/);
+    assert.equal(result.pages.length,5);
+    assert.equal(calls.filter(p=>p==="blocks/"+id(2)+"/children").length,1);
+    assert.ok(!calls.includes("search")&&!calls.includes("pages/"+id(3))&&!calls.includes("pages/"+id(4)));
+    assert.equal(lib.inspect("notion",id(3)).content,"Revision 1 page 3");
+    assert.equal(lib.inspect("notion",id(5)).content,"Revision 1 page 5");
+    assert.equal(lib.inspect("notion",id(2)).content,"Revision 2 page 2");
+    assert.equal(lib.notionPages().length,5);
+    lib.settings({sources:[source(1,"active"),source(3,"disabled"),source(5,"disabled"),source(2,"paused")]});
+    assert.deepEqual(lib.notionPages().map(p=>p.id),[id(1),id(2)]);
+    assert.deepEqual(lib.localWriting().candidates("Revision").map(p=>p.id).sort(),[id(1),id(2)]);
+    await assert.rejects(lib.load({id:id(4),kind:"notion"},"full","","nvidia"),/outside enabled/);
+    await assert.rejects(lib.localWriting().load({id:id(4),kind:"notion"},"full",""),/outside enabled/);
+    calls=[];
+    await assert.rejects(lib.load({id:id(1),kind:"notion"},"scenes","","nvidia"),/Not all linked scene manuscripts/);
+    assert.equal(calls.length,0,"cloud must not recover excluded scenes live");
+    assert.throws(()=>lib.sync(id(3)),/active project/);
+    removed=true;lib.sync(id(1));await waitUntilDone(lib);
+    assert.equal(lib.status().sources[0].cachedPages,1);
+    assert.ok(lib.notionPages().some(p=>p.id===id(2)),"overlapping paused membership survives");
+    lib.settings({sources:[source(1,"active"),source(3,"disabled"),source(5,"disabled"),source(2,"disabled")]});
+    assert.deepEqual(lib.notionPages().map(p=>p.id),[id(1)]);
+    assert.equal(lib.status().pages.length,5,"removed or disabled pages remain cached");
+    const restarted=createKnowledge({db,apiFactory:()=>client});
+    assert.equal(restarted.status().sources[1].mode,"disabled");
+    assert.equal(restarted.status().pages.length,5);
+    assert.equal(restarted.status().sources[2].cachedPages,1);
+  }finally{db.close();}
+});
+
+test("block guard applies separately to each project, not the whole workspace",async()=>{
+  const db=new DatabaseSync(":memory:");
+  const blocks=Array.from({length:16000},()=>({type:"paragraph",paragraph:{rich_text:[]}}));
+  const client={request:async path=>path==="users/me"?{}:page(Number(path.split("/")[1].slice(7,8))),list:async path=>path==="search"?[page(1),page(2)]:blocks};
+  const lib=createKnowledge({db,apiFactory:()=>client});
+  try{
+    await lib.connect("synthetic-notion-secret");
+    lib.settings({allPages:true});
+    lib.sync();const legacy=await waitUntilDone(lib);
+    assert.match(legacy.job.error,/30000 blocks/);
+    lib.settings({sources:[{id:id(1),mode:"active"},{id:id(2),mode:"active"}]});
+    lib.sync();const directed=await waitUntilDone(lib);
+    assert.equal(directed.job.state,"finished");
+    assert.equal(directed.pages.length,2);
+  }finally{db.close();}
+});
