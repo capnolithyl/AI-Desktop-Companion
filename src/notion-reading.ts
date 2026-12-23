@@ -20,6 +20,7 @@ export type NotionChapterSession = {
   /** Local, volatile source text for checking a model's claims. Never persist. */
   evidence?: NotionChapterEvidence;
 };
+const readingError=(code:string,message:string)=>Object.assign(new Error(message),{code});
 export type ChapterSummarizer = (prompt:string,plainText?:boolean) => Promise<string>;
 
 /** Retry from owner-authorized live Notion only when the cached manuscript is
@@ -59,7 +60,7 @@ export function notionSceneLinksNeedRefresh(document:NotionDocument):boolean {
 export function describeNotionSceneLinks(document:NotionDocument):string {
   const scenes=orderedNotionScenes(document);
   if(notionSceneLinksNeedRefresh(document)) {
-    throw new Error("Not all linked scene manuscripts were available for this chapter.");
+    throw readingError("knowledge-scenes-missing","Not all linked scene manuscripts were available for this chapter.");
   }
   return "Yes! I can see "+scenes.length+" scenes linked to "+document.title+
     " in Notion:\n"+scenes.map((scene,i)=>(i+1)+". "+scene.title).join("\n")+
@@ -148,17 +149,17 @@ export function extractApprovedManuscriptProse(text:string):string {
 
 export function buildNotionChapterEvidence(document:NotionDocument):NotionChapterEvidence {
   if((document.missingRelatedPages??0)>0) {
-    throw new Error("Linked scenes are missing from the synced Notion library ("+
+    throw readingError("knowledge-scenes-missing","Linked scenes are missing from the synced Notion library ("+
       document.missingRelatedPages+"). Share and sync the Scenes database before a complete chapter review.");
   }
   const linked=orderedNotionScenes(document);
   if(linked.length) {
     const scenes=linked.map(scene=>{
       if(!joinNotionChunks(scene.chunks).trim()) {
-        throw new Error("A linked scene has no cached manuscript text. Resync the Scenes database before requesting a full chapter review.");
+        throw readingError("knowledge-prose-missing","A linked scene has no cached manuscript text. Resync the Scenes database before requesting a full chapter review.");
       }
       const prose=extractApprovedManuscriptProse(joinNotionChunks(scene.chunks));
-      if(!prose)throw new Error("Linked scene "+scene.title+
+      if(!prose)throw readingError("knowledge-prose-missing","Linked scene "+scene.title+
         " has no approved manuscript prose. Its planning notes cannot substitute for the finished story.");
       return {title:scene.title,url:scene.url,prose};
     });
@@ -167,7 +168,7 @@ export function buildNotionChapterEvidence(document:NotionDocument):NotionChapte
   const raw=joinNotionChunks(document.chunks);
   const prose=extractApprovedManuscriptProse(raw);
   if(!prose) {
-    throw new Error("Only chapter planning notes were cached, without its linked manuscript scenes. Press Sync now in Settings > Notion to rebuild scene relationships; also share the Scenes database with Mikan.");
+    throw readingError("knowledge-prose-missing","Only chapter planning notes were cached, without its linked manuscript scenes. Press Sync now in Settings > Notion to rebuild scene relationships; also share the Scenes database with Mikan.");
   }
   return {title:document.title,scenes:[{title:document.title,url:document.url,prose}]};
 }
@@ -215,7 +216,7 @@ export async function readNotionChapter(
     "\n\n# SCENE: "+scene.title+"\nSOURCE: "+scene.url+
     "\n<APPROVED_MANUSCRIPT_PROSE>\n"+scene.prose+
     "\n</APPROVED_MANUSCRIPT_PROSE>").join("");
-  if(!text.trim())throw new Error("This Notion chapter contains no readable approved manuscript prose");
+  if(!text.trim())throw readingError("knowledge-prose-missing","This Notion chapter contains no readable approved manuscript prose");
   const header="NOTION MANUSCRIPT: "+document.title+"\nSource: "+document.url+
     "\nSynced: "+new Date(document.syncedAt*1000).toISOString()+"\n";
   const safety="AUTHORITATIVE SOURCE: The "+evidence.scenes.length+
@@ -234,7 +235,7 @@ export async function readNotionChapter(
   // chapter truly exceeds its safety budget, report that immediately instead
   // of silently calling local Gemma/Qwen many times for section notes.
   if(processing==="direct-only")
-    throw new Error("Manuscript exceeds the single-model reading budget ("+
+    throw readingError("knowledge-reading-budget","Manuscript exceeds the single-model reading budget ("+
       directManuscriptLimit(contextWindow,processing).toLocaleString()+" characters). "+
       "Choose an individual scene or shorter section; the Notion cache is fine.");
   const partitions=evidence.scenes.map(scene=>splitNotionSections(scene.prose));

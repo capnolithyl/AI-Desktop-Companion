@@ -14,7 +14,7 @@ import { runningBuildInfo } from "./build-info.mjs";
 import { updateControl } from "./update-control.mjs";
 import { openStore } from "./storage.mjs";
 import { exportCompanionProfile, importCompanionProfile } from "../src/companion-profile.ts";
-import { generateReply,failureDiagnostic } from "./providers.mjs";
+import {replyFailureMessage, generateReply,failureDiagnostic } from "./providers.mjs";
 import {providerSettings} from "./provider-settings.mjs";
 import {executeNasTurn,turnTrace,currentProfile} from "./turn.mjs";
 import {labSession,observeTurn} from "./brain-lab.mjs";
@@ -588,9 +588,9 @@ export function makeServer({store,config,key,musicCatalogFile="/data/music-libra
             diagnostic.report.failure={upstreamStatus,errorCode,timing:trace.snapshot()};
             sse(res,"lab-report",diagnostic.export());
           }
-          console.error("NAS cloud chat failed:",selected.provider,selected.model,upstreamStatus??(typeof error?.code==="string"&&/^[a-zA-Z0-9_-]{1,64}$/.test(error.code)?error.code:"request/stream error"));
+          console.error("NAS chat failed:",selected.provider,selected.model,upstreamStatus??(typeof error?.code==="string"&&/^[a-zA-Z0-9_-]{1,64}$/.test(error.code)?error.code:"request/stream error"));
           if (!res.headersSent) json(res,signal.aborted?409:500,{error:signal.aborted?"Reply stopped.":"Could not prepare the conversation"});
-          else sse(res,"error",{error:signal.aborted?"Reply stopped.":(upstreamStatus===429||error?.status===429)?"Provider quota reached (HTTP 429). No automatic retry.":errorCode==="output-limit"?"Model exhausted its completion budget (including hidden reasoning) before returning usable prose. Try a higher Arli completion budget in Models & providers → Budgets, or a different model.":errorCode==="first-output-timeout"?"No model output arrived within "+timeoutMetadata.firstOutputTimeoutMs/1000+" seconds. Retry or adjust Arli first-output timeout in Models & providers → Budgets.":errorCode==="stream-idle-timeout"?"Model output stalled for "+timeoutMetadata.streamIdleTimeoutMs/1000+" seconds. Retry or adjust Arli streaming idle timeout in Models & providers → Budgets.":errorCode==="request-timeout"?"The provider request timed out. Retry or select a different model.":"Cloud reply failed ("+selected.provider+(upstreamStatus?" HTTP "+upstreamStatus:"")+"). "+(errorCode?"Reason: "+errorCode+". ":"")+"Check the selected model and provider quota."});
+          else sse(res,"error",{error:replyFailureMessage(selected,errorCode,upstreamStatus,error?.status,timeoutMetadata)});
         } finally {
           if(diagnostic)lab.idle();
           privateSearchGate?.close();clearInterval(heartbeat);lastInteractionAt=Date.now();activeChat=null;busy=false;

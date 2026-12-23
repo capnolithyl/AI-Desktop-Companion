@@ -24,7 +24,7 @@ export function quotaHeaders(headers){
   return result;
 }
 function remoteError(status) {
-  return Object.assign(new Error("Cloud model request failed ("+status+")"),{upstreamStatus:status});
+  return Object.assign(new Error("Model request failed ("+status+")"),{upstreamStatus:status});
 }
 // Export only bounded, allowlisted diagnostic metadata. Never persist raw error text,
 // response bodies, query content, credentials, or arbitrary network headers.
@@ -51,6 +51,18 @@ async function providerHttpError(response){
 const safeReason=value=>typeof value==="string"&&/^[a-zA-Z0-9_-]{1,40}$/.test(value)?value:null;
 const tokenCount=value=>Number.isSafeInteger(value)&&value>=0&&value<=10000000?value:null;
 export function inferenceError(code){return Object.assign(Error(code),{code});}
+// Use the selected endpoint's explicit locality, not the provider name.
+export function replyFailureMessage(selected,errorCode,upstreamStatus,status,timeoutMetadata={}){
+  const local=selected.localInference===true;
+  if(errorCode==="cancelled")return "Reply stopped.";
+  if(upstreamStatus===429||status===429)return local?"Local inference server is rate limited (HTTP 429). Retry later.":"Provider quota reached (HTTP 429). No automatic retry.";
+  if(errorCode==="invalid-agent-answer")return (local?"Local model":"Model")+" returned invalid tool syntax or no usable prose. Retry the message.";
+  if(errorCode==="output-limit")return "Model exhausted its completion budget (including hidden reasoning) before returning usable prose. "+(selected.provider==="arli"?"Try a higher Arli completion budget in Models & providers → Budgets, or a different model.":"Try a shorter request or a different model.");
+  if(errorCode==="first-output-timeout")return "No model output arrived within "+timeoutMetadata.firstOutputTimeoutMs/1000+" seconds. Retry or adjust Arli first-output timeout in Models & providers → Budgets.";
+  if(errorCode==="stream-idle-timeout")return "Model output stalled for "+timeoutMetadata.streamIdleTimeoutMs/1000+" seconds. Retry or adjust Arli streaming idle timeout in Models & providers → Budgets.";
+  if(errorCode==="request-timeout")return (local?"The local inference request":"The provider request")+" timed out. Retry or select a different model.";
+  return (local?"Local inference failed (":"Provider reply failed (")+selected.provider+(upstreamStatus?" HTTP "+upstreamStatus:"")+"). "+(errorCode?"Reason: "+errorCode+". ":"")+(local?"Check the local inference server and model.":"Check the selected model and provider quota.");
+}
 // Guard the entire HTTP response (including streaming), not just dispatch.
 let arliInFlight=false;
 export async function generateReply(args){
@@ -149,7 +161,7 @@ async function generateCloudReply({config, system, history, onDelta=()=>{}, onMo
     const data=await response.json(),choice=data.choices?.[0],message=choice?.message;
     const finish=safeReason(choice?.finish_reason);
     if(message?.content||message?.tool_calls?.length)onFirstOutput();
-    onUsage({finishReason:finish,outputTokens:tokenCount(data.usage?.completion_tokens),reasoningTokens:tokenCount(data.usage?.completion_tokens_details?.reasoning_tokens),maxTokens,...(effort||groq||cerebras?{reasoningEffort:effort??groqEffort}:{}),inputTokens:tokenCount(data.usage?.prompt_tokens)});
+    onUsage({finishReason:finish,outputTokens:tokenCount(data.usage?.completion_tokens),reasoningTokens:tokenCount(data.usage?.completion_tokens_details?.reasoning_tokens),maxTokens,...(effort||groq||cerebras?{reasoningEffort:effort??groqEffort}:{}),inputTokens:tokenCount(data.usage?.prompt_tokens),...(tokenCount(data.usage?.prompt_tokens_details?.cached_tokens)!==null?{cachedInputTokens:tokenCount(data.usage?.prompt_tokens_details?.cached_tokens)}:{})});
     if(typeof data.model==="string"&&data.model.length<=160&&/^[\w./:-]+$/.test(data.model)&&!data.model.includes(key))onModel(data.model);
     if(finish==="length"){
       const partial=agentTools&&typeof message?.content==="string"&&!message?.tool_calls?.length?message.content.trim().slice(0,60000):"";
@@ -175,7 +187,7 @@ async function generateCloudReply({config, system, history, onDelta=()=>{}, onMo
   onTransport(true);
 
   const decoder = new TextDecoder();
-  let buffer = "", result = "",finishReason=null,outputTokens=null,reasoningTokens=null,inputTokens=null,sawDone=false,firstOutput=false;
+  let buffer = "", result = "",finishReason=null,outputTokens=null,reasoningTokens=null,inputTokens=null,cachedInputTokens=null,sawDone=false,firstOutput=false;
   const assembled=new Map();
   const markOutput=()=>{onProgress();if(!firstOutput){firstOutput=true;onFirstOutput();}};
   const readLine = line => {
@@ -190,6 +202,7 @@ async function generateCloudReply({config, system, history, onDelta=()=>{}, onMo
     finishReason=safeReason(event.choices?.[0]?.finish_reason)??finishReason;
     const usage=event.usage??event.x_groq?.usage;
     inputTokens=tokenCount(usage?.prompt_tokens)??inputTokens;
+    cachedInputTokens=tokenCount(usage?.prompt_tokens_details?.cached_tokens)??cachedInputTokens;
     outputTokens=tokenCount(usage?.completion_tokens)??outputTokens;
     reasoningTokens=tokenCount(usage?.completion_tokens_details?.reasoning_tokens)??reasoningTokens;
     const choice=event.choices?.[0],piece=choice?.delta;
@@ -228,7 +241,7 @@ async function generateCloudReply({config, system, history, onDelta=()=>{}, onMo
   }
   buffer+=decoder.decode();
   if (buffer.trim()) readLine(buffer.trim());
-  onUsage({finishReason,outputTokens,reasoningTokens,maxTokens,sawDone,...(effort||groq||cerebras?{reasoningEffort:effort??groqEffort}:{}),inputTokens});
+  onUsage({finishReason,outputTokens,reasoningTokens,maxTokens,sawDone,...(effort||groq||cerebras?{reasoningEffort:effort??groqEffort}:{}),inputTokens,...(cachedInputTokens!==null?{cachedInputTokens}:{})});
   if(agentTools){
     if(!sawDone&&!finishReason)throw inferenceError("incomplete-stream");
     if(finishReason==="length"){

@@ -2247,3 +2247,54 @@ test("foreground progress timeouts use selected Arli limits and distinct safe di
     }
   }finally{await new Promise(resolve=>server.close(resolve));store.db.close();}
 });
+
+test("local private agent preserves prompt prefix, reports safe read failure, buffers previews and repairs invalid prose once",async()=>{
+ const {companionTurn}=await import("../companion-agent.mjs"),{turnTrace}=await import("../turn.mjs");
+ const store=openStore(":memory:");
+ try{
+  const chat=store.newConversation(),question="Could you read the first chapter?";
+  const events=[],previews=[],calls=[],trace=turnTrace("off");let reads=0,reservations=0;
+  const toolCall=(name,args,id)=>({content:"",toolCalls:[{id,type:"function",function:{name,arguments:JSON.stringify(args)}}]});
+  const result=await companionTurn({store,conversationId:chat.id,question,history:[{role:"user",content:question}],rawHistory:[],memory:{text:"",ids:[],auditLines:[],engine:"obsidian"},profile:store.getProfile(),selected:{provider:"custom",localInference:true,model:"test"},mode:"off",foundation:{guardian:"Synthetic guardian",keeper:"Synthetic keeper"},knowledge:{
+    candidates:()=>[{id:"doc1",kind:"notion",title:"Chapter",projectPaths:["Sample / Chapters"],readScopes:["manuscript","scenes","excerpt"]}],
+    load:async()=>{if(++reads===1)throw Object.assign(Error("private example text"),{code:"knowledge-manuscript-scope"});return {id:"doc1",kind:"notion",title:"Chapter",content:"Synthetic chapter prose.",coverage:"complete approved manuscript"};}
+  },trace,activity:e=>events.push(e),onDelta:()=>{},onPreview:v=>previews.push(v),streamNative:true,reserve:()=>reservations++,canRequest:()=>true,requestModel:async args=>{
+    calls.push({system:args.system,history:structuredClone(args.history),choice:args.agentToolChoice});
+    const n=calls.length;
+    if(n===1){args.onAgentText("Premature prose ");return toolCall("find_knowledge",{query:"Chapter"},"a");}
+    if(n===2){assert.match(args.history.at(-1).content,/Sample \/ Chapters/);return toolCall("read_knowledge",{id:"doc1",scope:"full"},"b");}
+    if(n===3){assert.match(args.history.at(-1).content,/knowledge-manuscript-scope/);assert.doesNotMatch(args.history.at(-1).content,/private example text/);return toolCall("read_knowledge",{id:"doc1",scope:"manuscript"},"c");}
+    if(n===4){assert.equal(args.agentToolChoice,"none");args.onAgentText("Premature prose ");return {content:'<tool_call>{"name":"read_knowledge"}</tool_call>',toolCalls:[]};}
+    assert.equal(args.agentToolChoice,"none");assert.match(args.history.at(-1).content,/Synthetic chapter prose/);return {content:"I read the chapter.",toolCalls:[]};
+  }});
+  assert.equal(reservations,5);assert.equal(reads,2);assert.equal(result.answer,"I read the chapter.");
+  assert.deepEqual(previews,["I read the chapter."]);
+  assert.ok(calls.slice(0,4).every(c=>c.system===calls[0].system));
+  assert.equal(trace.snapshot().modelCalls,5);
+  assert.ok(events.some(e=>e.title==="Answer recovery"));
+  assert.ok(events.some(e=>e.detail.includes("knowledge-manuscript-scope")));
+ }finally{store.db.close();}
+});
+
+test("local prose recovery cannot execute tools or repeat beyond one attempt",async()=>{
+ const {companionTurn}=await import("../companion-agent.mjs"),{turnTrace}=await import("../turn.mjs");
+ const store=openStore(":memory:");
+ try{
+  let calls=0;
+  await assert.rejects(companionTurn({store,conversationId:store.newConversation().id,question:"Read?",history:[{role:"user",content:"Read?"}],rawHistory:[],memory:{text:"",ids:[],auditLines:[]},profile:store.getProfile(),selected:{provider:"custom",localInference:true,model:"test"},mode:"off",trace:turnTrace("off"),activity:()=>{},onDelta:()=>{},reserve:()=>{},canRequest:()=>true,requestModel:async()=>{
+    if(++calls===1)return {content:'{"tool":"recall_memory"}',toolCalls:[]};
+    return {content:"",toolCalls:[{id:"a",type:"function",function:{name:"recall_memory",arguments:'{"query":"secret"}'}}]};
+  }}),{code:"invalid-agent-answer"});
+  assert.equal(calls,2);
+ }finally{store.db.close();}
+});
+
+test("local reply errors are not labeled cloud or quota errors and cached token receipts are optional",async()=>{
+ const {replyFailureMessage}=await import("../providers.mjs");
+ assert.match(replyFailureMessage({provider:"custom",localInference:true},"invalid-agent-answer",null),/Local model/);
+ assert.doesNotMatch(replyFailureMessage({provider:"custom",localInference:true},"network-error",null),/cloud|quota/i);
+ assert.match(replyFailureMessage({provider:"custom",localInference:false},"network-error",null),/Provider reply failed/);
+ const usages=[];
+ await generateReply({config:{provider:"custom",localInference:true,baseUrl:"https://api.example.com/v1",key:"",model:"test"},system:"test",history:[],onUsage:v=>usages.push(v),fetchImpl:async()=>new Response(JSON.stringify({choices:[{message:{content:"Hi"},finish_reason:"stop"}],usage:{prompt_tokens:100,prompt_tokens_details:{cached_tokens:80}}}),{headers:{"content-type":"application/json"}})});
+ assert.equal(usages[0].cachedInputTokens,80);
+});

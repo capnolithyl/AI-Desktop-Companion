@@ -60,7 +60,7 @@ export function observeTurn({build,selected,mode,requestModel,scrub}){
     const start=Date.now();
     try{
       const result=await requestModel(args);
-      if(result?.toolCalls)call.toolCalls=structuredClone(result.toolCalls);
+      if(result?.toolCalls){call.toolCalls=structuredClone(result.toolCalls);if(typeof result.content==="string")call.responseContent=result.content.slice(0,60000);}
       return result;
     }catch(error){call.failed=true;throw error;}
     finally{call.elapsedMs=Date.now()-start;}
