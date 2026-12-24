@@ -1,4 +1,4 @@
-# Beholder and Pocket Mikan checkpoint · 2026-12-23
+# Beholder and Pocket Mikan checkpoint · 2026-12-24
 
 [Master checkpoint](https://github.com/capnolithyl/AI-Desktop-Companion/blob/main/resume.md)
 
@@ -8,7 +8,9 @@ Directed sync #188 verified: 145 active, 262 paused retained; all-workspace sync
 
 0.9.97 (#190) live: original approved scene extraction worked in Brain Lab; subsequent chapters exposed false completeness when scene approval labels varied, context exhaustion and repeated document lookup. Direct inspection confirmed mixed labels; do not invent approval or treat partial sections as a complete manuscript.
 
-Proposed 0.9.98: generic cached document outlines, ordered section ranges with revision-checked offsets, linked page discovery on ordinary sync, paginated relevance-ranked search, explicit coverage, strict manuscript completeness, local context-aware evidence budget and bounded whole-note Dungeon reads. Local context defaults to 32768 tokens; match host setting if different. No special book routing, cloud fallback, cache reset or manuscript content in GitHub. Targeted tests use synthetic documents. Review CI, obtain merge/deploy approval, then replay original chapter sequence and verify coverage, context, latency and character interpretation. See `nas/knowledge.mjs`, `nas/companion-agent.mjs`, `nas/provider-settings.mjs` and [tracking](https://trello.com/c/N6GxkJoj).
+0.9.98 (#191) live and build hashes matched. Generic outlines, ordered ranges, revision-checked cursors and context-aware retrieval loaded a complete chapter; subsequent lookup returned invalid ID/scope and serialized tool syntax, then prose-only retry failed. No evidence of context exhaustion in that failure. Exact rejected ID/scope not present in ordinary receipt.
+
+Proposed 0.9.99: turn-local document references, distinct validation errors, bounded continuation after repeated search or invalid read, and strict recovery of complete local read-only knowledge tool frames through the ordinary validation path. Forced prose cannot execute tools; one existing local prose-only retry remains. No cloud fallback, cache reset or manuscript content in GitHub. 256 NAS/Notion/Dungeon tests passed locally (synthetic fixtures); verify CI and obtain merge/deploy approval before live replay. See `nas/companion-agent.mjs`, `nas/local-tool-protocol.mjs`, `nas/knowledge.mjs`, [tracking](https://trello.com/c/N6GxkJoj).
 
 ## Obsidian first
 
