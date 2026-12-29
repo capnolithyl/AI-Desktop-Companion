@@ -2,9 +2,13 @@
 
 [Master checkpoint](https://github.com/capnolithyl/AI-Desktop-Companion/blob/main/resume.md)
 
-## Entrance v1.22.1 (123)
+## Entrance v1.22.2 (124)
 
-Owner asked to remove swipe-to-enter. Entrance now uses an explicit Enter rooms button; normal scrolling and room gestures are unchanged. Removed the obsolete entrance-only swipe logic and test cases; ordinary room tests remain. [Build and publish for 122](https://github.com/capnolithyl/AI-Desktop-Companion/actions/runs/52522504347) passed; build 123 and phone installation/validation pending. Verify that an upward swipe on Entrance does not enter rooms, the button opens Home, and existing room swipes still work.
+Owner clarified: remove only the on-screen hint/button, not the swipe gesture. Restored the v1.22.0 entrance swipe recognizer and tests, removed the entire entry control. Swipe up to enter first room, no visible entrance instruction or button. Search and All apps remain. [Build 123](https://github.com/capnolithyl/AI-Desktop-Companion/actions/runs/52523302426) CI/publish passed. Build 124 CI and actual phone validation pending; test swipe from entrance, search/drawer, room gestures, and confirm the hint/button is absent.
+
+## Entrance v1.22.1 (123) — superseded
+
+Earlier request was misinterpreted as removal of the swipe gesture. Entrance now uses an explicit Enter rooms button; normal scrolling and room gestures are unchanged. Removed the obsolete entrance-only swipe logic and test cases; ordinary room tests remain. [Build and publish for 122](https://github.com/capnolithyl/AI-Desktop-Companion/actions/runs/52522504347) passed; build 123 CI/publish passed and phone installation/validation remains pending. Verify that an upward swipe on Entrance does not enter rooms, the button opens Home, and existing room swipes still work.
 
 ## Entrance v1.22.0 (122) — historical
 

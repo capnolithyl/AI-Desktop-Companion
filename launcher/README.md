@@ -1,8 +1,12 @@
 # Mikan Launcher
 
-## v1.22.1 — Tap to enter rooms
+## v1.22.2 — Hidden entrance gesture
 
-The black Entrance no longer interprets swipes as room navigation. A labeled **Enter rooms** button opens the first room instead. Ordinary scrolling, search, app drawer, quick apps, room gestures and Drive behavior are unchanged. Removed the retired entrance-specific swipe recognizer and its tests; existing room gesture tests remain. v1.22.0 APK build and publication passed ([CI](https://github.com/capnolithyl/AI-Desktop-Companion/actions/runs/52522504347)); v1.22.1 APK CI and phone validation pending. No new permissions, settings or data migrations.
+Owner clarified that only the visible entrance instruction was to be removed. Restore the v1.22.0 swipe-up recognizer and gesture tests; remove the visible entrance hint/button entirely. The black Entrance opens the first room with an upward swipe, while Search and All apps remain available as before. Normal room navigation, shortcut settings, calendar/weather, notification count and Drive priority are unchanged. v1.22.1 APK CI and publication passed ([CI](https://github.com/capnolithyl/AI-Desktop-Companion/actions/runs/52523302426)); v1.22.2 build and phone verification pending. No new permissions, settings or migrations.
+
+## v1.22.1 — Tap to enter rooms (superseded)
+
+The black Entrance no longer interprets swipes as room navigation. A labeled **Enter rooms** button opens the first room instead. Ordinary scrolling, search, app drawer, quick apps, room gestures and Drive behavior are unchanged. Removed the retired entrance-specific swipe recognizer and its tests; existing room gesture tests remain. v1.22.0 APK build and publication passed ([CI](https://github.com/capnolithyl/AI-Desktop-Companion/actions/runs/52522504347)); v1.22.1 APK build and publication passed; phone validation pending. No new permissions, settings or data migrations.
 
 ## v1.22.0 — Entrance (historical)
 
