@@ -2,9 +2,13 @@
 
 [Master checkpoint](https://github.com/capnolithyl/AI-Desktop-Companion/blob/main/resume.md)
 
+## Quick search edge spacing v1.23.1 (126)
+
+Owner confirmed unified search works on phone, with screenshot showing overlay flush against screen edges/keyboard. Added transparent container (12 dp sides, 6 dp top, 8 dp bottom) preserving existing keyboard resize, scrollable results and filter behavior. Build 125 CI passed; build 126 CI/device layout validation pending. Verify portrait with IME, multiple results, landscape/narrow and tap outside. No other runtime changes.
+
 ## Unified search v1.23.0 (125)
 
-[PR #117](https://github.com/capnolithyl/AI-Desktop-Companion/pull/117): shared quick-search dialog adds All / Apps / Google modes. All lists ranked local apps and explicit Google search action; Apps remains offline; Google shows only the action. Enter opens first app or submits Google in Google mode / All with no matches. Existing globe opens Google filter. Browser handoff uses encoded HTTPS Google URL, no query sent by typing or switching filters. Actual result page is in default web handler, no inline result previews or search backend/key. Google Custom Search JSON API is being retired; no scraping. No additional permissions or migrations. APK CI and phone validation pending. Test modes, query encoding, empty state, keyboard, app launch, default browser and no network when typing.
+[PR #117](https://github.com/capnolithyl/AI-Desktop-Companion/pull/117): shared quick-search dialog adds All / Apps / Google modes. All lists ranked local apps and explicit Google search action; Apps remains offline; Google shows only the action. Enter opens first app or submits Google in Google mode / All with no matches. Existing globe opens Google filter. Browser handoff uses encoded HTTPS Google URL, no query sent by typing or switching filters. Actual result page is in default web handler, no inline result previews or search backend/key. Google Custom Search JSON API is being retired; no scraping. No additional permissions or migrations. APK CI passed; owner confirms search works. Individual query encoding, empty state, offline app search and browser preference regressions remain unverified.
 
 ## Entrance v1.22.2 (124)
 

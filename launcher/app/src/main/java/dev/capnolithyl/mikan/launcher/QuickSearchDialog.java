@@ -101,7 +101,15 @@ final class QuickSearchDialog<T> extends Dialog {
             if(id==EditorInfo.IME_ACTION_GO||id==EditorInfo.IME_ACTION_DONE||id==EditorInfo.IME_ACTION_SEARCH){launchFirst();return true;}
             return false;
         });
-        setContentView(panel);
+        // Keep the rounded panel clear of the screen edges and IME.
+        // The outer window still resizes with the keyboard; the weighted result
+        // viewport gives up height before the query field.
+        FrameLayout inset=new FrameLayout(activity);
+        inset.setPadding(dp(12),dp(6),dp(12),dp(8));
+        inset.setOnClickListener(v->close());
+        panel.setClickable(true);
+        inset.addView(panel,new FrameLayout.LayoutParams(-1,-2,Gravity.BOTTOM));
+        setContentView(inset);
     }
 
     void open(long started){

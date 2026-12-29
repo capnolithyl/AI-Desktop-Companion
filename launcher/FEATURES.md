@@ -1,6 +1,6 @@
 # Mikan Launcher — living feature reference
 
-**Source baseline:** v1.23.0 (versionCode 125), Unified app and Google search, 2026-12-29.
+**Source baseline:** v1.23.1 (versionCode 126), Quick search edge spacing, 2026-12-29.
 **Development:** [PR #117](https://github.com/capnolithyl/AI-Desktop-Companion/pull/117), branch `feature/mikan-launcher-v01`. Check current branch and Gradle version before changing this document.
 **Purpose:** a free, personal, offline-first Android launcher inspired by the Mikan OS home-screen mockup. Separate from Pocket Mikan, desktop Mikan and the NAS. This document tracks the launcher only.
 
@@ -12,9 +12,13 @@
 
 Build success, release publication, installation and individual feature verification are distinct. Do not promote a status without evidence.
 
+## v1.23.1 — Quick search edge spacing
+
+Owner confirmed unified search works on phone and supplied a screenshot of the panel pressed against the display and keyboard edges. Add a transparent outer container with 12 dp side, 6 dp top and 8 dp bottom spacing around the rounded search panel. Retain keyboard resize, weighted scrollable results, input, all filters and search behavior. Tapping the transparent inset dismisses the overlay. No new settings, permissions or dependencies. [Build 125](https://github.com/capnolithyl/AI-Desktop-Companion/actions/runs/52529427050) CI passed; owner observed unified search and filter row. Build 126 CI and corrected device layout pending; verify keyboard shown/hidden, multiple results, narrow/landscape and outside dismissal.
+
 ## v1.23.0 — Unified app and Google search
 
-The existing quick search on Entrance and rooms has All, Apps and Google filters above results. All retains ranked local app matches/recent apps and offers a Google search row for a nonblank query; Apps mode is local only; Google mode shows only the browser search action. Press Enter to open the first matching app, or run Google when in Google mode or no app matches in All. The existing globe opens Google mode directly; voice confirmation uses the same browser handoff. Google loads the actual results in Android's default web handler (normally the default browser). No inline web-result retrieval, keystroke uploads, API key, scraping, dependency, NAS request or new permission. Queries are URL-encoded and sent only on explicit submission. v1.22.2 CI and publication passed ([CI](https://github.com/capnolithyl/AI-Desktop-Companion/actions/runs/52524723578)); v1.23.0 APK CI/device verification pending, including filters, keyboard, app launches, default browser and offline app search.
+The existing quick search on Entrance and rooms has All, Apps and Google filters above results. All retains ranked local app matches/recent apps and offers a Google search row for a nonblank query; Apps mode is local only; Google mode shows only the browser search action. Press Enter to open the first matching app, or run Google when in Google mode or no app matches in All. The existing globe opens Google mode directly; voice confirmation uses the same browser handoff. Google loads the actual results in Android's default web handler (normally the default browser). No inline web-result retrieval, keystroke uploads, API key, scraping, dependency, NAS request or new permission. Queries are URL-encoded and sent only on explicit submission. v1.22.2 CI and publication passed ([CI](https://github.com/capnolithyl/AI-Desktop-Companion/actions/runs/52524723578)); v1.23.0 APK CI passed; owner confirmed unified search works and supplied the UI screenshot. Individual offline/keyboard/default browser regressions not independently verified.
 
 ## v1.22.2 — Hidden entrance gesture
 
