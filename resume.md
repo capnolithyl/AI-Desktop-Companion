@@ -1,4 +1,4 @@
-# Mikan master checkpoint · 2026-12-24
+# Mikan master checkpoint · 2026-12-28
 
 Read [AGENTS.md](AGENTS.md) and the checkpoint for the component you are continuing. This index tracks shared priorities and dependencies. Each component keeps its own verified state, failures and next steps.
 
@@ -9,8 +9,11 @@ Read [AGENTS.md](AGENTS.md) and the checkpoint for the component you are continu
 | Windows desktop companion | [desktop-resume.md](desktop-resume.md) |
 | Mikan OS and KDE widgets | Private assets repo checkpoint linked in Trello |
 | Chronomancer | Private scheduler repo checkpoint linked in Trello |
+| Bloodorange (planning) | Private component checkpoint linked in Trello |
 
 ## Shared priorities and dependencies
+
+- Bloodorange: independent experimental Blood rewrite, documentation initialized. Settle product brief and evaluate feasibility before implementation; no changes to existing runtime or migrations. Existing priorities remain intact. See private roadmap/checkpoint.
 
 - Directed Notion sync #188 verified: 145 active pages, 262 paused retained. Strata MTP off after AMDGPU reset; cause unconfirmed. 0.9.98 (#191) live, full ordered chapter read succeeded; later turn hit invalid document ID/scope and serialized tool syntax, then failed prose recovery. [#192](https://github.com/capnolithyl/AI-Desktop-Companion/pull/192) proposes 0.9.99: short turn-local document references, distinct errors, bounded corrective tool calls and strict local read-only protocol recovery. 256 local NAS/Notion/Dungeon tests passed. CI, owner-approved merge/deploy and live replay pending. [Proposed NAS checkpoint](https://github.com/capnolithyl/AI-Desktop-Companion/blob/fix/local-tool-protocol-recovery/nas/resume.md). Preserve caches and privacy; no manuscript content in public GitHub.
 - Baseline Mikan with Obsidian first. Beholder 0.9.92-nas verified in the live UI. Keep personality, Foundations and current chat. Use original approved Markdown, pause conversational memory and learning, and preserve both banks. After install run the 10 Brain Lab scenarios. Measure note selection, answer quality, latency and cost in calls and tokens before deciding whether Hindsight adds value. [NAS checkpoint](https://github.com/capnolithyl/AI-Desktop-Companion/blob/preview/nas/resume.md).
