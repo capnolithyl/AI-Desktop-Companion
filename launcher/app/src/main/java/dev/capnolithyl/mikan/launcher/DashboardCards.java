@@ -105,6 +105,27 @@ final class DashboardCards {
         if(result.nextToday>System.currentTimeMillis())count+=" · next "+android.text.format.DateFormat.getTimeFormat(activity).format(new Date(result.nextToday));
         return count;
     }
+    String entranceCalendar(){
+        if(!calendarAllowed())return "Tap to enable calendar";
+        AgendaResult result=briefingAgenda;
+        if(result==null||!result.day.equals(java.time.LocalDate.now())||!result.zone.equals(java.time.ZoneId.systemDefault())||SystemClock.elapsedRealtime()-agendaSampleAt>120000)return "Updating calendar…";
+        if(result.error!=null)return "Calendar unavailable";
+        if(result.calendars==0)return "No local calendars";
+        if(result.visibleCalendars==0)return "No visible calendars";
+        long now=System.currentTimeMillis();
+        java.time.LocalDate today=java.time.LocalDate.now();
+        long utcToday=today.atStartOfDay(java.time.ZoneOffset.UTC).toInstant().toEpochMilli();
+        Event next=null;long nextStart=Long.MAX_VALUE;
+        for(Event event:result.events){
+            if(event.allDay?event.end<=utcToday:event.end<now)continue;
+            long begin=event.allDay?java.time.Instant.ofEpochMilli(event.begin).atZone(java.time.ZoneOffset.UTC).toLocalDate().atStartOfDay(result.zone).toInstant().toEpochMilli():event.begin;
+            if(begin<nextStart){next=event;nextStart=begin;}
+        }
+        if(next==null)return "No events in the next "+AGENDA_DAYS+" days";
+        String title=prefs.getBoolean("agendaTitles",true)?next.title:"Calendar event";
+        String when=eventDate(next)+(next.allDay?" · All day":" · "+android.text.format.DateFormat.getTimeFormat(activity).format(new Date(next.begin)));
+        return title+"\n"+when;
+    }
     String briefingCalendarSignal(){
         AgendaResult result=briefingAgenda;
         if(!calendarAllowed()||result==null||result.error!=null||!result.day.equals(java.time.LocalDate.now())||!result.zone.equals(java.time.ZoneId.systemDefault())||SystemClock.elapsedRealtime()-agendaSampleAt>120000||result.visibleCalendars==0)return "unknown";

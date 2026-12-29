@@ -1,6 +1,7 @@
 package dev.capnolithyl.mikan.launcher;
 
 final class HomePageRules {
+    static boolean entranceUp(float dx,float dy,int threshold){return dy<-threshold&&-dy>Math.abs(dx)*1.35f;}
     static boolean horizontal(float dx,float dy,int slop){
         return Math.abs(dx)>slop*1.5f&&Math.abs(dx)>Math.abs(dy)*1.35f;
     }
@@ -25,3 +26,4 @@ final class HomePageRules {
         return Math.abs(dx)>=threshold?(dx<0?1:-1):0;
     }
 }
+

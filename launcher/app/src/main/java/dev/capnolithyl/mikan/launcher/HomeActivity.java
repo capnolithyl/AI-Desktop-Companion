@@ -104,6 +104,16 @@ public class HomeActivity extends Activity {
     private boolean checkingWeb;
     private HomeFolders folders;
     private int homePage=0;
+    private boolean entrance=true,entranceVisible,entranceResetPending,screenReceiverRegistered;
+    private boolean entranceSwipe,entranceSwipeBlocked;
+    private ScrollView entranceScroll;
+    private TextView entranceWeather,entranceAgenda,entranceNotifications;
+    private final android.content.BroadcastReceiver screenEvents=new android.content.BroadcastReceiver(){
+        @Override public void onReceive(android.content.Context context,Intent intent){
+            if(Intent.ACTION_SCREEN_OFF.equals(intent.getAction()))entranceResetPending=true;
+            if(Intent.ACTION_USER_PRESENT.equals(intent.getAction())&&foreground&&entranceResetPending)resetToEntrance();
+        }
+    };
     private boolean houseSceneActive,artworkHomeActive;
     private Drawable houseArtwork;
     boolean houseSceneActive(){return houseSceneActive;}
@@ -167,6 +177,10 @@ public class HomeActivity extends Activity {
         contacts=new QuickContacts(this,prefs);
         settingsUi=new SettingsHub(this);
         registerPackageChanges();
+        android.content.IntentFilter screenFilter=new android.content.IntentFilter(Intent.ACTION_SCREEN_OFF);
+        screenFilter.addAction(Intent.ACTION_USER_PRESENT);
+        if(Build.VERSION.SDK_INT>=33)registerReceiver(screenEvents,screenFilter,android.content.Context.RECEIVER_NOT_EXPORTED);else registerReceiver(screenEvents,screenFilter);
+        screenReceiverRegistered=true;
         long scan=android.os.SystemClock.elapsedRealtime();applyCatalog(scanApps());perf.record("initial app catalog",scan);
         restoreFavorites();
         lastMediaPermission=LauncherNotifications.allowed(this);
@@ -181,11 +195,12 @@ public class HomeActivity extends Activity {
         startDriveObservation();
         if(entryKind==null)beginEntry("warm resume");
         boolean media=LauncherNotifications.allowed(this),calendar=checkSelfPermission(android.Manifest.permission.READ_CALENDAR)==android.content.pm.PackageManager.PERMISSION_GRANTED;
+        if(entranceResetPending){resetToEntrance();}
         if(catalogRenderPending){catalogRenderPending=false;refreshScreen();}
         else if(settings&&(media!=lastMediaPermission||calendar!=lastCalendarPermission))showSettings();
         else if(drawer&&search!=null&&drawerSort()>=2)renderResults(search.getText().toString());
         lastMediaPermission=media;lastCalendarPermission=calendar;
-        if(media&&(prefs.getBoolean("badges",false)||MikanRemarks.notificationHintsEnabled(prefs)||LauncherNotifications.briefingEnabled(prefs)||ChatGptData.enabled(this)))handler.postDelayed(()->{if(foreground&&!closed)LauncherNotifications.refreshIfConnected();},120);
+        if(media&&(prefs.getBoolean("entranceNotifications",true)||prefs.getBoolean("badges",false)||MikanRemarks.notificationHintsEnabled(prefs)||LauncherNotifications.briefingEnabled(prefs)||ChatGptData.enabled(this)))handler.postDelayed(()->{if(foreground&&!closed)LauncherNotifications.refreshIfConnected();},120);
         updateClock();observeEntry();
         handler.removeCallbacks(tick);handler.postDelayed(tick,15000);
         handler.removeCallbacks(refreshExtras);handler.postDelayed(refreshExtras,2500);
@@ -200,17 +215,15 @@ public class HomeActivity extends Activity {
     @Override protected void onDestroy(){
         closed=true;foreground=false;stopDriveObservation();resetPageGesture();pageMotion.finish();closeQuickSearch();handler.removeCallbacksAndMessages(null);catalogWorker.shutdownNow();
         if(receiverRegistered)unregisterReceiver(packagesChanged);
+        if(screenReceiverRegistered)unregisterReceiver(screenEvents);
         if(workshopTasks!=null)workshopTasks.close();
         if(briefing!=null)briefing.close();if(runagaldr!=null)runagaldr.close();if(chatGpt!=null)chatGpt.detach();if(beholder!=null)beholder.close();if(cinema!=null)cinema.close();if(feast!=null)feast.close();if(dashboard!=null)dashboard.close();if(contacts!=null)contacts.close();if(nativeWidgets!=null)nativeWidgets.detach();super.onDestroy();
     }
     @Override protected void onNewIntent(Intent intent){
         super.onNewIntent(intent);setIntent(intent);
-        closeQuickSearch();if(editingHome||editingMixed){editingHome=false;editingMixed=false;mixedScrollY=0;selectedSlot=-1;homePage=0;showHome();}
         beginEntry("Home intent");
-        if(driveVisible){if(!drive.wants(prefs.getBoolean("driveAuto",false)))showHome();}
-        else if(drawer||settings||homePage!=0){hideKeyboard();homePage=0;showHome();}
-        else if(drive.wants(prefs.getBoolean("driveAuto",false)))showHome();
-        else updateClock();
+        if(!entranceVisible||drawer||settings||editingHome||editingMixed||entranceResetPending||drive.wants(prefs.getBoolean("driveAuto",false)))resetToEntrance();
+        else {closeQuickSearch();updateClock();}
         if(foreground){observeEntry();queueExtras();queueSystemStats();}
     }
     @Override public void onTrimMemory(int level){
@@ -263,7 +276,7 @@ public class HomeActivity extends Activity {
             });
         });
     }
-    @Override public void onBackPressed(){if(driveVisible){exitDrive();return;}if(editingMixed){finishMixedEdit();return;}if(editingHome){finishHomeEdit();return;}if(quickSearch!=null){closeQuickSearch();return;}if(settings){backFromSettings();}else if(drawer){hideKeyboard();showHome();}else if(homePage!=0){homePage=0;showHome();}}
+    @Override public void onBackPressed(){if(driveVisible){exitDrive();return;}if(editingMixed){finishMixedEdit();return;}if(editingHome){finishHomeEdit();return;}if(quickSearch!=null){closeQuickSearch();return;}if(settings){backFromSettings();}else if(drawer){hideKeyboard();showHome();}else if(!entranceVisible){if(homePage!=0){homePage=0;showHome();}else resetToEntrance();}}
     private int dp(float n){return Math.round(n*getResources().getDisplayMetrics().density);}
     private GradientDrawable shape(int color,int radius,boolean border){
         GradientDrawable d=new GradientDrawable();d.setColor(color);d.setCornerRadius(dp(radius));if(border)d.setStroke(dp(1),BORDER);return d;
@@ -284,7 +297,9 @@ public class HomeActivity extends Activity {
     private Drawable homeWallpaper(){String name=prefs.getString("wallpaper","reading-nook.webp");Drawable d="custom".equals(name)?wallpaperArt.get():asset(name);return d!=null?d:asset("reading-nook.webp");}
     private void createPage(){createPage(false);}
     private void createPage(boolean compactHome){createPage(compactHome,false);}
-    private void createPage(boolean compactHome,boolean sceneAllowed){
+    private void createPage(boolean compactHome,boolean sceneAllowed){createPage(compactHome,sceneAllowed,false);}
+    private void createPage(boolean compactHome,boolean sceneAllowed,boolean black){
+        entranceVisible=black;entranceScroll=null;entranceWeather=null;entranceAgenda=null;entranceNotifications=null;entranceSwipe=false;entranceSwipeBlocked=false;
         Drawable scene=sceneAllowed&&prefs.getBoolean("houseMode",false)?houseScenes().art(homePage):null;
         houseSceneActive=scene!=null;houseArtwork=scene;artworkHomeActive=false;
         final int top=compactHome?5:10,bottom=compactHome?4:10;
@@ -292,11 +307,11 @@ public class HomeActivity extends Activity {
         nativeWidgets.detach();tasks.detach();workshopTasks.detach();briefing.detach();contacts.detach();feast.detach();cinema.detach();beholder.detach();chatGpt.detach();runagaldr.detach();
         closeQuickSearch();mixedScroll=null;mixedGrid=null;results=null;drawerAdapter=null;drawerIndex=null;drawerSortButton=null;drawerCategoryButton=null;systemStats=null;deviceBattery=null;deviceMemory=null;deviceCharge=null;handler.removeCallbacks(statsRefresh);
         badgeViews.clear();music=null;mikanCard=null;workDashboard=null;clock=null;artworkClock=null;date=null;greeting=null;ampm=null;dashboard.detach();
-        root=new FrameLayout(this);root.setBackgroundColor(0xff191417);
-        ImageView bg=new ImageView(this);bg.setScaleType(ImageView.ScaleType.CENTER_CROP);bg.setImageDrawable(houseSceneActive?scene:homeWallpaper());
+        root=new FrameLayout(this);root.setBackgroundColor(black?Color.BLACK:0xff191417);
+        ImageView bg=new ImageView(this);bg.setScaleType(ImageView.ScaleType.CENTER_CROP);if(!black)bg.setImageDrawable(houseSceneActive?scene:homeWallpaper());
         root.addView(bg,new FrameLayout.LayoutParams(-1,-1));
         View shade=new View(this);shade.setBackground(new GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM,houseSceneActive?new int[]{0x70191417,0x15221a1a,0x80191417}:new int[]{0xb0191417,0x80221a1a,0xe0191417}));
-        root.addView(shade,new FrameLayout.LayoutParams(-1,-1));
+        if(black)shade.setBackgroundColor(Color.TRANSPARENT);root.addView(shade,new FrameLayout.LayoutParams(-1,-1));
         page=vertical();page.setPadding(dp(16),dp(top),dp(16),dp(bottom));
         root.addView(page,new FrameLayout.LayoutParams(-1,-1));
         root.setOnApplyWindowInsetsListener((v,insets)->{
@@ -371,9 +386,89 @@ public class HomeActivity extends Activity {
     private TextView action(String label,Runnable run){
         TextView b=text(label,14,PEACH,true);b.setGravity(Gravity.CENTER);b.setPadding(dp(12),dp(10),dp(12),dp(10));b.setBackground(shape(PANEL,20,true));b.setMinHeight(dp(48));b.setOnClickListener(v->run.run());return b;
     }
+    private void resetToEntrance(){
+        entranceResetPending=false;entrance=true;homePage=0;editingHome=false;editingMixed=false;selectedSlot=-1;mixedScrollY=0;
+        closeQuickSearch();hideKeyboard();showHome();
+    }
+    private void enterRooms(){entrance=false;homePage=0;showHome();}
+    private List<String> entranceKeys(){
+        ArrayList<String> keys=new ArrayList<>();
+        String saved=prefs.getString("entranceAppsV1",null);
+        Collection<String> candidates=saved==null?favorites:Arrays.asList(saved.split("\\n"));
+        for(String key:candidates){if(appIndex.containsKey(key)&&!keys.contains(key))keys.add(key);if(keys.size()==6)break;}
+        if(saved==null)prefs.edit().putString("entranceAppsV1",String.join("\n",keys)).apply();
+        return keys;
+    }
+    private void chooseEntranceApp(String existing){
+        List<String> current=entranceKeys();
+        ArrayList<App> choices=new ArrayList<>();
+        for(App app:apps)if(!current.contains(app.key())||app.key().equals(existing))choices.add(app);
+        showAppPicker(existing==null?"Add quick app":"Replace quick app",choices,app->{
+            List<String> keys=entranceKeys();if(!appIndex.containsKey(app.key())||keys.contains(app.key()))return;
+            if(existing==null){if(keys.size()>=6)return;keys.add(app.key());}
+            else{int i=keys.indexOf(existing);if(i<0)return;keys.set(i,app.key());}
+            prefs.edit().putString("entranceAppsV1",String.join("\n",keys)).apply();refreshScreen();
+        },existing==null?null:()->{
+            List<String> keys=entranceKeys();keys.remove(existing);
+            prefs.edit().putString("entranceAppsV1",String.join("\n",keys)).apply();refreshScreen();
+        });
+    }
+    private TextView entranceLine(String value,int size,int color,boolean bold,Runnable action){
+        TextView view=text(value,size,color,bold);view.setGravity(Gravity.CENTER);
+        if(action!=null){view.setPadding(dp(8),dp(8),dp(8),dp(8));view.setMinHeight(dp(44));view.setFocusable(true);view.setOnClickListener(v->action.run());}
+        return view;
+    }
+    private void showEntrance(){
+        drawer=false;settings=false;search=null;results=null;createPage(false,false,true);
+        LinearLayout top=horizontal();top.setGravity(Gravity.END);
+        top.addView(markButton(MikanMark.GEAR,"Launcher settings",this::openSettings),new LinearLayout.LayoutParams(dp(48),dp(48)));page.addView(top);
+        entranceScroll=new ScrollView(this);entranceScroll.setFillViewport(true);entranceScroll.setVerticalScrollBarEnabled(false);
+        page.addView(entranceScroll,new LinearLayout.LayoutParams(-1,0,1));
+        LinearLayout body=vertical();body.setGravity(Gravity.CENTER_HORIZONTAL);entranceScroll.addView(body,new ScrollView.LayoutParams(-1,-2));
+        body.addView(new View(this),new LinearLayout.LayoutParams(1,0,1));
+        clock=entranceLine("",58,CREAM,false,()->openWidgetApp("clock"));clock.setTypeface(Typeface.create("sans-serif-light",Typeface.NORMAL));clock.setMaxLines(1);
+        compactClock=false;body.addView(clock,new LinearLayout.LayoutParams(-1,-2));
+        date=entranceLine("",15,MUTED,false,null);body.addView(date,new LinearLayout.LayoutParams(-1,-2));gap(body,8);
+        entranceWeather=entranceLine("",15,CREAM,false,dashboard::openBriefingWeather);body.addView(entranceWeather,new LinearLayout.LayoutParams(-1,-2));
+        gap(body,18);
+        body.addView(entranceLine("Next calendar event",13,PEACH,true,null),new LinearLayout.LayoutParams(-1,-2));
+        entranceAgenda=entranceLine("",15,CREAM,false,dashboard::openBriefingCalendar);entranceAgenda.setMaxLines(3);entranceAgenda.setEllipsize(android.text.TextUtils.TruncateAt.END);body.addView(entranceAgenda,new LinearLayout.LayoutParams(-1,-2));
+        if(prefs.getBoolean("entranceNotifications",true)){entranceNotifications=entranceLine("",13,MUTED,false,null);body.addView(entranceNotifications,new LinearLayout.LayoutParams(-1,-2));}
+        body.addView(new View(this),new LinearLayout.LayoutParams(1,0,1));
+        List<String> keys=entranceKeys();int cells=Math.min(6,keys.size()+1);
+        for(int start=0;start<cells;start+=3){
+            LinearLayout row=horizontal();row.setGravity(Gravity.TOP);body.addView(row,new LinearLayout.LayoutParams(-1,-2));
+            for(int col=0;col<3;col++){
+                int i=start+col;LinearLayout cell=vertical();cell.setGravity(Gravity.CENTER);
+                row.addView(cell,new LinearLayout.LayoutParams(0,-2,1));
+                if(i>=cells)continue;
+                if(i==keys.size()){TextView add=entranceLine("+",27,PEACH,false,()->chooseEntranceApp(null));add.setContentDescription("Add quick app");cell.addView(add,new LinearLayout.LayoutParams(dp(48),dp(48)));cell.addView(entranceLine("Add",11,MUTED,false,null));continue;}
+                App app=appIndex.get(keys.get(i));if(app==null)continue;
+                ImageView icon=new ImageView(this);icon.setImageDrawable(themedIcon(app));icon.setScaleType(ImageView.ScaleType.FIT_CENTER);icon.setPadding(dp(4),dp(4),dp(4),dp(4));cell.addView(icon,new LinearLayout.LayoutParams(dp(48),dp(48)));
+                TextView name=entranceLine(app.label,11,CREAM,false,null);name.setMaxLines(2);name.setEllipsize(android.text.TextUtils.TruncateAt.END);cell.addView(name,new LinearLayout.LayoutParams(-1,-2));
+                cell.setPadding(dp(4),dp(6),dp(4),dp(6));cell.setContentDescription(app.label);cell.setFocusable(true);cell.setOnClickListener(v->launch(app));cell.setOnLongClickListener(v->{chooseEntranceApp(app.key());return true;});
+            }
+        }
+        gap(body,8);
+        page.addView(entranceLine("⌃  Swipe up to enter rooms",15,PEACH,true,this::enterRooms),new LinearLayout.LayoutParams(-1,-2));
+        LinearLayout footer=horizontal();footer.addView(action("Search",this::openAppSearch),new LinearLayout.LayoutParams(0,-2,1));footer.addView(action("All apps",this::showDrawer),new LinearLayout.LayoutParams(0,-2,1));page.addView(footer);
+        dashboard.showBriefing();LauncherNotifications.refreshIfConnected();updateClock();updateEntranceInfo();queueExtras();
+    }
+    private void updateEntranceInfo(){
+        if(!entranceVisible)return;
+        String weather=dashboard.briefingWeather();if(!weather.contentEquals(entranceWeather.getText()))entranceWeather.setText(weather);
+        String agenda=dashboard.entranceCalendar();if(!agenda.contentEquals(entranceAgenda.getText()))entranceAgenda.setText(agenda);
+        if(entranceNotifications!=null){
+            boolean ready=LauncherNotifications.allowed(this)&&LauncherNotifications.ready();
+            int count=ready?LauncherNotifications.snapshot().size():0;
+            entranceNotifications.setVisibility(ready&&count>0?View.VISIBLE:View.GONE);
+            entranceNotifications.setText(count==1?"1 app with notifications":count+" apps with notifications");
+        }
+    }
     private void showHome(){
         if(editingHome){showHomeEditor();return;}
         if(!editingMixed&&drive.wants(prefs.getBoolean("driveAuto",false))){showDrive();return;}
+        if(entrance&&!editingMixed){showEntrance();return;}
         boolean mixed=prefs.getBoolean("mixedHome",false);
         boolean compactSpacing=prefs.getBoolean("compactHomeSpacing",true);
         long buildStarted=android.os.SystemClock.elapsedRealtime();
@@ -1105,7 +1200,7 @@ public class HomeActivity extends Activity {
     }
     private void updateClock(){
         if(drawer||settings)return;
-        tasks.refreshDate();briefing.refresh();
+        if(!entranceVisible){tasks.refreshDate();briefing.refresh();}
         Date now=new Date();if(artworkClock!=null)artworkClock.update(now);if(clock!=null){boolean use24=android.text.format.DateFormat.is24HourFormat(this);clock.setText(compactClock?new java.text.SimpleDateFormat(use24?"HH:mm":"h:mm",Locale.getDefault()).format(now):android.text.format.DateFormat.getTimeFormat(this).format(now));if(ampm!=null){ampm.setText(use24?"":new java.text.SimpleDateFormat("a",Locale.getDefault()).format(now));ampm.setVisibility(use24?View.GONE:View.VISIBLE);}}
         if(date!=null)date.setText(new java.text.SimpleDateFormat("EEE, MMM d",Locale.getDefault()).format(now));
         int hour=Calendar.getInstance().get(Calendar.HOUR_OF_DAY);
@@ -1511,6 +1606,7 @@ public class HomeActivity extends Activity {
                 setting(body,"Open Android wallpaper settings",()->{try{startActivity(new Intent(Intent.ACTION_SET_WALLPAPER));}catch(Exception ex){Toast.makeText(this,"Use Android Settings > Wallpaper & style.",Toast.LENGTH_LONG).show();}});
                 break;
             case HOME:
+                settingsUi.toggle(body,"Entrance notifications","Show a count of apps with active notifications when access is granted",prefs.getBoolean("entranceNotifications",true),on->{prefs.edit().putBoolean("entranceNotifications",on).apply();LauncherNotifications.refreshIfConnected();showSettings();});
                 settingsMenu(body,SettingsHub.Section.HOME_PAGES);
                 settingsMenu(body,SettingsHub.Section.HOME_GRID);
                 settingsMenu(body,SettingsHub.Section.HOME_SHORTCUTS);
@@ -2221,7 +2317,7 @@ public class HomeActivity extends Activity {
     }
     private void persistSlots(){if(homeSlots!=null)prefs.edit().putString("homeSlotsV1",homeSlots.encode()).apply();}
     private void openHomeEditor(){
-        closeQuickSearch();hideKeyboard();drawer=false;settings=false;
+        entrance=false;closeQuickSearch();hideKeyboard();drawer=false;settings=false;
         if(prefs.getBoolean("mixedHome",false)){if(editingMixed)return;editingMixed=true;editingHome=false;mixedScrollY=mixedScroll==null?0:mixedScroll.getScrollY();showHome();return;}
         new AlertDialog.Builder(this).setTitle("Edit home screen").setItems(new String[]{"Move apps & widgets","Manage pages & apps"},(d,i)->{
             if(i==0){enableMixedLayout();editingHome=false;editingMixed=true;mixedScrollY=0;showHome();}
@@ -2470,7 +2566,7 @@ public class HomeActivity extends Activity {
                             return;
                         }
                         if(!editing[0]){
-                            if(p>=0){jumping[0]=true;dialog.dismiss();if(settings||editingHome){homePage=p;settings=false;editingHome=false;showHome();}else goToPage(p);}
+                            if(p>=0){jumping[0]=true;dialog.dismiss();if(settings||editingHome){entrance=false;homePage=p;settings=false;editingHome=false;showHome();}else goToPage(p);}
                         }else if(selection[0]<0){if(p>=0){selection[0]=p;redraw[0].run();}}
                         else{if(map.move(selection[0],cell)){prefs.edit().putString("spatialMapV1",map.encode()).putBoolean("spatialHome",true).apply();changed[0]=true;}selection[0]=-1;redraw[0].run();}
                     });
@@ -2610,6 +2706,7 @@ public class HomeActivity extends Activity {
     }
     private void refreshExtras(){
         if(!foreground||closed)return;
+        if(entranceVisible){updateEntranceInfo();return;}
         long started=android.os.SystemClock.elapsedRealtime();
         if(!drawer&&!settings&&!driveVisible&&!editingHome&&!editingMixed)feast.tick(widgetHere("feastPage",0)||(mikanCard!=null&&prefs.getBoolean("mikanRemarks",true)&&prefs.getBoolean("mikanFeastHints",false)));
         if(!drawer&&!settings&&!driveVisible&&!editingHome&&!editingMixed)cinema.tick(widgetHere("cinemaPage",0)||(mikanCard!=null&&prefs.getBoolean("mikanRemarks",true)&&prefs.getBoolean("mikanCinemaHints",false)));
@@ -2699,6 +2796,19 @@ public class HomeActivity extends Activity {
     @Override public boolean dispatchTouchEvent(MotionEvent event){
         if(driveVisible||quickSearch!=null||editingHome||editingMixed||drawer||settings)return super.dispatchTouchEvent(event);
         int action=event.getActionMasked();
+        if(entranceVisible){
+            if(action==MotionEvent.ACTION_DOWN){touchX=event.getX();touchY=event.getY();entranceSwipe=false;
+                entranceSwipeBlocked=touchInside(entranceScroll,event.getRawX(),event.getRawY())&&entranceScroll.canScrollVertically(1);}
+            if(action==MotionEvent.ACTION_POINTER_DOWN){entranceSwipeBlocked=true;}
+            float dx=event.getX()-touchX,dy=event.getY()-touchY;
+            if(action==MotionEvent.ACTION_MOVE&&!entranceSwipeBlocked&&!entranceSwipe&&HomePageRules.entranceUp(dx,dy,dp(20))){entranceSwipe=true;cancelPageTouch(event);}
+            if(entranceSwipe){
+                if(action==MotionEvent.ACTION_UP){boolean enter=!entranceSwipeBlocked&&HomePageRules.entranceUp(dx,dy,dp(70));entranceSwipe=false;if(enter)enterRooms();}
+                else if(action==MotionEvent.ACTION_CANCEL)entranceSwipe=false;
+                return true;
+            }
+            return super.dispatchTouchEvent(event);
+        }
         if(action==MotionEvent.ACTION_DOWN){
             pageMotion.finish();resetPageGesture();touchX=event.getX();touchY=event.getY();
             pageStartInViewport=touchInside(homeViewport,event.getRawX(),event.getRawY())&&(!artworkHomeActive||event.getY()<root.getHeight()-dp(150));

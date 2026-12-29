@@ -1,6 +1,6 @@
 # Mikan Launcher — living feature reference
 
-**Source baseline:** v1.21.0 (versionCode 121), Workshop Ideas, 2026-12-17.
+**Source baseline:** v1.22.0 (versionCode 122), Entrance, 2026-12-29.
 **Development:** [PR #117](https://github.com/capnolithyl/AI-Desktop-Companion/pull/117), branch `feature/mikan-launcher-v01`. Check current branch and Gradle version before changing this document.
 **Purpose:** a free, personal, offline-first Android launcher inspired by the Mikan OS home-screen mockup. Separate from Pocket Mikan, desktop Mikan and the NAS. This document tracks the launcher only.
 
@@ -11,6 +11,10 @@
 - **Planned:** not implemented. Design targets are not current features.
 
 Build success, release publication, installation and individual feature verification are distinct. Do not promote a status without evidence.
+
+## v1.22.0 — Entrance
+
+A separate, solid-black launcher entrance is the default on cold launch and Home intents, and resets after screen-off when the launcher next resumes or receives unlock while foregrounded. Android can still resume another active app after unlock. Swipe upward (or tap the entry hint) to open the first existing room; explicit Search and All apps buttons reuse the existing local search and drawer. Up to six independently stored app shortcuts, initially copied from installed pinned apps; tap to launch, hold to replace/remove, use Add for empty capacity. Existing room layout/dock and Drive mode priority are retained. Back from the first room returns to Entrance. Clock uses the device format; existing weather cache/location and calendar permission/title preference are reused. Optional count of apps with active notifications (no notification text), hidden without listener access or when empty; toggle in Home, dock & drawer. No artwork, animation, new permissions, dependencies or NAS requirement. Entrance shortcut and notification preferences are local-only, not included in the existing layout backup. APK CI and physical-device verification pending.
 
 ## v1.21.0 — Workshop Ideas tab
 

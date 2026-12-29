@@ -1,5 +1,10 @@
 # Mikan Launcher
 
+## v1.22.0 — Entrance
+
+A separate, solid-black launcher entrance is the default on cold launch and Home intents, and resets after screen-off when the launcher next resumes or receives unlock while foregrounded. Android can still resume another active app after unlock. Swipe upward (or tap the entry hint) to open the first existing room; explicit Search and All apps buttons reuse the existing local search and drawer. Up to six independently stored app shortcuts, initially copied from installed pinned apps; tap to launch, hold to replace/remove, use Add for empty capacity. Existing room layout/dock and Drive mode priority are retained. Back from the first room returns to Entrance. Clock uses the device format; existing weather cache/location and calendar permission/title preference are reused. Optional count of apps with active notifications (no notification text), hidden without listener access or when empty; toggle in Home, dock & drawer. No artwork, animation, new permissions, dependencies or NAS requirement. Entrance shortcut and notification preferences are local-only, not included in the existing layout backup. APK CI and physical-device verification pending.
+
+
 ## v1.21.0 — Workshop Ideas tab
 
 Switch between Tasks and Ideas inside the same Workshop widget. Tasks show explicit `*.task.md` files and their status. Ideas show ordinary Markdown notes with their heading or filename as the title. Both tabs use the same Inbox and project folders, and switching tabs keeps the current folder. Tap a row to open its source on GitHub.

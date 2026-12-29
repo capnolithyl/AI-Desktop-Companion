@@ -32,7 +32,7 @@ public final class LauncherNotifications extends NotificationListenerService {
     @Override public void onNotificationRemoved(StatusBarNotification n){refresh();}
     private void refresh(){
         android.content.SharedPreferences prefs=getSharedPreferences("launcher",MODE_PRIVATE);
-        if(!prefs.getBoolean("badges",false)&&!MikanRemarks.notificationHintsEnabled(prefs)&&!briefingEnabled(prefs)&&!ChatGptData.enabled(this)){packages=Collections.emptySet();snapshotReady=false;return;}
+        if(!prefs.getBoolean("entranceNotifications",true)&&!prefs.getBoolean("badges",false)&&!MikanRemarks.notificationHintsEnabled(prefs)&&!briefingEnabled(prefs)&&!ChatGptData.enabled(this)){packages=Collections.emptySet();snapshotReady=false;return;}
         updateSnapshot();
     }
     // Refresh on demand after enabling dots, including notifications that were already posted.
@@ -61,3 +61,4 @@ public final class LauncherNotifications extends NotificationListenerService {
         }catch(RuntimeException ignored){packages=Collections.emptySet();snapshotReady=false;}
     }
 }
+

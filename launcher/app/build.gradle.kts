@@ -11,8 +11,8 @@ android {
         applicationId = "dev.capnolithyl.mikan.launcher"
         minSdk = 26
         targetSdk = 35
-        versionCode = 121
-        versionName = "1.21.0"
+        versionCode = 122
+        versionName = "1.22.0"
     }
     signingConfigs {
         if (signing.isNotEmpty()) create("personal") {
@@ -41,3 +41,4 @@ dependencies {
     implementation("com.sun.mail:android-mail:1.6.7")
     implementation("com.sun.mail:android-activation:1.6.7")
 }
+
