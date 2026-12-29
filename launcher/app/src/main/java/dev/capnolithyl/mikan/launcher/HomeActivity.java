@@ -105,8 +105,6 @@ public class HomeActivity extends Activity {
     private HomeFolders folders;
     private int homePage=0;
     private boolean entrance=true,entranceVisible,entranceResetPending,screenReceiverRegistered;
-    private boolean entranceSwipe,entranceSwipeBlocked;
-    private ScrollView entranceScroll;
     private TextView entranceWeather,entranceAgenda,entranceNotifications;
     private final android.content.BroadcastReceiver screenEvents=new android.content.BroadcastReceiver(){
         @Override public void onReceive(android.content.Context context,Intent intent){
@@ -299,7 +297,7 @@ public class HomeActivity extends Activity {
     private void createPage(boolean compactHome){createPage(compactHome,false);}
     private void createPage(boolean compactHome,boolean sceneAllowed){createPage(compactHome,sceneAllowed,false);}
     private void createPage(boolean compactHome,boolean sceneAllowed,boolean black){
-        entranceVisible=black;entranceScroll=null;entranceWeather=null;entranceAgenda=null;entranceNotifications=null;entranceSwipe=false;entranceSwipeBlocked=false;
+        entranceVisible=black;entranceWeather=null;entranceAgenda=null;entranceNotifications=null;
         Drawable scene=sceneAllowed&&prefs.getBoolean("houseMode",false)?houseScenes().art(homePage):null;
         houseSceneActive=scene!=null;houseArtwork=scene;artworkHomeActive=false;
         final int top=compactHome?5:10,bottom=compactHome?4:10;
@@ -422,7 +420,7 @@ public class HomeActivity extends Activity {
         drawer=false;settings=false;search=null;results=null;createPage(false,false,true);
         LinearLayout top=horizontal();top.setGravity(Gravity.END);
         top.addView(markButton(MikanMark.GEAR,"Launcher settings",this::openSettings),new LinearLayout.LayoutParams(dp(48),dp(48)));page.addView(top);
-        entranceScroll=new ScrollView(this);entranceScroll.setFillViewport(true);entranceScroll.setVerticalScrollBarEnabled(false);
+        ScrollView entranceScroll=new ScrollView(this);entranceScroll.setFillViewport(true);entranceScroll.setVerticalScrollBarEnabled(false);
         page.addView(entranceScroll,new LinearLayout.LayoutParams(-1,0,1));
         LinearLayout body=vertical();body.setGravity(Gravity.CENTER_HORIZONTAL);entranceScroll.addView(body,new ScrollView.LayoutParams(-1,-2));
         body.addView(new View(this),new LinearLayout.LayoutParams(1,0,1));
@@ -450,7 +448,7 @@ public class HomeActivity extends Activity {
             }
         }
         gap(body,8);
-        page.addView(entranceLine("⌃  Swipe up to enter rooms",15,PEACH,true,this::enterRooms),new LinearLayout.LayoutParams(-1,-2));
+        page.addView(action("Enter rooms",this::enterRooms),new LinearLayout.LayoutParams(-1,-2));
         LinearLayout footer=horizontal();footer.addView(action("Search",this::openAppSearch),new LinearLayout.LayoutParams(0,-2,1));footer.addView(action("All apps",this::showDrawer),new LinearLayout.LayoutParams(0,-2,1));page.addView(footer);
         dashboard.showBriefing();LauncherNotifications.refreshIfConnected();updateClock();updateEntranceInfo();queueExtras();
     }
@@ -2794,21 +2792,8 @@ public class HomeActivity extends Activity {
         }catch(Exception e){new AlertDialog.Builder(this).setMessage("Open Android Settings → Apps → Default apps → Home app.").setPositiveButton("OK",null).show();}
     }
     @Override public boolean dispatchTouchEvent(MotionEvent event){
-        if(driveVisible||quickSearch!=null||editingHome||editingMixed||drawer||settings)return super.dispatchTouchEvent(event);
+        if(entranceVisible||driveVisible||quickSearch!=null||editingHome||editingMixed||drawer||settings)return super.dispatchTouchEvent(event);
         int action=event.getActionMasked();
-        if(entranceVisible){
-            if(action==MotionEvent.ACTION_DOWN){touchX=event.getX();touchY=event.getY();entranceSwipe=false;
-                entranceSwipeBlocked=touchInside(entranceScroll,event.getRawX(),event.getRawY())&&entranceScroll.canScrollVertically(1);}
-            if(action==MotionEvent.ACTION_POINTER_DOWN){entranceSwipeBlocked=true;}
-            float dx=event.getX()-touchX,dy=event.getY()-touchY;
-            if(action==MotionEvent.ACTION_MOVE&&!entranceSwipeBlocked&&!entranceSwipe&&HomePageRules.entranceUp(dx,dy,dp(20))){entranceSwipe=true;cancelPageTouch(event);}
-            if(entranceSwipe){
-                if(action==MotionEvent.ACTION_UP){boolean enter=!entranceSwipeBlocked&&HomePageRules.entranceUp(dx,dy,dp(70));entranceSwipe=false;if(enter)enterRooms();}
-                else if(action==MotionEvent.ACTION_CANCEL)entranceSwipe=false;
-                return true;
-            }
-            return super.dispatchTouchEvent(event);
-        }
         if(action==MotionEvent.ACTION_DOWN){
             pageMotion.finish();resetPageGesture();touchX=event.getX();touchY=event.getY();
             pageStartInViewport=touchInside(homeViewport,event.getRawX(),event.getRawY())&&(!artworkHomeActive||event.getY()<root.getHeight()-dp(150));

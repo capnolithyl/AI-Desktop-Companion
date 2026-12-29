@@ -3,10 +3,6 @@ package dev.capnolithyl.mikan.launcher;
 public final class HomePageRulesTest {
     private static void check(boolean b){if(!b)throw new AssertionError();}
     public static void main(String[] args){
-        check(HomePageRules.entranceUp(5,-100,70));
-        check(!HomePageRules.entranceUp(5,-40,70));
-        check(!HomePageRules.entranceUp(5,100,70));
-        check(!HomePageRules.entranceUp(90,-90,70));
         check(HomePageRules.horizontal(50,8,10));
         check(!HomePageRules.horizontal(8,50,10));
         check(!HomePageRules.horizontal(11,1,10));

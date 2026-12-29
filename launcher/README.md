@@ -1,6 +1,10 @@
 # Mikan Launcher
 
-## v1.22.0 — Entrance
+## v1.22.1 — Tap to enter rooms
+
+The black Entrance no longer interprets swipes as room navigation. A labeled **Enter rooms** button opens the first room instead. Ordinary scrolling, search, app drawer, quick apps, room gestures and Drive behavior are unchanged. Removed the retired entrance-specific swipe recognizer and its tests; existing room gesture tests remain. v1.22.0 APK build and publication passed ([CI](https://github.com/capnolithyl/AI-Desktop-Companion/actions/runs/52522504347)); v1.22.1 APK CI and phone validation pending. No new permissions, settings or data migrations.
+
+## v1.22.0 — Entrance (historical)
 
 A separate, solid-black launcher entrance is the default on cold launch and Home intents, and resets after screen-off when the launcher next resumes or receives unlock while foregrounded. Android can still resume another active app after unlock. Swipe upward (or tap the entry hint) to open the first existing room; explicit Search and All apps buttons reuse the existing local search and drawer. Up to six independently stored app shortcuts, initially copied from installed pinned apps; tap to launch, hold to replace/remove, use Add for empty capacity. Existing room layout/dock and Drive mode priority are retained. Back from the first room returns to Entrance. Clock uses the device format; existing weather cache/location and calendar permission/title preference are reused. Optional count of apps with active notifications (no notification text), hidden without listener access or when empty; toggle in Home, dock & drawer. No artwork, animation, new permissions, dependencies or NAS requirement. Entrance shortcut and notification preferences are local-only, not included in the existing layout backup. APK CI and physical-device verification pending.
 
