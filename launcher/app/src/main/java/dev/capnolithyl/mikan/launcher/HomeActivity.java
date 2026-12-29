@@ -1070,13 +1070,14 @@ public class HomeActivity extends Activity {
     }
     private View searchBar(){
         LinearLayout bar=horizontal();bar.setBackground(houseSceneActive?MikanTheme.houseInset(this,20):MikanTheme.panel(this,26));bar.setPadding(dp(4),0,dp(4),0);
-        bar.addView(markButton(MikanMark.SEARCH,"Search installed apps",this::openAppSearch),new LinearLayout.LayoutParams(dp(42),-1));
-        TextView hint=text("Find an app...",artworkHomeActive?12:13,artworkHomeActive?HouseType.HONEY:MUTED,false);if(artworkHomeActive)HouseType.detail(hint);hint.setGravity(Gravity.CENTER_VERTICAL);hint.setSingleLine(true);hint.setEllipsize(android.text.TextUtils.TruncateAt.END);hint.setOnClickListener(v->openAppSearch());bar.addView(hint,new LinearLayout.LayoutParams(0,-1,1));
-        bar.addView(markButton(MikanMark.GLOBE,"Search web",()->webSearchDialog("")),new LinearLayout.LayoutParams(dp(42),-1));
+        bar.addView(markButton(MikanMark.SEARCH,"Search apps or Google",this::openAppSearch),new LinearLayout.LayoutParams(dp(42),-1));
+        TextView hint=text("Search apps or Google…",artworkHomeActive?12:13,artworkHomeActive?HouseType.HONEY:MUTED,false);if(artworkHomeActive)HouseType.detail(hint);hint.setGravity(Gravity.CENTER_VERTICAL);hint.setSingleLine(true);hint.setEllipsize(android.text.TextUtils.TruncateAt.END);hint.setOnClickListener(v->openAppSearch());bar.addView(hint,new LinearLayout.LayoutParams(0,-1,1));
+        bar.addView(markButton(MikanMark.GLOBE,"Search Google",()->openQuickSearch(QuickSearchDialog.Filter.GOOGLE)),new LinearLayout.LayoutParams(dp(42),-1));
         bar.addView(markButton(MikanMark.MIC,"Voice web search",this::voiceSearch),new LinearLayout.LayoutParams(dp(42),-1));
         return bar;
     }
-    private void openAppSearch(){
+    private void openAppSearch(){openQuickSearch(QuickSearchDialog.Filter.ALL);}
+    private void openQuickSearch(QuickSearchDialog.Filter filter){
         if(!foreground||closed||drawer||settings||editingHome||editingMixed||quickSearch!=null)return;
         final long started=android.os.SystemClock.elapsedRealtime();
         final QuickSearchDialog<App> overlay=new QuickSearchDialog<>(this,new QuickSearchDialog.Source<App>(){
@@ -1088,8 +1089,9 @@ public class HomeActivity extends Activity {
                 if(current==null){Toast.makeText(HomeActivity.this,"App is no longer available.",Toast.LENGTH_SHORT).show();return;}
                 closeQuickSearch();HomeActivity.this.launch(current);
             }
+            @Override public void searchGoogle(String query){if(openGoogleSearch(query))closeQuickSearch();}
             @Override public void timing(String name,long start){perf.record(name,start);}
-        });
+        },filter);
         quickSearch=overlay;
         overlay.setOnDismissListener(dialog->{
             if(quickSearch==overlay)quickSearch=null;
@@ -1137,9 +1139,15 @@ public class HomeActivity extends Activity {
     private void rememberPackageLaunch(String pkg){
         for(App app:apps)if(app.component.getPackageName().equals(pkg)){rememberLaunch(app.key());return;}
     }
+    private boolean openGoogleSearch(String query){
+        String q=query.trim();if(q.isEmpty())return false;
+        android.net.Uri uri=new android.net.Uri.Builder().scheme("https").authority("www.google.com").path("/search").appendQueryParameter("q",q).build();
+        try{startActivity(new Intent(Intent.ACTION_VIEW,uri).addCategory(Intent.CATEGORY_BROWSABLE));return true;}
+        catch(RuntimeException e){Toast.makeText(this,"No browser available.",Toast.LENGTH_SHORT).show();return false;}
+    }
     private void webSearchDialog(String initial){
         EditText input=new EditText(this);input.setSingleLine(true);input.setHint("Search the web");input.setText(initial);
-        new AlertDialog.Builder(this).setTitle("Web search").setMessage("Opens Google in your browser. Your query leaves the phone only when you choose Search.").setView(input).setNegativeButton("Cancel",null).setPositiveButton("Search",(d,w)->{String q=input.getText().toString().trim();if(q.isEmpty())return;try{startActivity(new Intent(Intent.ACTION_VIEW,android.net.Uri.parse("https://www.google.com/search?q="+android.net.Uri.encode(q))));}catch(Exception e){Toast.makeText(this,"No browser available.",Toast.LENGTH_SHORT).show();}}).show();
+        new AlertDialog.Builder(this).setTitle("Web search").setMessage("Opens Google in your browser. Your query leaves the phone only when you choose Search.").setView(input).setNegativeButton("Cancel",null).setPositiveButton("Search",(d,w)->{openGoogleSearch(input.getText().toString());}).show();
     }
     private void voiceSearch(){
         new AlertDialog.Builder(this).setTitle("Voice search").setMessage("Use your Android speech recognition provider. It may process audio online. Review the recognized query before opening the web search.").setNegativeButton("Cancel",null).setPositiveButton("Speak",(d,w)->{

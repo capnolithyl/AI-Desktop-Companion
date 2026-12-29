@@ -1,6 +1,6 @@
 # Mikan Launcher — living feature reference
 
-**Source baseline:** v1.22.2 (versionCode 124), Hidden entrance gesture, 2026-12-29.
+**Source baseline:** v1.23.0 (versionCode 125), Unified app and Google search, 2026-12-29.
 **Development:** [PR #117](https://github.com/capnolithyl/AI-Desktop-Companion/pull/117), branch `feature/mikan-launcher-v01`. Check current branch and Gradle version before changing this document.
 **Purpose:** a free, personal, offline-first Android launcher inspired by the Mikan OS home-screen mockup. Separate from Pocket Mikan, desktop Mikan and the NAS. This document tracks the launcher only.
 
@@ -12,9 +12,13 @@
 
 Build success, release publication, installation and individual feature verification are distinct. Do not promote a status without evidence.
 
+## v1.23.0 — Unified app and Google search
+
+The existing quick search on Entrance and rooms has All, Apps and Google filters above results. All retains ranked local app matches/recent apps and offers a Google search row for a nonblank query; Apps mode is local only; Google mode shows only the browser search action. Press Enter to open the first matching app, or run Google when in Google mode or no app matches in All. The existing globe opens Google mode directly; voice confirmation uses the same browser handoff. Google loads the actual results in Android's default web handler (normally the default browser). No inline web-result retrieval, keystroke uploads, API key, scraping, dependency, NAS request or new permission. Queries are URL-encoded and sent only on explicit submission. v1.22.2 CI and publication passed ([CI](https://github.com/capnolithyl/AI-Desktop-Companion/actions/runs/52524723578)); v1.23.0 APK CI/device verification pending, including filters, keyboard, app launches, default browser and offline app search.
+
 ## v1.22.2 — Hidden entrance gesture
 
-Owner clarified that only the visible entrance instruction was to be removed. Restore the v1.22.0 swipe-up recognizer and gesture tests; remove the visible entrance hint/button entirely. The black Entrance opens the first room with an upward swipe, while Search and All apps remain available as before. Normal room navigation, shortcut settings, calendar/weather, notification count and Drive priority are unchanged. v1.22.1 APK CI and publication passed ([CI](https://github.com/capnolithyl/AI-Desktop-Companion/actions/runs/52523302426)); v1.22.2 build and phone verification pending. No new permissions, settings or migrations.
+Owner clarified that only the visible entrance instruction was to be removed. Restore the v1.22.0 swipe-up recognizer and gesture tests; remove the visible entrance hint/button entirely. The black Entrance opens the first room with an upward swipe, while Search and All apps remain available as before. Normal room navigation, shortcut settings, calendar/weather, notification count and Drive priority are unchanged. v1.22.1 APK CI and publication passed ([CI](https://github.com/capnolithyl/AI-Desktop-Companion/actions/runs/52523302426)); v1.22.2 APK build and publication passed; phone verification pending. No new permissions, settings or migrations.
 
 ## v1.22.1 — Tap to enter rooms (superseded)
 
