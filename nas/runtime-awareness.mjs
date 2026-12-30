@@ -8,7 +8,7 @@ export function runtimeAwareness({selected,mode,tools=[],foundation=false,dungeo
   return [
     "CURRENT RUNTIME (host-supplied facts for THIS turn; supersedes historical architecture notes and earlier model/provider claims):",
     "Application: Mikan NAS, running in Docker on Beholder (Synology NAS); not the Windows desktop application.",
-    "Inference provider: "+(selected?.localInference?"Local Strata on the desktop":labels[provider]??provider)+" ("+provider+"). Requested model ID: "+model+". This is the configured model for this turn, not independent verification of the upstream model identity.",
+    "Inference provider: "+(selected?.localInference?(selected.localEngine==="radiance"?"Local Radiance on the desktop":"Local Strata on the desktop"):labels[provider]??provider)+" ("+provider+"). Requested model ID: "+model+". This is the configured model for this turn, not independent verification of the upstream model identity.",
     "The application reads the active selection again each new turn, even within the same conversation. Do not search memory or the web for your current provider or model. The named provider is the inference service.",
     memoryMode==="obsidian"?"Obsidian only. Use Foundations, this conversation and approved original Markdown notes. Long-term conversational recall and automatic learning are paused.":
     "Configured memory engine: "+(["hindsight","sqlite"].includes(memoryMode)?memoryMode:"unknown")+"; Hindsight backend: "+(["local","legacy"].includes(memoryBackend)?memoryBackend:"unknown")+". Configuration alone does not establish recall was used.",
