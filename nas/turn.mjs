@@ -63,7 +63,7 @@ export async function executeNasTurn({store,conversationId,question,selected,mod
     const localMemory=typeof privateMemoryEngine==="function"?args=>privateMemoryEngine({...args,question:ownerQuery,history:ownerHistory}):undefined;
     const localDungeon=typeof dungeonSearch==="function"?(_query,signal)=>dungeonSearch(ownerQuery,signal):undefined;
     const writing=selected.provider==="custom"&&selected.localInference===true?knowledge?.localWriting?.():undefined;
-    const privateTools=!!(writing||localMemory||localDungeon||dungeonFiles||dungeonPropose||privateSearch);
+    const privateTools=!!(writing||localMemory||localDungeon||dungeonFiles||dungeonPropose||privateSearch||(selected.localInference===true&&typeof runtime.sentinel==="function"));
     activity({title:"Private Foundation",detail:"2 approved notes; "+foundation.bytes+" body bytes; "+(selected.localInference?"local inference only":"Arli only")+"; "+(privateTools?"local read-only recall available":"tools disabled")+(dungeonPropose?"; private draft review available":""),lines:[]});
     if(privateTools){
       return companionTurn({store,conversationId,question,history,rawHistory,memory,profile,selected,mode:"off",foundation,knowledge:writing,
