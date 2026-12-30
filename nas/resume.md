@@ -8,7 +8,7 @@ Radiance 2.14.0; GPU reseat restored Gen4 x2→x16. Qwen direct castle benchmark
 
 ## Operation Sentinel
 
-[Draft #205](https://github.com/capnolithyl/AI-Desktop-Companion/pull/205): Fedora collector owner-verified including reboot; private authenticated receiver, persistent fault/recovery, local-only tool and browser notices staged. Five SQLite tests passed; CI, release approval, token provisioning and live connectivity pending. See `nas/SENTINEL.md`.
+[Draft #205](https://github.com/capnolithyl/AI-Desktop-Companion/pull/205): Fedora collector owner-verified including reboot; private authenticated receiver, persistent fault/recovery, local-only tool and browser notices staged. Five SQLite tests and fixture HTTP passed. CI pending; merge-only approval, hold until auto-update paused. Token/live verification pending. See `nas/SENTINEL.md`.
 
 ## Creative writing / local agent
 
