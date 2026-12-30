@@ -13,7 +13,7 @@ Read [AGENTS.md](AGENTS.md) and the checkpoint for the component you are continu
 
 ## Shared priorities and dependencies
 
-- Radiance: direct native Qwen4 inference, caching and buffered tools/reasoning verified. [Draft #193](https://github.com/capnolithyl/AI-Desktop-Companion/pull/193) reuses host-pinned Beholder adapter (Strata default); 12 synthetic tests passed. CI running; private route, streaming, cancellation and Brain Lab replay pending. No service changes. [Proposed NAS checkpoint](https://github.com/capnolithyl/AI-Desktop-Companion/blob/feature/radiance-local-provider/nas/resume.md).
+- Radiance 2.14.0: [#193](https://github.com/capnolithyl/AI-Desktop-Companion/pull/193) merged into preview; CI green per owner. Native Qwen4 32K, cached chat, buffered tools/reasoning and private NAS-container HTTPS streaming verified. API key enforcement verified; unauthorized phone request yielded no HTTP response, full policy/IPv6 not independently audited. Next: persistent unprivileged service with sufficient memlock, deploy merged NAS build, test authenticated streaming/cancellation and normal Brain Lab. Retain Strata rollback; no fallback or Hindsight changes.
 
 - Bloodorange: independent experimental Blood companion rewrite. Shared web companion, separate settings, local-first replaceable inference, Markdown-first memory and model-driven recall. Preserve character/chat, manual model selection, approved fallback, device revocation, Beholder history, owner-approved memory writes and readable Brain Lab diagnostics. Voice deferred; SearXNG/GitHub App and Actions auto-install preferred. See private roadmap/checkpoint for detailed requirements and milestones; no existing runtime migration.
 
