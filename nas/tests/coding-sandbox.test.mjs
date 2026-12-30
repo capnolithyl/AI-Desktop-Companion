@@ -164,3 +164,74 @@ test("Coding Lab prompt leaves language specifics to existing project guidance",
   assert.equal(request.history[0].content,"Apply the requested correction using project instructions");
   db.close();
 });
+
+test("named coding projects keep checkpoint lineage, source and fresh runs distinct",async()=>{
+  const db=new DatabaseSync(":memory:");const seeds=[];let at=100;
+  const opts={db,now:()=>++at,worker:async(p,b)=>{
+    if(p==="/start")seeds.push(b.files);
+    return p==="/health"?{protocol:2}:p==="/snapshot"?{files}:{};
+  },requestModel:async()=>call("finish",{paths:[files[0].path],summary:"done"})};
+  let lab=createCodingSandbox(opts);
+  assert.throws(()=>lab.start({task:"test",projectName:"   "},config),/project name/);
+  const first=lab.start({task:"Write example",projectName:"Fibonacci"},config).id;
+  assert.throws(()=>lab.move(first,{projectName:"Other"}),/active/);
+  await done(lab);
+  const root=lab.get(first);
+  const child=lab.start({task:"Fix assertions",resumeId:first,projectName:"Ignored"},config).id;
+  await done(lab);
+  assert.equal(lab.get(child).projectId,root.projectId);
+  assert.equal(lab.get(child).projectName,"Fibonacci");
+  assert.equal(lab.get(child).resumeId,first);
+  assert.deepEqual(seeds[1],root.files);
+  const fresh=lab.start({task:"Try from scratch",projectId:root.projectId},config).id;
+  await done(lab);
+  assert.equal(lab.get(fresh).projectId,root.projectId);
+  assert.equal(lab.get(fresh).resumeId,undefined);
+  assert.deepEqual(seeds[2],[]);
+  const other=lab.start({task:"Write example",projectName:"Another project"},config).id;
+  await done(lab);
+  assert.notEqual(lab.get(other).projectId,root.projectId);
+  assert.throws(()=>lab.start({task:"wrong",projectId:lab.get(other).projectId,resumeId:first},config),/different project/);
+  assert.throws(()=>lab.start({task:"unknown",projectId:"missing"},config),/Project not found/);
+  lab.remove(first);
+  lab=createCodingSandbox(opts);
+  assert.equal(lab.get(child).projectId,root.projectId);
+  assert.equal(lab.get(child).projectName,"Fibonacci");
+  const {id}=lab.start({task:"Continue after deleting root",resumeId:child},config);
+  await done(lab);
+  assert.equal(lab.get(id).projectId,root.projectId);
+  assert.deepEqual(seeds.at(-1),files);
+  db.close();
+});
+
+test("legacy checkpoint grouping is stable and moving a checkpoint preserves its exact artifact",()=>{
+  const db=new DatabaseSync(":memory:");
+  const opts={db,worker:null,requestModel:()=>{}};
+  let lab=createCodingSandbox(opts);
+  const insert=(task,at)=>{
+    const id=randomUUID();
+    db.prepare("INSERT INTO nas_coding_job VALUES(?,?,?)").run(id,at,JSON.stringify({id,task,state:"review",publishState:"none",files,digest:artifactDigest(files),events:[{at,kind:"finish",text:"done"}],createdAt:at,updatedAt:at}));
+    return id;
+  };
+  const a=insert("Build a calculator",1),b=insert("Build a calculator",2),c=insert("Fix tests",3);
+  assert.equal(lab.get(a).projectId,lab.get(b).projectId);
+  assert.notEqual(lab.get(a).projectId,lab.get(c).projectId);
+  const before=lab.get(c);
+  const moved=lab.move(c,{projectId:lab.get(a).projectId});
+  assert.equal(moved.projectId,lab.get(a).projectId);
+  assert.deepEqual(lab.get(c),{...before,projectId:moved.projectId,projectName:moved.projectName});
+  assert.throws(()=>lab.move(c,{projectId:"missing"}),/Project not found/);
+  const named=lab.move(b,{projectName:"Calculator"});
+  lab.move(a,{projectId:named.projectId});
+  lab.move(c,{projectId:named.projectId});
+  lab=createCodingSandbox(opts);
+  assert.equal(lab.status().jobs.length,3);
+  for(const id of [a,b,c]){
+    const j=lab.get(id);
+    assert.equal(j.projectId,named.projectId);
+    assert.equal(j.projectName,"Calculator");
+    assert.equal(j.digest,artifactDigest(files));
+    assert.deepEqual(j.files,files);
+  }
+  db.close();
+});

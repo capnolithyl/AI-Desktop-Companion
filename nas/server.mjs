@@ -360,6 +360,7 @@ export function makeServer({store,config,key,musicCatalogFile="/data/music-libra
           }
           if(body.action==="stop")return json(res,200,coding.stop(body.id));
           if(body.action==="delete")return json(res,200,coding.remove(body.id));
+          if(body.action==="move")return json(res,200,coding.move(body.id,body));
           if(body.action==="publish"&&body.confirm===true)return json(res,200,await coding.publish(body.id,body.digest));
           return json(res,400,{error:"Invalid coding action or approval"});
         }
