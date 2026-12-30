@@ -174,6 +174,27 @@ test("Obsidian baseline round-trips with separate chats and sequential follow-up
   assert.deepEqual(sent,tests.map(t=>t.turns));
 });
 
+test("shared Brain Lab queue keeps the chat and last message across topic boundaries, while the default stays isolated",async()=>{
+  const tests=[{name:"first",turns:["alpha","beta"]},{name:"second",turns:["gamma"]},{name:"third",turns:["delta"]}];
+  let created=0;const sent=[];
+  await runQueue(tests,()=>false,async()=>String(++created),async(id,test,i,last)=>{
+    sent.push([id,test.turns[i],last]);return "reply-"+sent.length;
+  },"shared");
+  assert.equal(created,1);
+  assert.deepEqual(sent,[["1","alpha",null],["1","beta","reply-1"],["1","gamma","reply-2"],["1","delta","reply-3"]]);
+  let stopped=false;created=0;sent.length=0;
+  await runQueue(tests,()=>stopped,async()=>String(++created),async(id,test,i,last)=>{
+    sent.push([id,test.turns[i],last]);if(sent.length===2)stopped=true;return "reply-"+sent.length;
+  },"shared");
+  assert.equal(created,1);assert.equal(sent.length,2);
+  // Starting a new shared run must create its own chat, with no stale cursor.
+  await runQueue(tests.slice(1,2),()=>false,async()=>String(++created),async(id,test,i,last)=>{
+    assert.equal(id,"2");assert.equal(last,null);return "fresh";
+  },"shared");
+  await assert.rejects(runQueue(tests,()=>false,async()=>String(++created),async()=>{throw Error("failed turn");},"shared"),/failed turn/);
+  assert.equal(created,3);
+});
+
 test("Obsidian only isolates both chat paths, survives restart and restores the previous engine",async()=>{
   const store=openStore(":memory:"),key="x".repeat(40),dir=mkdtempSync(join(tmpdir(),"mikan-isolation-"));
   let server,mode="off",unexpected=0;
@@ -227,6 +248,17 @@ test("Obsidian only isolates both chat paths, survives restart and restores the 
       assert.match(JSON.stringify(calls[i+1].history),/Whole file test/);
       assert.doesNotMatch(JSON.stringify([calls[i].system,calls[i+1].history]),/PRIVATE_SENTINEL/);
     }
+    const firstReply=JSON.parse(stream.match(/event: done\ndata: (.*)/)[1]).message;
+    const follow=await request("chat","POST",{conversationId:lab.id,text:"Now another synthetic topic.",messageId:"shared-lab-followup",expectedLastMessageId:firstReply.id});
+    const followStream=await follow.text();
+    assert.equal(follow.status,200);assert.match(followStream,/event: lab-report/);
+    assert.equal(calls.length,6);
+    assert.match(JSON.stringify(calls[4].history),/Tell me about Beholder/);
+    assert.match(JSON.stringify(calls[4].history),/Found the note/);
+    assert.match(JSON.stringify(calls[4].history),/Now another synthetic topic/);
+    assert.equal(store.exists(lab.id),false);
+    assert.equal((await request("brain-lab/chat","DELETE")).status,200);
+    assert.equal((await send(lab.id)).status,404);
     assert.equal(unexpected,0);
     await stop();
     await start(false);
