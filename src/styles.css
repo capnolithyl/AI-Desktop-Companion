@@ -12,10 +12,23 @@
 * { box-sizing: border-box; }
 html, body, #root { width: 100%; height: 100%; margin: 0; padding: 0; background: transparent !important; }
 body { overflow: hidden; }
-button, input, textarea { font: inherit; }
+button, input, textarea, select { font: inherit; }
+/* Native dropdowns need an explicit popup palette as well as a dark control.
+   Shared by the desktop and Pocket Mikan; individual views can change sizing. */
+select {
+  color-scheme: dark; background-color: #291e20; color: #fff0e5;
+  border: 1px solid #805548; border-radius: 8px; padding: .35em .55em; max-width: 100%;
+}
+select option, select optgroup {
+  color-scheme: dark; background-color: #291e20; color: #fff0e5;
+}
+select optgroup { font-weight: 600; }
+select option:disabled, select optgroup:disabled { color: #b59e93; }
+select:not(:disabled) { cursor: pointer; }
+select:disabled { opacity: .65; cursor: not-allowed; }
 button { cursor: pointer; }
 button:disabled { opacity: .5; cursor: not-allowed; }
-button:focus-visible, input:focus-visible, textarea:focus-visible { outline: 2px solid #ffc69e; outline-offset: 2px; }
+button:focus-visible, input:focus-visible, textarea:focus-visible, select:focus-visible { outline: 2px solid #ffc69e; outline-offset: 2px; }
 ::selection { background: #b56758; color: #fff; }
 ::-webkit-scrollbar { width: 7px; }
 ::-webkit-scrollbar-thumb { background: #775c64; border-radius: 10px; }
@@ -445,8 +458,6 @@ button:focus-visible, input:focus-visible, textarea:focus-visible { outline: 2px
 }
 .model-switcher select:not(:disabled) { cursor: pointer; }
 .model-switcher select:disabled { opacity: .65; cursor: default; }
-.model-switcher select option { background: #2b2230; color: #ffe4d6; }
-.model-switcher select optgroup { background: #2b2230; color: #ffad7e; font-weight: 600; }
 .refresh-model-button {
   flex: 0 0 25px;
   display: grid;
