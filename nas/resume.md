@@ -4,7 +4,7 @@
 
 ## Experimental local Radiance
 
-Radiance 2.14.0 RDNA4 self-test passed; full GPU suite incomplete. User service restart, memory release and API auth verified. Qwen4 IQ4R 32K; #193 deployed. #194 merged and live at ca3bab15, matching build hashes. Ordinary replay: first 20.64s, follow-up 3.47s vs 20.41s, 3584/4170 cached, no prose deliberation. Matched synthetic probe: buffered cold/follow-up 20.09/2.93s, SSE warm 1.49/0.27s; cache 0/4096/4608/4608, all clean Off responses. Warm ordering confounds transport speed; visible output still buffered. Next verify live read-only tool calls and cancellation, then safe incremental streaming and Brain Lab. No fallback/Hindsight migration; Strata rollback retained, IPv6 audit pending.
+Radiance 2.14.0 RDNA4 self-test passed; full GPU suite incomplete. User service restart, memory release, API auth verified. Qwen4 IQ4R 32K; #193/#194 live ca3bab15. Ordinary first/follow-up 20.64/3.47s (previous 20.41s), 3584/4170 cached, clean replay. Synthetic buffered 20.09/2.93s vs warm SSE 1.49/0.27s; cache confounds transport. Visible output buffered. Live read-only tools completed (37–63s, 3–4 calls; prefill dominates); accuracy unverified. Stop before output released slot; new message incorrectly answered abandoned request. [#195](https://github.com/capnolithyl/AI-Desktop-Companion/pull/195) excludes historical cancellations before history budgeting in both inference paths, preserves history/retry. 15 focused tests passed; full CI/live pending. Next replay cancel/new turn and retry, cancel during generation, safe streaming, Brain Lab. No fallback/Hindsight migration; Strata rollback retained, IPv6 audit pending.
 
 ## Creative writing / local agent
 
