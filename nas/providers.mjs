@@ -28,7 +28,7 @@ function remoteError(status) {
 }
 // Export only bounded, allowlisted diagnostic metadata. Never persist raw error text,
 // response bodies, query content, credentials, or arbitrary network headers.
-const failureCodes=new Set(["request-timeout","first-output-timeout","stream-idle-timeout","output-limit","empty-output","incomplete-stream","invalid-agent-stream","invalid-agent-tool-call","incomplete-tool-stream","missing-stream","missing-structured-output","arli-request-in-flight","local-quota","local-minute","local-daily","cooldown","ECONNRESET","ECONNREFUSED","ETIMEDOUT","ENOTFOUND","EAI_AGAIN","UND_ERR_CONNECT_TIMEOUT","UND_ERR_HEADERS_TIMEOUT","UND_ERR_BODY_TIMEOUT","UND_ERR_SOCKET","UND_ERR_ABORTED","ERR_TLS_CERT_ALTNAME_INVALID","CERT_HAS_EXPIRED","invalid_request_error","rate_limit_exceeded","invalid_api_key","model_not_found","context_length_exceeded","insufficient_quota","tool_use_failed","authentication_error","permission_denied","server_error"]);
+const failureCodes=new Set(["request-timeout","unsupported-reasoning-effort","first-output-timeout","stream-idle-timeout","output-limit","empty-output","incomplete-stream","invalid-agent-stream","invalid-agent-tool-call","incomplete-tool-stream","missing-stream","missing-structured-output","arli-request-in-flight","local-quota","local-minute","local-daily","cooldown","ECONNRESET","ECONNREFUSED","ETIMEDOUT","ENOTFOUND","EAI_AGAIN","UND_ERR_CONNECT_TIMEOUT","UND_ERR_HEADERS_TIMEOUT","UND_ERR_BODY_TIMEOUT","UND_ERR_SOCKET","UND_ERR_ABORTED","ERR_TLS_CERT_ALTNAME_INVALID","CERT_HAS_EXPIRED","invalid_request_error","rate_limit_exceeded","invalid_api_key","model_not_found","context_length_exceeded","insufficient_quota","tool_use_failed","authentication_error","permission_denied","server_error"]);
 const safeFailureCode=value=>failureCodes.has(value)?value:null;
 const httpStatus=value=>Number.isInteger(value)&&value>=100&&value<=599?value:null;
 export function failureDiagnostic(error,{elapsedMs,timeoutMs,headersMs,firstOutputMs,signal}={}){
@@ -49,6 +49,14 @@ async function providerHttpError(response){
 
 // Do not retain reasoning prose, raw upstream errors, tool arguments or keys.
 const safeReason=value=>typeof value==="string"&&/^[a-zA-Z0-9_-]{1,40}$/.test(value)?value:null;
+// Radiance reports engine-side durations/rates separately from client wall time.
+const radianceTimings=value=>{
+  const result={};
+  for(const [key,field] of Object.entries({ttft_ms:"ttftMs",prompt_ms:"prefillMs",predicted_ms:"generationMs",total_ms:"totalMs",prompt_per_second:"prefillTokensPerSecond",predicted_per_second:"generationTokensPerSecond"})){
+    const n=value?.[key];if(typeof n==="number"&&Number.isFinite(n)&&n>=0&&n<=1e9)result[field]=n;
+  }
+  return Object.keys(result).length?result:null;
+};
 const tokenCount=value=>Number.isSafeInteger(value)&&value>=0&&value<=10000000?value:null;
 export function inferenceError(code){return Object.assign(Error(code),{code});}
 // Use the selected endpoint's explicit locality, not the provider name.
@@ -90,7 +98,10 @@ async function generateWithProgressDeadline(args){
 }
 async function generateCloudReply({config, system, history, onDelta=()=>{}, onModel=()=>{}, onUsage=()=>{}, onResponse=()=>{}, fetchImpl=fetch, temperature=0.7, maxTokens=4096,timeoutMs=120000,allowPartialAgent=false,signal,structuredTool,agentTools,agentToolChoice="auto",agentThinking=false,agentEffort,rejectTruncated=false,agentStream=false,onAgentText=()=>{},onAgentTools=()=>{},onFirstOutput=()=>{},onTransport=()=>{},progressDeadline=false,onProgress=()=>{}}) {
   const {provider,model,key} = config;
-  const requestTimeout=provider==="arli"&&[120000,180000,300000,600000].includes(timeoutMs)?timeoutMs:120000;
+  const radiance=provider==="custom"&&config.localInference===true&&config.localEngine==="radiance";
+  const radianceEffort=radiance?(structuredTool?"none":agentEffort??config.reasoningEffort??"none"):null;
+  if(radiance&&!["none","low","high","xhigh"].includes(radianceEffort))throw inferenceError("unsupported-reasoning-effort");
+  const requestTimeout=radiance?300000:provider==="arli"&&[120000,180000,300000,600000].includes(timeoutMs)?timeoutMs:120000;
   const deadline=progressDeadline?null:AbortSignal.timeout(requestTimeout);
   const requestSignal=deadline?(signal?AbortSignal.any([signal,deadline]):deadline):signal;
   const ultra=provider==="nvidia"&&model==="nvidia/nemotron-3-ultra-550b-a55b";
@@ -147,7 +158,7 @@ async function generateCloudReply({config, system, history, onDelta=()=>{}, onMo
     method:"POST",...(provider==="custom"?{redirect:"error"}:{}),
     headers:{...(config.localInference&&!key?{}:{"Authorization":"Bearer "+key}),"Content-Type":"application/json",
       ...(provider==="openrouter"?{"HTTP-Referer":"https://github.com/capnolithyl/AI-Desktop-Companion","X-Title":"Mikan NAS"}:{})},
-    body:JSON.stringify({model,stream:!structuredTool&&(!agentTools||agentStream),...(provider==="arli"?{n:1,parallel_tool_calls:false,hide_thinking:true,include_reasoning:false}:{}),...(groq?{max_completion_tokens:maxTokens,reasoning_effort:groqEffort,include_reasoning:false,parallel_tool_calls:false}:cerebras?{max_completion_tokens:maxTokens,reasoning_effort:groqEffort,reasoning_format:"hidden",parallel_tool_calls:false}:provider==="arli"?{max_completion_tokens:maxTokens}:{max_tokens:maxTokens}),temperature,
+    body:JSON.stringify({model,stream:!structuredTool&&(!agentTools||agentStream),...(provider==="arli"?{n:1,parallel_tool_calls:false,hide_thinking:true,include_reasoning:false}:{}),...(groq?{max_completion_tokens:maxTokens,reasoning_effort:groqEffort,include_reasoning:false,parallel_tool_calls:false}:cerebras?{max_completion_tokens:maxTokens,reasoning_effort:groqEffort,reasoning_format:"hidden",parallel_tool_calls:false}:provider==="arli"?{max_completion_tokens:maxTokens}:{max_tokens:maxTokens}),temperature,...(radiance?{reasoning_effort:radianceEffort}:{}),
       ...(agentTools?{tools:agentTools,tool_choice:agentToolChoice,...(agentStream&&!groq&&!cerebras?{stream_options:{include_usage:true}}:{})}:structuredTool?{tools:[structuredTool],tool_choice:"required"}:groq||cerebras?{}:{stream_options:{include_usage:true}}),
       // Same model-specific evidence setting used by the desktop NVIDIA adapter.
       ...(effortTemplate&&!structuredTool?{chat_template_kwargs:effortTemplate}:(structuredTool||agentTools)&&ultra?{chat_template_kwargs:agentTools&&agentThinking?{enable_thinking:true}:{enable_thinking:false,force_nonempty_content:true}}:{}),
@@ -160,9 +171,10 @@ async function generateCloudReply({config, system, history, onDelta=()=>{}, onMo
     onTransport(false);
     const data=await response.json(),choice=data.choices?.[0],message=choice?.message;
     const finish=safeReason(choice?.finish_reason);
+    const engineTiming=radiance?radianceTimings(data.timings):null;
     if(message?.content||message?.tool_calls?.length)onFirstOutput();
-    onUsage({finishReason:finish,outputTokens:tokenCount(data.usage?.completion_tokens),reasoningTokens:tokenCount(data.usage?.completion_tokens_details?.reasoning_tokens),maxTokens,...(effort||groq||cerebras?{reasoningEffort:effort??groqEffort}:{}),inputTokens:tokenCount(data.usage?.prompt_tokens),...(tokenCount(data.usage?.prompt_tokens_details?.cached_tokens)!==null?{cachedInputTokens:tokenCount(data.usage?.prompt_tokens_details?.cached_tokens)}:{})});
-    if(typeof data.model==="string"&&data.model.length<=160&&/^[\w./:-]+$/.test(data.model)&&!data.model.includes(key))onModel(data.model);
+    onUsage({finishReason:finish,...(engineTiming?{engineTiming}:{}),outputTokens:tokenCount(data.usage?.completion_tokens),reasoningTokens:tokenCount(data.usage?.completion_tokens_details?.reasoning_tokens),maxTokens,...(radiance||effort||groq||cerebras?{reasoningEffort:radianceEffort??effort??groqEffort}:{}),inputTokens:tokenCount(data.usage?.prompt_tokens),...(tokenCount(data.usage?.prompt_tokens_details?.cached_tokens)!==null?{cachedInputTokens:tokenCount(data.usage?.prompt_tokens_details?.cached_tokens)}:{})});
+    if(typeof data.model==="string"&&data.model.length<=160&&/^[\w./:-]+$/.test(data.model)&&(!key||!data.model.includes(key)))onModel(data.model);
     if(finish==="length"){
       const partial=agentTools&&typeof message?.content==="string"&&!message?.tool_calls?.length?message.content.trim().slice(0,60000):"";
       if(allowPartialAgent&&provider==="arli"&&partial&&!message?.tool_calls)return {content:partial,toolCalls:[],truncated:true};
@@ -188,6 +200,7 @@ async function generateCloudReply({config, system, history, onDelta=()=>{}, onMo
 
   const decoder = new TextDecoder();
   let buffer = "", result = "",finishReason=null,outputTokens=null,reasoningTokens=null,inputTokens=null,cachedInputTokens=null,sawDone=false,firstOutput=false;
+  let engineTiming=null;
   const assembled=new Map();
   const markOutput=()=>{onProgress();if(!firstOutput){firstOutput=true;onFirstOutput();}};
   const readLine = line => {
@@ -198,9 +211,10 @@ async function generateCloudReply({config, system, history, onDelta=()=>{}, onMo
     let event;
     try {event=JSON.parse(data);}catch{if(agentTools)throw inferenceError("invalid-agent-stream");return;}
     if (event.error){const status=Number(event.error.code)===429?429:undefined;if(status)onResponse({status,headers:quotaHeaders(response.headers),stream:true});throw Object.assign(new Error("Provider rejected the stream"),{upstreamStatus:status});}
-    if(typeof event.model==="string"&&event.model.length<=160&&/^[\w./:-]+$/.test(event.model)&&!event.model.includes(key))onModel(event.model);
+    if(typeof event.model==="string"&&event.model.length<=160&&/^[\w./:-]+$/.test(event.model)&&(!key||!event.model.includes(key)))onModel(event.model);
     finishReason=safeReason(event.choices?.[0]?.finish_reason)??finishReason;
     const usage=event.usage??event.x_groq?.usage;
+    if(radiance)engineTiming=radianceTimings(event.timings)??engineTiming;
     inputTokens=tokenCount(usage?.prompt_tokens)??inputTokens;
     cachedInputTokens=tokenCount(usage?.prompt_tokens_details?.cached_tokens)??cachedInputTokens;
     outputTokens=tokenCount(usage?.completion_tokens)??outputTokens;
@@ -241,7 +255,7 @@ async function generateCloudReply({config, system, history, onDelta=()=>{}, onMo
   }
   buffer+=decoder.decode();
   if (buffer.trim()) readLine(buffer.trim());
-  onUsage({finishReason,outputTokens,reasoningTokens,maxTokens,sawDone,...(effort||groq||cerebras?{reasoningEffort:effort??groqEffort}:{}),inputTokens,...(cachedInputTokens!==null?{cachedInputTokens}:{})});
+  onUsage({finishReason,...(engineTiming?{engineTiming}:{}),outputTokens,reasoningTokens,maxTokens,sawDone,...(radiance||effort||groq||cerebras?{reasoningEffort:radianceEffort??effort??groqEffort}:{}),inputTokens,...(cachedInputTokens!==null?{cachedInputTokens}:{})});
   if(agentTools){
     if(!sawDone&&!finishReason)throw inferenceError("incomplete-stream");
     if(finishReason==="length"){
@@ -259,3 +273,4 @@ async function generateCloudReply({config, system, history, onDelta=()=>{}, onMo
   if(!sawDone&&!finishReason)throw inferenceError("incomplete-stream");
   return result.trim();
 }
+

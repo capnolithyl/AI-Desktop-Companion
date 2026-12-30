@@ -15,18 +15,18 @@ export type CloudProvider="nvidia"|"openrouter"|"gemini"|"groq"|"cerebras"|"arli
 export type ResearchMode="off"|"simple"|"strict";
 export type ResearchEngine="legacy"|"native";
 export type NasSource={url:string;title:string;kind:"preview"|"page"|"notion"|"cached-web";publishedDate:string|null;id?:string;syncedAt?:number;fetchedAt?:number;fromCache?:boolean;coverage?:string};
-export type NasTiming={mode:ResearchMode;totalMs:number;firstTextMs:number|null;modelCalls:number;stages:{stage:string;startMs:number;elapsedMs:number;success:boolean;errorCode?:string}[];inference?:{stage:string;finishReason:string|null;inputTokens?:number|null;cachedInputTokens?:number;outputTokens:number|null;reasoningTokens:number|null;maxTokens:number;reasoningEffort?:string;sawDone?:boolean}[]};
+export type NasTiming={mode:ResearchMode;totalMs:number;firstTextMs:number|null;modelCalls:number;stages:{stage:string;startMs:number;elapsedMs:number;success:boolean;errorCode?:string}[];inference?:{stage:string;finishReason:string|null;inputTokens?:number|null;cachedInputTokens?:number;outputTokens:number|null;reasoningTokens:number|null;maxTokens:number;reasoningEffort?:string;sawDone?:boolean;engineTiming?:{ttftMs?:number;prefillMs?:number;generationMs?:number;totalMs?:number;prefillTokensPerSecond?:number;generationTokensPerSecond?:number}}[]};
 export type NasInference={truncated?:boolean;requestTimeoutMs?:number;firstOutputTimeoutMs?:number;streamIdleTimeoutMs?:number;failedAt?:number;previousAttempts?:NasInference[];dungeonUsed?:boolean;researchTask?:unknown;provider:CloudProvider;requestedModel:string;actualModel:string|null;outcome:"completed"|"failed";upstreamStatus?:number|null;errorCode?:string;sources?:NasSource[];timing?:NasTiming};
 export type NasMessage={id:string;role:"user"|"assistant";content:string;createdAt:number;inference?:NasInference;privateSearchOffered?:boolean};
 export type ProviderEntry={provider:CloudProvider;model:string;models:string[];configured:boolean;credentialSource:"nas"|"environment"|"missing";imageInput:"unsupported";nativeTools:"unverified";baseUrl?:string;customNativeTools?:boolean};
-export type ReasoningEffort="auto"|"none"|"low"|"medium"|"high";
+export type ReasoningEffort="auto"|"none"|"low"|"medium"|"high"|"xhigh";
 export type TokenTotals={calls:number;input:number;output:number;reasoning:number;failed:number;missingInput:number;missingOutput:number};
 export type TokenWindows=Record<"minute"|"hour"|"day"|"utcToday",TokenTotals>;
 export type TokenUsage={observedAt:number;since:number;groups:Record<CloudProvider,{total:TokenWindows;models:Record<string,TokenWindows>;sources:Record<"chat"|"brain-lab"|"memory",TokenTotals>;quota:ProviderQuota}>};
 export type TimingDistribution={count:number;mean:number|null;p50:number|null;p95:number|null;min:number|null;max:number|null};
 export type PerformanceGroup={provider:string;model:string;actualModels:string[];calls:number;failedCalls:number;turns:number;failedTurns:number;metrics:Record<string,TimingDistribution>;daily:{date:string;metrics:Record<string,TimingDistribution>}[]};
 export type PerformanceReport={schema:string;version:number;observedAt:number;since:number;days:number;unit:string;truncated:boolean;coverage:{calls:number;chatTraces:number;brainLabTraces:number};groups:PerformanceGroup[];notes:string[]};
-export type NasModels={arliCompletionTokens?:number;arliTimeoutSeconds?:number;arliFirstOutputSeconds?:number;arliStreamIdleSeconds?:number;inferenceProviderLock?:"arli"|"custom"|null;nativeStreaming?:boolean;provider:CloudProvider;model:string;historyChars:number;cerebrasTier?:"trial"|"paid";reasoningEffort?:ReasoningEffort|null;reasoningOptions?:ReasoningEffort[];providers:ProviderEntry[]};
+export type NasModels={arliCompletionTokens?:number;arliTimeoutSeconds?:number;arliFirstOutputSeconds?:number;arliStreamIdleSeconds?:number;inferenceProviderLock?:"arli"|"custom"|null;localEngine?:"strata"|"radiance";nativeStreaming?:boolean;provider:CloudProvider;model:string;historyChars:number;cerebrasTier?:"trial"|"paid";reasoningEffort?:ReasoningEffort|null;reasoningOptions?:ReasoningEffort[];providers:ProviderEntry[]};
 export type NasModelPatch={arliCompletionTokens?:number;arliTimeoutSeconds?:number;arliFirstOutputSeconds?:number;arliStreamIdleSeconds?:number;baseUrl?:string;customNativeTools?:boolean;nativeStreaming?:boolean;provider:CloudProvider;model?:string;apiKey?:string;clearKey?:boolean;select?:boolean;historyChars?:number;cerebrasTier?:"trial"|"paid";reasoningEffort?:ReasoningEffort};
 export type NasFact={id:number;fact:string;category:string;updatedAt:number};
 export type NasBuild={version:string;commit:string;backendHash:string|null;actualBackendHash:string};
@@ -163,3 +163,4 @@ export class NasClient {
     }finally{reader.releaseLock();}
   }
 }
+

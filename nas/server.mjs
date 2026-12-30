@@ -98,12 +98,12 @@ export function makeServer({store,config,key,musicCatalogFile="/data/music-libra
   const memorySettings=()=>({...hindsight.status(),obsidianOnly,obsidianAvailable});
   const operations=()=>({memoryEngine:memoryMode(),hindsightBackend:hindsight.backend?.()??"legacy",busy:foregroundUnavailable(),memoryBusy:store.learning.isRunning()||!!memoryTask,activeChat:activeChat?{id:activeChat.id,stopping:activeChat.controller.signal.aborted}:null});
   const requestModel=async(args,source="chat")=>{
-    if(models.inferenceProviderLock&&args.config.provider!==models.inferenceProviderLock)throw Object.assign(Error("NAS inference is locked to "+(models.inferenceProviderLock==="custom"?"local Strata":"Arli")),{status:409});
+    if(models.inferenceProviderLock&&args.config.provider!==models.inferenceProviderLock)throw Object.assign(Error("NAS inference is locked to "+(models.inferenceProviderLock==="custom"?"local inference":"Arli")),{status:409});
     if(models.inferenceProviderLock==="custom"){
       const pinned=models.active();
-      if(!args.config.localInference||args.config.baseUrl!==pinned.baseUrl||args.config.model!==pinned.model||args.config.key!==pinned.key)throw Object.assign(Error("Local inference must use the host-pinned endpoint"),{status:409});
+      if(!args.config.localInference||args.config.baseUrl!==pinned.baseUrl||args.config.model!==pinned.model||args.config.key!==pinned.key||args.config.localEngine!==pinned.localEngine)throw Object.assign(Error("Local inference must use the host-pinned endpoint"),{status:409});
     }
-    const timeoutMs=120000;
+    const timeoutMs=args.config.localInference&&args.config.localEngine==="radiance"?300000:120000;
     const progressTimeouts=source==="chat"&&args.config.provider==="arli"?{firstOutputMs:(args.config.arliFirstOutputSeconds??90)*1000,idleMs:(args.config.arliStreamIdleSeconds??60)*1000}:undefined;
     const startedAt=Date.now();let usage=null,failed=true,headersMs=null,firstOutputMs=null,actualModel=null,streamed=null,responseMetadata=null;
     try{
@@ -502,7 +502,7 @@ export function makeServer({store,config,key,musicCatalogFile="/data/music-libra
           return json(res,409,{error:"Obsidian only is unavailable. Check local inference, Foundations, Dungeon files and Web research Off."});
         if(body.privateSearch!==undefined&&typeof body.privateSearch!=="boolean")return json(res,400,{error:"Invalid private search option"});
         if(body.privateSearch===true&&(!foundationLoader||!models.inferenceProviderLock||selected.provider!==models.inferenceProviderLock||mode!=="off"))return json(res,409,{error:"Approved private search requires locked private Foundation mode with Web research Off."});
-        const timeoutMetadata=selected.provider==="arli"?{firstOutputTimeoutMs:(selected.arliFirstOutputSeconds??90)*1000,streamIdleTimeoutMs:(selected.arliStreamIdleSeconds??60)*1000}:{requestTimeoutMs:120000};
+        const timeoutMetadata=selected.provider==="arli"?{firstOutputTimeoutMs:(selected.arliFirstOutputSeconds??90)*1000,streamIdleTimeoutMs:(selected.arliStreamIdleSeconds??60)*1000}:{requestTimeoutMs:selected.localEngine==="radiance"?300000:120000};
         try{foundationPlan(store.db,conversationId,{enabled:!!foundationLoader,provider:selected.provider,localInference:selected.localInference,mode});}catch(e){return json(res,e.status??409,{error:e.message});}
         if(!models.available(selected.provider))return json(res,429,{error:"NAS cloud request budget reached. Try again later or select another provider."});
         const diagnostic=transcript?observeTurn({build:BUILD,selected,mode,requestModel,scrub:value=>{
@@ -685,3 +685,4 @@ export function startServer(env=process.env) {
   return server;
 }
 if (process.argv[1] && pathToFileURL(process.argv[1]).href===import.meta.url) startServer();
+
