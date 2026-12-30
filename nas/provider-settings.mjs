@@ -12,6 +12,7 @@ const modelValid=(provider,model)=>typeof model==="string"&&model.length<=120&&/
   (provider!=="openrouter"||model==="openrouter/free"||model.endsWith(":free"))&&
   (provider!=="gemini"||model.startsWith("gemini-"))&&(provider!=="groq"||GROQ_MODELS.includes(model))&&(provider!=="cerebras"||model==="gpt-oss-120b");
 const effortOptions=(provider,model)=>["groq","cerebras"].includes(provider)?["low","medium","high"]:provider==="nvidia"&&model==="nvidia/nemotron-3-ultra-550b-a55b"?["auto","none","medium","high"]:[];
+const radianceEfforts=["none","low","high","xhigh"];
 const keyValid=key=>typeof key==="string"&&key.length>=12&&key.length<=512&&!/\s/.test(key);
 export function providerSettings({initial,env={},file="",db,now=Date.now,fetchImpl=fetch}){
   const inferenceProviderLock=env.MIKAN_INFERENCE_PROVIDER_LOCK||null;
@@ -19,12 +20,16 @@ export function providerSettings({initial,env={},file="",db,now=Date.now,fetchIm
   // A private custom lock is host-configured, never a browser-selected cloud endpoint.
   // The operator must restrict Tailscale Serve to Beholder and verify its target.
   const localInference=inferenceProviderLock==="custom";
+  const localEngine=localInference?(env.MIKAN_LOCAL_INFERENCE_ENGINE||"strata"):null;
+  if(localInference&&!["strata","radiance"].includes(localEngine))throw Error("Unsupported host local inference engine");
+  const radiance=localEngine==="radiance";
+  const localLabel=radiance?"Radiance":"Strata";
   let localBase="",localModel="",localKey="",localContextWindow=32768;
   if(localInference){
     localBase=customBaseUrl(env.MIKAN_LOCAL_INFERENCE_BASE_URL);
     const u=new URL(localBase);
     if(!u.hostname.endsWith(".ts.net")||u.pathname!=="/v1")throw Error("Local inference requires a trusted Tailscale HTTPS /v1 endpoint");
-    localModel=env.MIKAN_LOCAL_INFERENCE_MODEL||"qwen4-35b-a3b-ud-q4_k_xl";
+    localModel=env.MIKAN_LOCAL_INFERENCE_MODEL||(radiance?"qwen4-35b-a3b-iq4r":"qwen4-35b-a3b-ud-q4_k_xl");
     localKey=env.MIKAN_LOCAL_INFERENCE_API_KEY||"";
     localContextWindow=Number(env.MIKAN_LOCAL_INFERENCE_CONTEXT_TOKENS||32768);
     if(!Number.isSafeInteger(localContextWindow)||localContextWindow<8192||localContextWindow>262144)throw Error("Invalid host local inference context window");
@@ -34,7 +39,7 @@ export function providerSettings({initial,env={},file="",db,now=Date.now,fetchIm
   if(!PROVIDERS.includes(initialProvider))throw Error("Unsupported MIKAN_PROVIDER");
   const defaults={...DEFAULT_MODELS,[initialProvider]:initial?.model??env.MIKAN_MODEL??DEFAULT_MODELS[initialProvider]};
   const inherited=Object.fromEntries(PROVIDERS.map(p=>[p,p==="custom"?"":initial?.provider===p?initial.key:env[KEY_NAMES[p]]||""]));
-  let saved={provider:initialProvider,models:defaults,keys:{},efforts:{groq:"medium",cerebras:"medium",nvidia:"auto"},cerebrasTier:"trial",historyChars:32000,nativeStreaming:true,arliCompletionTokens:16384,arliTimeoutSeconds:300,arliFirstOutputSeconds:90,arliStreamIdleSeconds:60,customBaseUrl:"",customNativeTools:true,customCatalog:[]};
+  let saved={provider:initialProvider,models:defaults,keys:{},efforts:{groq:"medium",cerebras:"medium",nvidia:"auto"},cerebrasTier:"trial",historyChars:32000,nativeStreaming:true,arliCompletionTokens:16384,arliTimeoutSeconds:300,arliFirstOutputSeconds:90,arliStreamIdleSeconds:60,customBaseUrl:"",customNativeTools:true,customCatalog:[],radianceEffort:"none"};
   if(file){
     try{
       const disk=JSON.parse(readFileSync(file,"utf8"));
@@ -45,6 +50,7 @@ export function providerSettings({initial,env={},file="",db,now=Date.now,fetchIm
         if(effortOptions(p,DEFAULT_MODELS[p]).includes(disk.efforts?.[p]))saved.efforts[p]=disk.efforts[p];
       }
       saved.provider=disk.provider;
+      if(radianceEfforts.includes(disk.radianceEffort))saved.radianceEffort=disk.radianceEffort;
       if(disk.customBaseUrl){try{saved.customBaseUrl=customBaseUrl(disk.customBaseUrl);}catch{/* Invalid custom config must not disable other providers. */}}
       if(!saved.customBaseUrl)delete saved.keys.custom;
       if(typeof disk.customNativeTools==="boolean")saved.customNativeTools=disk.customNativeTools;
@@ -114,7 +120,7 @@ export function providerSettings({initial,env={},file="",db,now=Date.now,fetchIm
   const effectiveProvider=()=>inferenceProviderLock??saved.provider;
   function view(){
     const provider=effectiveProvider();
-    return {inferenceProviderLock,provider,model:modelFor(provider),historyChars:saved.historyChars,nativeStreaming:saved.nativeStreaming,arliCompletionTokens:saved.arliCompletionTokens,arliTimeoutSeconds:saved.arliTimeoutSeconds,arliFirstOutputSeconds:saved.arliFirstOutputSeconds,arliStreamIdleSeconds:saved.arliStreamIdleSeconds,cerebrasTier:saved.cerebrasTier,reasoningEffort:effortOptions(provider,saved.models[provider]).includes(saved.efforts[provider])?saved.efforts[provider]:null,reasoningOptions:effortOptions(provider,saved.models[provider]),
+    return {inferenceProviderLock,...(localInference?{localEngine}:{}),provider,model:modelFor(provider),historyChars:saved.historyChars,nativeStreaming:saved.nativeStreaming,arliCompletionTokens:saved.arliCompletionTokens,arliTimeoutSeconds:saved.arliTimeoutSeconds,arliFirstOutputSeconds:saved.arliFirstOutputSeconds,arliStreamIdleSeconds:saved.arliStreamIdleSeconds,cerebrasTier:saved.cerebrasTier,reasoningEffort:radiance?saved.radianceEffort:effortOptions(provider,saved.models[provider]).includes(saved.efforts[provider])?saved.efforts[provider]:null,reasoningOptions:radiance?radianceEfforts:effortOptions(provider,saved.models[provider]),
       providers:PROVIDERS.map(provider=>({provider,model:modelFor(provider),models:models(provider),configured:configured(provider),credentialSource:localInference&&provider==="custom"?"environment":saved.keys[provider]?"nas":configured(provider)?"environment":"missing",imageInput:"unsupported",nativeTools:"unverified",...(provider==="custom"?{baseUrl:localInference?localBase:saved.customBaseUrl,customNativeTools:localInference?true:saved.customNativeTools}:{})}))};
   }
   function active(){const p=effectiveProvider();return configFor(p,modelFor(p));}
@@ -122,7 +128,7 @@ export function providerSettings({initial,env={},file="",db,now=Date.now,fetchIm
     if(!PROVIDERS.includes(p)||!models(p).includes(model))throw invalid("Select an approved configured model");
     if(!configured(p))throw invalid("Configure the selected provider API key in Models & providers.",503);
     if(!modelValid(p,model))throw invalid("Select an approved cloud model.",400);
-    return {provider:p,model,key:credential(p),historyChars:saved.historyChars,nativeStreaming:saved.nativeStreaming,...(p==="arli"?{arliCompletionTokens:saved.arliCompletionTokens,arliTimeoutSeconds:saved.arliTimeoutSeconds,arliFirstOutputSeconds:saved.arliFirstOutputSeconds,arliStreamIdleSeconds:saved.arliStreamIdleSeconds}:{}),...(p==="custom"?{baseUrl:localInference?localBase:saved.customBaseUrl,customNativeTools:localInference?true:saved.customNativeTools,...(localInference?{localInference:true,contextWindow:localContextWindow}:{})}:{}),...(effortOptions(p,model).includes(saved.efforts[p])?{reasoningEffort:saved.efforts[p]}:{})};
+    return {provider:p,model,key:credential(p),historyChars:saved.historyChars,nativeStreaming:saved.nativeStreaming,...(p==="arli"?{arliCompletionTokens:saved.arliCompletionTokens,arliTimeoutSeconds:saved.arliTimeoutSeconds,arliFirstOutputSeconds:saved.arliFirstOutputSeconds,arliStreamIdleSeconds:saved.arliStreamIdleSeconds}:{}),...(p==="custom"?{baseUrl:localInference?localBase:saved.customBaseUrl,customNativeTools:localInference?true:saved.customNativeTools,...(localInference?{localInference:true,localEngine,contextWindow:localContextWindow,...(radiance?{reasoningEffort:saved.radianceEffort}:{})}:{})}:{}),...(effortOptions(p,model).includes(saved.efforts[p])?{reasoningEffort:saved.efforts[p]}:{})};
   }
   // Fixed, independent briefing-only model IDs; never select or change chat.
   function briefingConfig(p,model){
@@ -155,8 +161,13 @@ export function providerSettings({initial,env={},file="",db,now=Date.now,fetchIm
       next.models[p]=patch.model;
     }
     if(patch.reasoningEffort!==undefined){
-      if(!effortOptions(p,next.models[p]).includes(patch.reasoningEffort))throw invalid("Unsupported reasoning effort for this model");
-      next.efforts[p]=patch.reasoningEffort;
+      if(radiance&&p==="custom"){
+        if(!radianceEfforts.includes(patch.reasoningEffort))throw invalid("Unsupported Radiance reasoning effort");
+        next.radianceEffort=patch.reasoningEffort;
+      }else{
+        if(!effortOptions(p,next.models[p]).includes(patch.reasoningEffort))throw invalid("Unsupported reasoning effort for this model");
+        next.efforts[p]=patch.reasoningEffort;
+      }
     }
     if(patch.cerebrasTier!==undefined){
       if(p!=="cerebras"||!["trial","paid"].includes(patch.cerebrasTier))throw invalid("Invalid Cerebras quota tier");
@@ -189,7 +200,7 @@ export function providerSettings({initial,env={},file="",db,now=Date.now,fetchIm
       next.historyChars=patch.historyChars;
     }
     if(patch.select===true){
-      if(inferenceProviderLock&&p!==inferenceProviderLock)throw invalid("NAS inference is locked to "+(localInference?"local Strata":"Arli"),409);
+      if(inferenceProviderLock&&p!==inferenceProviderLock)throw invalid("NAS inference is locked to "+(localInference?"local "+localLabel:"Arli"),409);
       if(!configured(p,next))throw invalid("Configure a key before selecting this provider");
       if(!modelValid(p,next.models[p]))throw invalid("Select an approved cloud model");
       next.provider=p;
@@ -268,3 +279,4 @@ export function boundedHistory(messages,budget){
   while(result[0]?.role==="assistant")result.shift();
   return result;
 }
+

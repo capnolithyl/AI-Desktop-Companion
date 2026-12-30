@@ -90,20 +90,21 @@ export function NasTokenUsage({client,models,compact=false}:{client:NasClient;mo
   return <div className={"nas-token-usage"+(compact?" compact":"")}>{body}</div>;
 }
 export function NasModels({models,client,onChanged,busy}:{models:Models;client:NasClient;onChanged:(models:Models)=>void;busy:boolean}){
+  const localEngine=models.localEngine==="radiance"?"Radiance":"Strata";
   const [notice,setNotice]=useState("");
   const [saving,setSaving]=useState(false);
   const [tab,setTab]=useState<CloudProvider|"usage"|"budgets">(models.provider);
   return <div className="nas-mem-workspace nas-control-stack nas-model-settings">
     {models.inferenceProviderLock==="arli"&&<p role="status">NAS inference locked to Arli. Other provider settings are retained but cannot be selected. Hindsight server routing is configured separately.</p>}
-    {models.inferenceProviderLock==="custom"&&<p role="status">NAS inference locked to local Strata. No automatic cloud fallback. Endpoint and model are configured by the NAS host; Hindsight routing is separate.</p>}
-    <div className="control-page-note"><Cpu size={20}/> Cloud inference runs independently of your PC. Keys are never returned to the browser.</div>
+    {models.inferenceProviderLock==="custom"&&<p role="status">NAS inference locked to local {localEngine}. No automatic cloud fallback. Endpoint and model are configured by the NAS host; Hindsight routing is separate.</p>}
+    <div className="control-page-note"><Cpu size={20}/> {models.inferenceProviderLock==="custom"?"Local inference requires the PC to be running.":"Cloud inference runs independently of your PC."} Keys are never returned to the browser.</div>
     <div className="nas-provider-tabs" role="group" aria-label="Models and provider sections">
-      {models.providers.map(entry=><button key={entry.provider} type="button" aria-pressed={tab===entry.provider} onClick={()=>setTab(entry.provider)}><strong>{names[entry.provider]}</strong><small>{models.provider===entry.provider?"Active":entry.configured?"Configured":"No key"}</small></button>)}
+      {models.providers.map(entry=><button key={entry.provider} type="button" aria-pressed={tab===entry.provider} onClick={()=>setTab(entry.provider)}><strong>{models.inferenceProviderLock==="custom"&&entry.provider==="custom"?localEngine:names[entry.provider]}</strong><small>{models.provider===entry.provider?"Active":entry.configured?"Configured":"No key"}</small></button>)}
       <button type="button" aria-pressed={tab==="usage"} onClick={()=>setTab("usage")}><strong>Usage</strong><small>Token tracker</small></button>
       <button type="button" aria-pressed={tab==="budgets"} onClick={()=>setTab("budgets")}><strong>Budgets</strong><small>Context &amp; limits</small></button>
     </div>
     {tab==="usage"&&<section className="control-form-section"><NasTokenUsage client={client} models={models}/></section>}
-    {models.providers.map(entry=><div key={entry.provider} hidden={tab!==entry.provider} className="nas-provider-pane">{models.inferenceProviderLock==="custom"&&entry.provider==="custom"?<div><strong>Local Strata · Active</strong><p>{entry.model}</p><small>{entry.baseUrl}</small></div>:<ProviderForm entry={entry} cerebrasTier={models.cerebrasTier} selected={models.provider===entry.provider} client={client} onChanged={onChanged} busy={busy}/> }</div>)}
+    {models.providers.map(entry=><div key={entry.provider} hidden={tab!==entry.provider} className="nas-provider-pane">{models.inferenceProviderLock==="custom"&&entry.provider==="custom"?<div><strong>Local {localEngine} · Active</strong><p>{entry.model}</p><small>{entry.baseUrl}</small></div>:<ProviderForm entry={entry} cerebrasTier={models.cerebrasTier} selected={models.provider===entry.provider} client={client} onChanged={onChanged} busy={busy}/> }</div>)}
     {tab==="budgets"&&<section className="control-form-section">
       <label className="setting-field">Recent conversation character budget<select value={models.historyChars} disabled={saving||busy} onChange={async e=>{setSaving(true);setNotice("");try{onChanged(await client.saveModels({provider:models.provider,historyChars:Number(e.target.value)}));}catch(error){setNotice(String(error));}finally{setSaving(false);}}}>{[16000,32000,64000].map(n=><option key={n} value={n}>{n.toLocaleString()} characters</option>)}</select></label>
       <small>This is a history budget, not an exact model token window. Retrieved memories and instructions are additional.</small>
@@ -117,3 +118,4 @@ export function NasModels({models,client,onChanged,busy}:{models:Models;client:N
     </section>}
   </div>;
 }
+
