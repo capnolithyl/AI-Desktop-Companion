@@ -1,5 +1,5 @@
 import {useEffect,useRef,useState} from "react";
-import type {NasClient,NasMessage,NasStatus,PrivateSearchApproval} from "./nas-client";
+import type {NasClient,NasMessage,NasStatus,PrivateSearchApproval,ReasoningEffort} from "./nas-client";
 import {saveNasJson} from "./nas-json-export";
 import {pack,parsePack,runQueue,starters,obsidianBaseline,type Scenario,type ConversationMode} from "./brain-prompts";
 import "./brain-lab.css";
@@ -14,7 +14,7 @@ function captureSummary(data?:Diagnostic){
     a.tool+(a.validationFailed?" (rejected)":" (discarded)"):"Automatic "+a.role+" capture blocked").join(", ")||"No eligible writes";
 }
 type Step={test:string;chat:string;prompt:string;answer?:NasMessage;diagnostics?:Diagnostic;error?:string};
-type Run={version:2;started:string;status:string;conversationMode:ConversationMode;elapsedMs?:number;steps:Step[]};
+type Run={version:2;started:string;status:string;conversationMode:ConversationMode;reasoningEffort:ReasoningEffort|null;privateSearchEnabled:boolean;elapsedMs?:number;steps:Step[]};
 function load(){
   try{return parsePack(localStorage.getItem(storageKey)??JSON.stringify(pack(starters)));}
   catch{return starters;}
@@ -30,6 +30,10 @@ export function NasBrainLab({client,models,busy}:{client:NasClient;models:NasSta
   const [approval,ask]=useState<PrivateSearchApproval|null>(null);
   const [allowSearch,allow]=useState(false);
   const [sharedChat,setSharedChat]=useState(false);
+  const [reasoning,setReasoning]=useState<ReasoningEffort|"current">("current");
+  const reasoningOptions=models.reasoningOptions??[];
+  const selectedReasoning=reasoning!=="current"&&reasoningOptions.includes(reasoning)?reasoning:"current";
+  const currentReasoning=models.reasoningEffort??null;
   const file=useRef<HTMLInputElement>(null);
   const stop=useRef(false),active=useRef("");
   const fail=(error:unknown)=>tell(String(error));
@@ -52,7 +56,7 @@ export function NasBrainLab({client,models,busy}:{client:NasClient;models:NasSta
   async function run(queue:Scenario[]){
     if(running||busy||!queue.length)return;
     const startedAt=performance.now();
-    const result:Run={version:2,started:new Date().toISOString(),status:"running",conversationMode:sharedChat?"shared":"isolated",steps:[]};
+    const result:Run={version:2,started:new Date().toISOString(),status:"running",conversationMode:sharedChat?"shared":"isolated",reasoningEffort:selectedReasoning==="current"?(currentReasoning&&reasoningOptions.includes(currentReasoning)?currentReasoning:null):selectedReasoning,privateSearchEnabled:allowSearch&&!!models.privateSearchAvailable,steps:[]};
     stop.current=false;setRunning(true);tell("");setReport({...result,steps:[]});
     let created=false;
     try{
@@ -68,7 +72,7 @@ export function NasBrainLab({client,models,busy}:{client:NasClient;models:NasSta
         try{
           const messageId=Array.from(crypto.getRandomValues(new Uint8Array(16)),n=>n.toString(16).padStart(2,"0")).join("");
           const answer=await client.chat(chat,prompt,delta=>show(label+(text+=delta)),
-            {messageId,expectedLastMessageId:last,privateSearch:allowSearch&&!!models.privateSearchAvailable},
+            {messageId,expectedLastMessageId:last,privateSearch:result.privateSearchEnabled,...(result.reasoningEffort!==null?{labReasoningEffort:result.reasoningEffort}:{})},
             preview=>show(label+(text=preview)),undefined,ask,{
               started:id=>{active.current=id;if(stop.current)halt();},
               report:value=>{step.diagnostics=value as Diagnostic;}
@@ -93,12 +97,20 @@ export function NasBrainLab({client,models,busy}:{client:NasClient;models:NasSta
   const timings=report?.steps.flatMap(s=>s.answer?.inference?.timing?[s.answer.inference.timing]:[])??[];
   const engineCalls=timings.flatMap(t=>t.inference??[]).filter(t=>typeof t.inputTokens==="number"&&typeof t.cachedInputTokens==="number");
   const input=engineCalls.reduce((sum,t)=>sum+(t.inputTokens??0),0),cached=engineCalls.reduce((sum,t)=>sum+(t.cachedInputTokens??0),0);
+  const reasoningCalls=timings.flatMap(t=>t.inference??[]).filter(t=>typeof t.reasoningTokens==="number");
+  const reasoningTokens=reasoningCalls.reduce((sum,t)=>sum+(t.reasoningTokens??0),0);
   return <div className="nas-mem-workspace nas-control-stack lab-two">
     <section>
       <h2>Brain Lab 2.0</h2>
       <small>{models.provider} · {models.model}</small>
       <p>{sharedChat?"All tests run in one new temporary chat, in order.":"Each test starts a fresh chat. Follow-ups run in order."} {models.memoryEngine==="obsidian"?"Obsidian only · Foundations and approved Markdown.":"Live memory settings apply."} Write attempts are recorded and discarded.</p>
       <label className="lab-mode"><input type="checkbox" checked={sharedChat} disabled={running} onChange={e=>setSharedChat(e.target.checked)}/> Run all tests in the same conversation</label>
+      <label className="lab-mode">Reasoning
+        <select value={selectedReasoning} disabled={running||!reasoningOptions.length} onChange={e=>setReasoning(e.target.value as ReasoningEffort|"current")}>
+          <option value="current">{reasoningOptions.length?`Current setting (${currentReasoning??"provider default"})`:"Not supported"}</option>
+          {reasoningOptions.map(level=><option key={level} value={level}>{level==="none"?"Off":level==="xhigh"?"Extra high":level.charAt(0).toUpperCase()+level.slice(1)}</option>)}
+        </select>
+      </label>
       <div className="lab-actions">
         {models.memoryEngine==="obsidian"&&<>
           <button disabled={busy||running} onClick={()=>void run(obsidianBaseline)}>Run Obsidian baseline ({obsidianBaseline.length})</button>
@@ -134,6 +146,7 @@ export function NasBrainLab({client,models,busy}:{client:NasClient;models:NasSta
     </section>}
     {report&&<section><h3>{report.status} · {report.steps.length} turns</h3>
       <p>{report.conversationMode==="shared"?"Single conversation":"Separate conversations"} · {new Set(report.steps.map(s=>s.chat)).size} chats · {timings.length} timed replies · {(timings.reduce((sum,t)=>sum+t.totalMs,0)/1000).toFixed(2)} s pipeline · {timings.reduce((sum,t)=>sum+t.modelCalls,0)} model calls{input>0?` · ${(100*cached/input).toFixed(1)}% input cached (reported calls)`:""}{report.elapsedMs!==undefined?` · ${(report.elapsedMs/1000).toFixed(2)} s elapsed`:""}</p>
+      <p>Reasoning: {report.reasoningEffort??"provider default"}{reasoningCalls.length?` · ${reasoningTokens} reasoning tokens (reported calls)`:""} · Private search {report.privateSearchEnabled?"offered":"not offered"}</p>
       <p>Reports can contain private prompts, memories and tool results. Export before leaving this page or starting another run.</p>
       <button disabled={running} onClick={()=>download("report",report)}>Export report</button>
       {report.steps.map((s,i)=><details key={i}><summary>{s.test} · {captureSummary(s.diagnostics)}</summary><strong>{s.prompt}</strong>
