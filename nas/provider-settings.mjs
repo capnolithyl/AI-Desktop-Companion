@@ -267,6 +267,14 @@ export function providerSettings({initial,env={},file="",db,now=Date.now,fetchIm
   function cooldown(p){db.prepare("INSERT INTO nas_provider_cooldown(provider,until_ms) VALUES(?,?) ON CONFLICT(provider) DO UPDATE SET until_ms=excluded.until_ms").run(p,now()+300000);}
   return {inferenceProviderLock,view,active,configFor,briefingConfig,save,refreshArliModels,refreshCustomModels,available,reserve,cooldown,quota,quotaError,observe,recordUsage,tokenUsage,diagnostics:()=>PROVIDERS.map(p=>quota(p))};
 }
+// A stopped request remains visible in storage, but is not a pending instruction
+// for a later turn. The server only permits retrying the latest unanswered
+// message, whose cancellation metadata stays in place until retry succeeds.
+export function inferenceHistory(messages){
+  const active=messages.at(-1);
+  return messages.filter(m=>m===active||m.role!=="user"||
+    m.inference?.outcome!=="failed"||m.inference?.errorCode!=="cancelled");
+}
 export function boundedHistory(messages,budget){
   let remaining=budget;
   const result=[];
