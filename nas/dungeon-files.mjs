@@ -107,9 +107,7 @@ export function dungeonByteBudget(value){
 export function createDungeonFileSearch({root=DEFAULT_ROOT,rootNotes=ROOT_NOTES,maxBytes=DEFAULT_BUDGET,secretCheck=()=>false}={}){
   const budget=dungeonByteBudget(maxBytes);
   const safe=s=>!containsCredential(s)&&!secretCheck(s);
-  return (query,signal,{all=false,maxBytes}={})=>{
-    const responseBudget=Number.isSafeInteger(maxBytes)?Math.min(budget,Math.max(0,maxBytes)):budget;
-    if(typeof query!=="string"||!query.trim()||query.length>400||!safe(query))throw Object.assign(Error("Invalid Dungeon query"),{code:"dungeon-invalid-query"});
+  function scan(signal){
     signal?.throwIfAborted();
     let list;
     try{list=candidates(root,rootNotes);}catch(e){throw failure(failureCode(e));}
@@ -127,8 +125,14 @@ export function createDungeonFileSearch({root=DEFAULT_ROOT,rootNotes=ROOT_NOTES,
         notes.push({path:item.path,modifiedAt:note.modifiedAt,content:note.content});
       }catch(e){signal?.throwIfAborted();unavailable++;const code=failureCode(e);unavailableReasons[code]=(unavailableReasons[code]??0)+1;}
     }
+    return {notes,unavailableReasons,unavailable,blocked,eligible:list.length-blocked};
+  }
+  const search=(query,signal,{all=false,maxBytes}={})=>{
+    const responseBudget=Number.isSafeInteger(maxBytes)?Math.min(budget,Math.max(0,maxBytes)):budget;
+    if(typeof query!=="string"||!query.trim()||query.length>400||!safe(query))throw Object.assign(Error("Invalid Dungeon query"),{code:"dungeon-invalid-query"});
+    const {notes,unavailableReasons,unavailable,blocked,eligible}=scan(signal);
     const {ranked,matched}=all?{ranked:notes,matched:notes.length}:rankNotes(notes,query);
-    const result={source:"Dungeon / original Obsidian Markdown",coverage:"whole-files",scope:all?"all":"relevant",eligibleFiles:list.length-blocked,matchedFiles:matched,selectedFiles:ranked.length,omittedForRelevance:matched-ranked.length,returnedFiles:0,omittedFiles:0,unavailableFiles:unavailable,unavailableReasons,blockedFiles:blocked,completeCollection:false,notes:[]};
+    const result={source:"Dungeon / original Obsidian Markdown",coverage:"whole-files",scope:all?"all":"relevant",eligibleFiles:eligible,matchedFiles:matched,selectedFiles:ranked.length,omittedForRelevance:matched-ranked.length,returnedFiles:0,omittedFiles:0,unavailableFiles:unavailable,unavailableReasons,blockedFiles:blocked,completeCollection:false,notes:[]};
     let used=Buffer.byteLength(JSON.stringify(result))+256;
     for(const note of ranked){
       const size=Buffer.byteLength(JSON.stringify(note))+1;
@@ -140,4 +144,20 @@ export function createDungeonFileSearch({root=DEFAULT_ROOT,rootNotes=ROOT_NOTES,
     if(!result.notes.length)result.notice=unavailable?"No complete note returned; some files were unavailable. See unavailableReasons. Do not infer the library is empty.":matched?"No complete eligible note passed relevance/byte limits.":"No relevant eligible notes matched this query. Do not invent content.";
     return result;
   };
+  // Rebuild from the same approved, readable files each turn. Stable ordering and
+  // no timestamps or body text keep the prefix reusable without stale permissions.
+  search.directory=signal=>{
+    const {notes,unavailable}=scan(signal);
+    const paths=[];
+    const directory={paths,omitted:0,unavailable};
+    // Reserve enough bytes for counts; skip oversized entries, never cut a path.
+    let used=Buffer.byteLength(JSON.stringify(directory))+64;
+    for(const note of notes){
+      const size=Buffer.byteLength(JSON.stringify(note.path))+1;
+      if(used+size>8192){directory.omitted++;continue;}
+      paths.push(note.path);used+=size;
+    }
+    return directory;
+  };
+  return search;
 }
