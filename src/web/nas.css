@@ -225,3 +225,5 @@ html:has(.nas-app),body:has(.nas-app),body:has(.nas-gate){background:#211412!imp
 .nas-app .nas-coding-events article,.nas-app .nas-coding-source{background:#281d1c;border:1px solid #654735;border-radius:9px;padding:9px;min-width:0;}
 .nas-app .nas-coding-events pre,.nas-app .nas-coding-source{white-space:pre-wrap;overflow-wrap:anywhere;font:12px/1.5 ui-monospace,monospace;color:#f1d4bd;margin:6px 0;}
 .nas-app .nas-coding-lab details summary{cursor:pointer;color:#f5c59d;overflow-wrap:anywhere;}
+
+.nas-app .nas-coding-budget{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}.nas-app .nas-coding-progress{display:flex;align-items:flex-start;gap:10px;border:1px solid #a66b38;border-radius:9px;padding:12px;margin-block:10px;background:#33251e}.nas-app .nas-coding-pulse{width:9px;height:9px;border-radius:50%;background:#ffb05c;flex:none;margin-top:6px;animation:nas-coding-pulse 1.5s ease-in-out infinite}@keyframes nas-coding-pulse{50%{opacity:.35}}@media(prefers-reduced-motion:reduce){.nas-app .nas-coding-pulse{animation:none}}

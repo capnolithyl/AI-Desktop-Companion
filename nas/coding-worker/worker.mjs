@@ -5,7 +5,7 @@ import {join} from "node:path";
 import {spawn} from "node:child_process";
 import {timingSafeEqual} from "node:crypto";
 import {pathToFileURL} from "node:url";
-import {CODING_LIMITS as L,jobId,artifactFiles,artifactPaths,codingError} from "../coding-contract.mjs";
+import {CODING_LIMITS as L,jobId,artifactFiles,artifactPaths,codingError,codingBudget,CODING_BUDGET,CODING_PROTOCOL} from "../coding-contract.mjs";
 const podman="/usr/bin/podman";
 const safeEnv=()=>Object.fromEntries(["HOME","PATH","USER","LOGNAME","XDG_RUNTIME_DIR","XDG_CONFIG_HOME","XDG_DATA_HOME","DBUS_SESSION_BUS_ADDRESS","LANG"].filter(k=>process.env[k]).map(k=>[k,process.env[k]]));
 export function podmanRun(args,{input="",timeout= L.commandMs,max=24000}={}){
@@ -20,8 +20,9 @@ export function podmanRun(args,{input="",timeout= L.commandMs,max=24000}={}){
     child.stdin.end(input);
   });
 }
-export function containerArgs(name,image){
-  return ["run","--detach","--rm","--name",name,"--label","io.mikan.coding=1","--pull=never","--network=none","--read-only","--read-only-tmpfs=false","--image-volume=ignore","--http-proxy=false","--env-host=false","--pid=private","--ipc=private","--uts=private","--cap-drop=ALL","--security-opt=no-new-privileges","--user=65534:65534","--pids-limit=128","--memory=2g","--memory-swap=2g","--cpus=2","--ulimit=core=0:0","--ulimit=fsize=16777216:16777216","--log-driver=none","--timeout=1080","--tmpfs=/workspace:rw,exec,nosuid,nodev,size=128m,mode=1777","--tmpfs=/tmp:rw,exec,nosuid,nodev,size=512m,mode=1777","--workdir=/workspace","--env=HOME=/tmp","--env=XDG_CACHE_HOME=/tmp/cache","--env=BLOOD_DB=/tmp/blood-db","--entrypoint=/usr/bin/sleep",image,"1080"];
+export function containerArgs(name,image,wallMs=L.wallMs){
+  const timeout=String(Math.ceil(wallMs/1000)+180);
+  return ["run","--detach","--rm","--name",name,"--label","io.mikan.coding=1","--pull=never","--network=none","--read-only","--read-only-tmpfs=false","--image-volume=ignore","--http-proxy=false","--env-host=false","--pid=private","--ipc=private","--uts=private","--cap-drop=ALL","--security-opt=no-new-privileges","--user=65534:65534","--pids-limit=128","--memory=2g","--memory-swap=2g","--cpus=2","--ulimit=core=0:0","--ulimit=fsize=134217728:134217728","--log-driver=none","--timeout="+timeout,"--tmpfs=/workspace:rw,exec,nosuid,nodev,size=128m,mode=1777","--tmpfs=/tmp:rw,exec,nosuid,nodev,size=512m,mode=1777","--workdir=/workspace","--env=HOME=/tmp","--env=XDG_CACHE_HOME=/tmp/cache","--env=BLOOD_DB=/tmp/blood-db","--entrypoint=/usr/bin/sleep",image,timeout];
 }
 // Trusted Python only, on the read-only image. Open every component relative to a directory fd;
 // never follow symlinks or read devices/FIFOs. Bytes are still untrusted until owner review.
@@ -48,6 +49,52 @@ for path in paths:
     finally: os.close(fd)
 print(json.dumps(files,ensure_ascii=False))
 `;
+// Automatic recovery snapshots enumerate bounded, regular UTF-8 files within /workspace.
+// No shell expansion or model-provided discovery code. Never follow symlinks.
+export const autoSnapshotProgram=`
+import os,json,stat,re
+root=os.open("/workspace",os.O_RDONLY|os.O_DIRECTORY|os.O_NOFOLLOW)
+files=[];total=0;omitted=0;visited=0;limited=False
+def scan(fd,prefix="",depth=0):
+    global total,omitted,visited,limited
+    if depth>12:
+        omitted+=1;return
+    with os.scandir(fd) as directory:
+        entries=[]
+        for entry in directory:
+            visited+=1
+            if visited>2048:
+                limited=True;break
+            entries.append(entry.name)
+    for name in sorted(entries):
+        path=prefix+name
+        if not re.fullmatch(r"[a-zA-Z0-9_][a-zA-Z0-9_.-]{0,79}",name) or name in ("node_modules","target","dist") or len(path)>180:
+            continue
+        try:
+            st=os.stat(name,dir_fd=fd,follow_symlinks=False)
+            if stat.S_ISDIR(st.st_mode):
+                child=os.open(name,os.O_RDONLY|os.O_DIRECTORY|os.O_NOFOLLOW,dir_fd=fd)
+                try: scan(child,path+"/",depth+1)
+                finally: os.close(child)
+            elif stat.S_ISREG(st.st_mode):
+                if len(files)>=24 or st.st_size>65536-total:
+                    omitted+=1;continue
+                f=os.open(name,os.O_RDONLY|os.O_NOFOLLOW|os.O_NONBLOCK,dir_fd=fd)
+                try:
+                    if not stat.S_ISREG(os.fstat(f).st_mode): continue
+                    with os.fdopen(os.dup(f),"rb") as stream: data=stream.read(65537-total)
+                    if len(data)>65536-total: omitted+=1;continue
+                    try: content=data.decode("utf-8")
+                    except UnicodeDecodeError: continue
+                    if chr(0) in content: continue
+                    files.append({"path":path,"content":content});total+=len(data)
+                finally: os.close(f)
+        except OSError:
+            omitted+=1
+try: scan(root)
+finally: os.close(root)
+print(json.dumps({"files":files,"omitted":omitted,"limited":limited},ensure_ascii=False))
+`;
 const seedProgram=`
 import os,sys,json
 for f in json.load(sys.stdin):
@@ -61,10 +108,10 @@ export function createWorker({key,image,run=podmanRun,now=Date.now,checkMounts=(
   let job=null;const stopped=new Map();
   const equal=value=>{const a=Buffer.from(value??""),b=Buffer.from("Bearer "+key);return a.length===b.length&&timingSafeEqual(a,b);};
   const remove=async j=>{if(!j)return;j.stopping=true;clearTimeout(j.lease);if(!j.cleanup)j.cleanup=(async()=>{try{const r=await run(["rm","-f","--ignore",j.name],{timeout:15000});ok(r,"Container cleanup failed");if(job===j)job=null;}catch(e){j.cleanup=null;throw e;}})();return j.cleanup;};
-  const lease=j=>{j.lease=setTimeout(()=>void remove(j).catch(()=>{}),L.wallMs+30000);j.lease.unref();};
+  const lease=j=>{j.lease=setTimeout(()=>void remove(j).catch(()=>{}),j.wallMs+30000);j.lease.unref();};
   function requireJob(id){if(!job||job.id!==id||job.stopping)throw codingError("No active matching sandbox",409);return job;}
   async function action(path,body){
-    if(path==="/health")return {ready:true,busy:!!job};
+    if(path==="/health")return {ready:true,busy:!!job,protocol:CODING_PROTOCOL};
     if(!jobId(body?.id))throw codingError("Invalid task ID");
     if(path==="/start"){
       for(const [id,expiry] of stopped)if(expiry<now())stopped.delete(id);
@@ -72,28 +119,34 @@ export function createWorker({key,image,run=podmanRun,now=Date.now,checkMounts=(
       if(job)throw codingError("Sandbox already occupied",409);
       try{checkMounts();}catch{throw codingError("An empty rootless mounts.conf is required",503);}
       const files=body.files?.length?artifactFiles(body.files):[];
-      const j={id:body.id,name:"mikan-coding-"+body.id,started:now(),starting:true,stopping:false,active:false};job=j;lease(j);
+      const {wallMs}=codingBudget({wallMs:body.wallMs});
+      const j={id:body.id,name:"mikan-coding-"+body.id,started:now(),wallMs,starting:true,stopping:false,active:false};job=j;lease(j);
       try{
         const info=ok(await run(["info","--format","{{.Host.Security.Rootless}}"],{timeout:10000}),"Cannot inspect Podman");
         if(info.stdout.trim()!=="true")throw codingError("Rootless Podman required",503);
-        ok(await run(containerArgs(j.name,image),{timeout:30000}),"Could not start isolated container");
+        ok(await run(containerArgs(j.name,image,j.wallMs),{timeout:30000}),"Could not start isolated container");
         if(j.stopping||job!==j){await run(["rm","-f","--ignore",j.name],{timeout:15000});throw codingError("Task stopped",409);}
         if(files.length)ok(await run(["exec","-i",j.name,"/usr/bin/python3","-I","-c",seedProgram],{input:JSON.stringify(files)}),"Could not restore source checkpoint");
         j.starting=false;return {ready:true};
       }catch(e){await remove(j).catch(()=>{});throw e;}
     }
-    if(path==="/stop"){if(stopped.size>=100)stopped.delete(stopped.keys().next().value);stopped.set(body.id,now()+L.wallMs+120000);if(job?.id===body.id)await remove(job);return {stopped:true};}
+    if(path==="/stop"){if(stopped.size>=100)stopped.delete(stopped.keys().next().value);stopped.set(body.id,now()+CODING_BUDGET.maxMinutes*60000+120000);if(job?.id===body.id)await remove(job);return {stopped:true};}
     const j=requireJob(body.id);
     if(j.starting||j.active)throw codingError("Sandbox command already active",409);
     j.active=true;
     try{
       if(path==="/run"){
         if(typeof body.command!=="string"||!body.command.trim()||body.command.length>12000||body.command.includes("\0"))throw codingError("Invalid command");
-        const r=await run(["exec",j.name,"/bin/sh","-c",body.command],{timeout:L.commandMs,max:24000});
+        const r=await run(["exec",j.name,"/bin/bash","-o","pipefail","-c",body.command],{timeout:L.commandMs,max:24000});
         if(r.timedOut){await remove(j);throw codingError("Command timed out; sandbox removed",408);}
         return {exitCode:r.exitCode,stdout:r.stdout.slice(0,L.outputChars),stderr:r.stderr.slice(0,L.outputChars),truncated:r.truncated||r.stdout.length>L.outputChars||r.stderr.length>L.outputChars};
       }
       if(path==="/snapshot"){
+        if(body.paths===undefined){
+          const r=ok(await run(["exec",j.name,"/usr/bin/python3","-I","-c",autoSnapshotProgram],{max:500000,timeout:15000}),"Could not recover source snapshot");
+          const result=JSON.parse(r.stdout);
+          return {files:result.files.length?artifactFiles(result.files):[],omitted:result.omitted,limited:result.limited};
+        }
         const paths=artifactPaths(body.paths);
         const r=ok(await run(["exec","-i",j.name,"/usr/bin/python3","-I","-c",snapshotProgram],{input:JSON.stringify(paths),max:500000,timeout:15000}),"Could not read source snapshot");
         return {files:artifactFiles(JSON.parse(r.stdout))};

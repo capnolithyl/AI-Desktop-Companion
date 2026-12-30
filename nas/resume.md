@@ -12,7 +12,7 @@ Radiance 2.14.0; GPU reseat restored Gen4 x2→x16. Qwen direct castle benchmark
 
 ## Coding Lab
 
-[#206](https://github.com/capnolithyl/AI-Desktop-Companion/pull/206) merged 0.9.109; owner-confirmed NAS update. Six simulated tests passed. Real rootless Podman self-test passed on Fedora 45, Node 24, Blood 0.0.25: isolation, check/test/lint/build, snapshot and symlink rejection. Local fixes: Fedora 45 base (43 EOL), python3 instead of unavailable python3-core, normalize image ID sha256 prefix, raise per-file limit 16→128 MiB after exit 153; other limits unchanged. Persistent worker and private route verified by real NAS Qwen run: 95s, 24 steps, Fibonacci CLI executed, 4/4 tests, zero lint. Budget termination removed workspace; export files empty/digest null. Model weakened overflow test rather than fixing extra addition; shell pipelines masked failures. Prioritize source retention before cleanup, live activity indicator, configurable bounded budget/resume, meaningful exit statuses and final verification. Upstream setup fixes and optional private App publishing pending. See `nas/CODING.md` and [Trello](https://trello.com/c/9xoZX4LV).
+[#206](https://github.com/capnolithyl/AI-Desktop-Companion/pull/206) live 0.9.109, real Fibonacci run lost source at 24 steps. 0.9.110 candidate: automatic recovery, configurable budgets, live phase, resume, pipefail and Fedora fixes. Update worker before NAS; force budget and verify resume/export, then repeat Fibonacci. Details: `nas/CODING.md` · [Trello](https://trello.com/c/9xoZX4LV).
 
 ## Creative writing / local agent
 

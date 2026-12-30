@@ -1,5 +1,5 @@
 import {randomUUID} from "node:crypto";
-import {CODING_LIMITS as L,artifactFiles,artifactPaths,artifactDigest,codingError,jobId} from "./coding-contract.mjs";
+import {CODING_LIMITS as L,artifactFiles,artifactPaths,artifactDigest,codingError,jobId,codingBudget,CODING_BUDGET,CODING_PROTOCOL} from "./coding-contract.mjs";
 import {codingPublisher} from "./coding-publish.mjs";
 const tool=(name,description,properties,required)=>({type:"function",function:{name,description,parameters:{type:"object",properties,required,additionalProperties:false}}});
 const str={type:"string"},paths={type:"array",items:str,minItems:1,maxItems:L.files};
@@ -32,14 +32,46 @@ export function createCodingSandbox({db,worker,publisher=null,requestModel,now=D
   }
   let active=null;
   const event=(j,kind,text,extra={})=>{j.events.push({at:now(),kind,text:cleanText(text,12000),...extra});save(j);};
-  function status(){return {enabled:!!worker,publishRepository:publisher?.repository??null,activeId:active?.job.id??null,limits:{steps:limits.steps,wallMs:limits.wallMs},jobs:list().map(({files,events,...j})=>({...j,fileCount:files.length,eventCount:events.length}))};}
+  function status(){return {enabled:!!worker,publishRepository:publisher?.repository??null,activeId:active?.job.id??null,limits:{steps:limits.steps,wallMs:limits.wallMs,...CODING_BUDGET},jobs:list().map(({files,events,...j})=>({...j,fileCount:files.length,eventCount:events.length}))};}
+  const phase=(j,value)=>{j.phase=value;save(j);};
+  async function autoCheckpoint(j){
+    phase(j,"saving");
+    try{
+      const reply=await worker("/snapshot",{id:j.id});
+      if(!Array.isArray(reply.files)||!Number.isInteger(reply.omitted)||reply.omitted<0||typeof reply.limited!=="boolean")throw codingError("Invalid recovery snapshot");
+      const files=reply.files.length?artifactFiles(reply.files):[];
+      const notice=reply.omitted||reply.limited?"Automatic snapshot is partial (file/size/scan limit or unreadable paths). Review before resuming.":"";
+      if(notice&&j.files.some(f=>!files.some(next=>next.path===f.path))){
+        j.snapshotNotice="Automatic snapshot was partial and omitted previously saved files; previous checkpoint retained.";
+        save(j);return;
+      }
+      const changed=notice!==j.snapshotNotice;
+      j.snapshotNotice=notice;
+      if(files.length){
+        const digest=artifactDigest(files);
+        if(digest!==j.digest){j.files=files;j.digest=digest;event(j,"checkpoint","Automatically saved "+files.length+" source files."+(notice?" "+notice:""));}
+        else if(changed&&notice)event(j,"status",notice);
+      }else if(j.files.length){
+        j.snapshotNotice="No recoverable files found; previous checkpoint retained.";
+      }
+      save(j);
+    }catch{
+      const notice="Automatic source snapshot could not be confirmed; previous checkpoint retained.";
+      if(j.snapshotNotice!==notice)event(j,"error",notice);
+      j.snapshotNotice=notice;save(j);
+    }
+  }
   async function execute(j,config,seed,controller,onDone){
-    const signal=controller.signal;const timer=setTimeout(()=>controller.abort(Error("Task time budget exhausted")),limits.wallMs);timer.unref?.();
+    const signal=controller.signal;let timedOut=false,workspaceStarted=false,startAttempted=false;
+    const timer=setTimeout(()=>{timedOut=true;controller.abort(Error("Task time budget exhausted"));},j.wallMs);timer.unref?.();
     let history=[{role:"user",content:j.task+(seed.length?"\nContinue from checkpoint files: "+seed.map(f=>f.path).join(", "):"")}];
     try{
-      await worker("/start",{id:j.id,files:seed},signal);event(j,"status","Isolated workspace started.");
-      for(let step=0;step<limits.steps;step++){
-        signal.throwIfAborted();j.steps=step+1;save(j);
+      const health=await worker("/health",undefined,signal);
+      if(health.protocol!==CODING_PROTOCOL){j.summary="Coding worker must be updated before starting this experiment.";throw codingError(j.summary,409);}
+      startAttempted=true;
+      await worker("/start",{id:j.id,files:seed,wallMs:j.wallMs},signal);workspaceStarted=true;event(j,"status","Isolated workspace started.");
+      for(let step=0;step<j.stepLimit;step++){
+        signal.throwIfAborted();j.steps=step+1;phase(j,"thinking");
         // Drop only entire assistant/tool exchanges, keeping the task and most recent observations.
         while(history.length>3&&JSON.stringify(history).length>limits.historyChars){
           let end=2;while(history[end]?.role==="tool")end++;
@@ -61,18 +93,19 @@ export function createCodingSandbox({db,worker,publisher=null,requestModel,now=D
             if(finished)throw codingError("Task already submitted");
             if(c.function.name==="run_command"){
               if(typeof args.command!=="string"||!args.command.trim()||args.command.length>12000)throw codingError("Invalid command");
-              event(j,"command",args.command);
+              phase(j,"command");event(j,"command",args.command);
               const r=await worker("/run",{id:j.id,command:args.command},signal);
               if(!Number.isInteger(r.exitCode))throw codingError("Invalid worker response");
               outcome={exitCode:r.exitCode,stdout:cleanText(r.stdout,limits.outputChars),stderr:cleanText(r.stderr,limits.outputChars),truncated:!!r.truncated};
               event(j,"result",JSON.stringify(outcome),{exitCode:r.exitCode});
+              await autoCheckpoint(j);signal.throwIfAborted();
             }else if(c.function.name==="checkpoint"||c.function.name==="finish"){
               const requested=artifactPaths(args.paths);
               if(typeof args.summary!=="string"||!args.summary.trim()||args.summary.length>4000)throw codingError("Summary required");
-              const reply=await worker("/snapshot",{id:j.id,paths:requested},signal);
+              phase(j,"saving");const reply=await worker("/snapshot",{id:j.id,paths:requested},signal);
               const files=artifactFiles(reply.files);
               if(files.length!==requested.length||files.some(f=>!requested.includes(f.path)))throw codingError("Worker returned unexpected files");
-              j.files=files;j.digest=artifactDigest(files);j.summary=args.summary;save(j);
+              j.files=files;j.digest=artifactDigest(files);j.summary=args.summary;j.snapshotNotice="";save(j);
               outcome={saved:files.map(f=>f.path),digest:j.digest};
               event(j,c.function.name,args.summary);
               if(c.function.name==="finish"){j.state="review";finished=true;}
@@ -82,24 +115,35 @@ export function createCodingSandbox({db,worker,publisher=null,requestModel,now=D
         }
         if(finished)break;
       }
-      if(j.state==="running"){j.state="budget";j.summary=j.summary||"Iteration budget exhausted; review saved checkpoint.";}
-    }catch(e){j.state=signal.aborted?"stopped":"failed";j.summary=j.summary|| (signal.aborted?"Task stopped or timed out.":"Coding task failed; review the event log.");event(j,"status",j.state);}
+      if(j.state==="running"){j.state="budget";j.budgetReason="steps";}
+    }catch(e){
+      j.state=timedOut?"budget":signal.aborted?"stopped":"failed";
+      if(timedOut)j.budgetReason="time";
+      j.summary=j.summary|| (timedOut?"Time budget exhausted.":signal.aborted?"Task stopped.":"Coding task failed; review the event log.");
+      event(j,"status",j.state);
+    }
     finally{
       clearTimeout(timer);
+      // Always attempt an independent recovery snapshot before normal cleanup.
+      // Explicit finish retains the exact submitted artifact for review/publication.
+      if(workspaceStarted&&j.state!=="review"&&j.state!=="stopped")await autoCheckpoint(j);
+      if(j.state==="budget")j.summary=(j.budgetReason==="time"?"Time":"Iteration")+" budget exhausted. "+(j.files.length?"Saved source is available to resume.":"No source checkpoint was recovered.")+(j.snapshotNotice?" "+j.snapshotNotice:"");
+      phase(j,"cleanup");
       // A stop uses an independent signal; aborting inference must not abort cleanup.
-      try{await worker("/stop",{id:j.id});event(j,"status","Workspace removed.");}
+      try{if(startAttempted){await worker("/stop",{id:j.id});event(j,"status","Workspace removed.");}}
       catch{event(j,"error","Cleanup not confirmed. Worker lease will expire; inspect workstation.");}
-      save(j);active=null;onDone();
+      j.phase="done";save(j);active=null;onDone();
     }
   }
-  function start({task,resumeId},config,onDone=()=>{}){
+  function start({task,resumeId,steps,wallMs},config,onDone=()=>{}){
     if(!worker)throw codingError("Coding worker is not configured",503);
     if(active)throw codingError("A coding task is active",409);
     if(!config?.localInference||config.localEngine!=="radiance")throw codingError("Coding requires the host-pinned local Radiance model",409);
     if(typeof task!=="string"||!task.trim()||task.length>4000)throw codingError("Enter a task of at most 4000 characters");
     if(db.prepare("SELECT COUNT(*) AS n FROM nas_coding_job").get().n>=50)throw codingError("50 saved tasks reached; delete an old task first",409);
+    const budget=codingBudget({steps,wallMs},limits);
     const seed=resumeId?artifactFiles(get(resumeId).files):[];
-    const j={id:randomUUID(),task:task.trim(),model:config.model,state:"running",steps:0,events:[],files:seed,digest:seed.length?artifactDigest(seed):null,summary:"",createdAt:now(),publishState:"none"};
+    const j={id:randomUUID(),task:task.trim(),model:config.model,state:"running",steps:0,stepLimit:budget.steps,wallMs:budget.wallMs,phase:"starting",snapshotNotice:"",events:[],files:seed,digest:seed.length?artifactDigest(seed):null,summary:"",createdAt:now(),publishState:"none"};
     save(j);const controller=new AbortController();active={job:j,controller};
     active.done=execute(j,config,seed,controller,onDone);
     return {id:j.id};

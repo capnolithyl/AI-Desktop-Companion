@@ -2,12 +2,13 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import {DatabaseSync} from "node:sqlite";
 import {randomUUID,generateKeyPairSync} from "node:crypto";
-import {mkdtempSync,writeFileSync,rmSync} from "node:fs";
+import {mkdtempSync,writeFileSync,rmSync,mkdirSync,symlinkSync} from "node:fs";
 import {tmpdir} from "node:os";
 import {join} from "node:path";
+import {spawnSync} from "node:child_process";
 import {createCodingSandbox,codingWorkerClient} from "../coding-sandbox.mjs";
-import {artifactFiles,artifactDigest} from "../coding-contract.mjs";
-import {createWorker,containerArgs} from "../coding-worker/worker.mjs";
+import {artifactFiles,artifactDigest,codingBudget,CODING_LIMITS} from "../coding-contract.mjs";
+import {createWorker,containerArgs,autoSnapshotProgram} from "../coding-worker/worker.mjs";
 import {codingPublisher} from "../coding-publish.mjs";
 const config={localInference:true,provider:"custom",localEngine:"radiance",model:"test"};
 const files=[{path:"demo/main.blood",content:"fn main() {}"}];
@@ -22,7 +23,7 @@ test("validates snapshots and fixed private origin",()=>{
 });
 test("iterates on failure, saves exact source, resumes, approval only once",async()=>{
   const db=new DatabaseSync(":memory:");let n=0,pubs=0;const operations=[];
-  const lab=createCodingSandbox({db,worker:async(p,b)=>{operations.push([p,b]);return p==="/run"?{exitCode:n===1?1:0,stdout:"test",stderr:""}:p==="/snapshot"?{files}:{};},publisher:{repository:"owner/mikan-coding-sandbox",publish:async()=>{pubs++;return {url:"https://github.com/owner/mikan-coding-sandbox/pull/1"};}},requestModel:async()=>{n++;return [call("run_command",{command:"false"}),call("run_command",{command:"true"}),call("checkpoint",{paths:[files[0].path],summary:"checkpoint"}),call("finish",{paths:[files[0].path],summary:"tested"})][Math.min(n-1,3)];}});
+  const lab=createCodingSandbox({db,worker:async(p,b)=>{operations.push([p,b]);return p==="/health"?{protocol:2}:p==="/run"?{exitCode:n===1?1:0,stdout:"test",stderr:""}:p==="/snapshot"?{files,...(b.paths?{}:{omitted:0,limited:false})}:{};},publisher:{repository:"owner/mikan-coding-sandbox",publish:async()=>{pubs++;return {url:"https://github.com/owner/mikan-coding-sandbox/pull/1"};}},requestModel:async()=>{n++;return [call("run_command",{command:"false"}),call("run_command",{command:"true"}),call("checkpoint",{paths:[files[0].path],summary:"checkpoint"}),call("finish",{paths:[files[0].path],summary:"tested"})][Math.min(n-1,3)];}});
   assert.throws(()=>lab.start({task:"x"},{...config,localInference:false}));
   const {id}=lab.start({task:"make an example"},config);
   assert.throws(()=>lab.start({task:"other"},config));
@@ -37,7 +38,7 @@ test("iterates on failure, saves exact source, resumes, approval only once",asyn
 });
 test("cancellation aborts inference and independently cleans workspace",async()=>{
   const db=new DatabaseSync(":memory:");let started,stops=0;const ready=new Promise(r=>started=r);
-  const lab=createCodingSandbox({db,worker:async(p)=>{if(p==="/stop")stops++;return {};},requestModel:async({signal})=>{started();return new Promise((_,reject)=>signal.addEventListener("abort",()=>reject(signal.reason),{once:true}));}});
+  const lab=createCodingSandbox({db,worker:async(p)=>{if(p==="/stop")stops++;return p==="/health"?{protocol:2}:{};},requestModel:async({signal})=>{started();return new Promise((_,reject)=>signal.addEventListener("abort",()=>reject(signal.reason),{once:true}));}});
   const {id}=lab.start({task:"cancel"},config);await ready;lab.stop(id);await done(lab);
   assert.equal(lab.get(id).state,"stopped");assert.ok(stops>=1);db.close();
 });
@@ -57,7 +58,7 @@ test("worker requires auth and rootless and keeps model command in podman exec",
     await worker.action("/start",{id,files:[]});
     const args=containerArgs("sandbox",image);for(const flag of ["--network=none","--read-only","--cap-drop=ALL","--user=65534:65534","--memory=2g","--pull=never"])assert.ok(args.includes(flag));
     await worker.action("/run",{id,command:"echo hi; touch /tmp/test"});
-    assert.deepEqual(seen.at(-1),["exec","mikan-coding-"+id,"/bin/sh","-c","echo hi; touch /tmp/test"]);
+    assert.deepEqual(seen.at(-1),["exec","mikan-coding-"+id,"/bin/bash","-o","pipefail","-c","echo hi; touch /tmp/test"]);
     await assert.rejects(worker.action("/snapshot",{id,paths:["../secret"]}));
     assert.deepEqual((await worker.action("/snapshot",{id,paths:[files[0].path]})).files,files);
     await worker.action("/stop",{id});await assert.rejects(worker.action("/start",{id,files:[]}));
@@ -77,4 +78,75 @@ test("publisher only writes to a private dedicated repo and creates draft PR",as
     assert.deepEqual(calls[0].body.repositories,["mikan-coding-sandbox"]);
     assert.ok(calls.slice(1).every(c=>c.url.startsWith("https://api.github.com/repos/owner/mikan-coding-sandbox")));
   }finally{rmSync(dir,{recursive:true,force:true});}
+});
+
+test("adjustable budgets are bounded; workspace lease uses requested time",()=>{
+  assert.equal(CODING_LIMITS.steps,48);
+  assert.deepEqual(codingBudget({steps:80,wallMs:25*60000}),{steps:80,wallMs:1500000});
+  for(const bad of [{steps:0},{steps:121},{steps:1.1},{steps:"48"},{wallMs:0},{wallMs:31*60000}])assert.throws(()=>codingBudget(bad));
+  assert.ok(containerArgs("sandbox","sha256:"+"a".repeat(64),25*60000).includes("--timeout=1680"));
+});
+test("budget exhaustion saves source before cleanup and resumes it",async()=>{
+  const db=new DatabaseSync(":memory:");let source=[],n=0;const operations=[];
+  const lab=createCodingSandbox({db,worker:async(p,b)=>{
+    operations.push([p,b]);
+    if(p==="/health")return {protocol:2};
+    if(p==="/start")source=b.files;
+    if(p==="/run"){source=files;return {exitCode:0,stdout:"ok",stderr:""};}
+    if(p==="/snapshot")return {files:source,omitted:0,limited:false};
+    return {};
+  },requestModel:async()=>{n++;return call("run_command",{command:"write source"});}});
+  const {id}=lab.start({task:"example",steps:2,wallMs:120000},config);
+  await done(lab);const job=lab.get(id);
+  assert.equal(n,2);assert.equal(job.state,"budget");assert.equal(job.steps,2);assert.equal(job.stepLimit,2);
+  assert.equal(job.wallMs,120000);assert.deepEqual(job.files,files);assert.equal(job.digest,artifactDigest(files));
+  assert.match(job.summary,/Saved source is available/);
+  assert.deepEqual(operations.slice(-2).map(o=>o[0]),["/snapshot","/stop"]);
+  lab.start({task:"continue",resumeId:id,steps:1,wallMs:120000},config);await done(lab);
+  assert.deepEqual(operations.filter(o=>o[0]==="/start")[1][1].files,files);db.close();
+});
+test("failed final snapshot retains prior automatic checkpoint",async()=>{
+  const db=new DatabaseSync(":memory:");let snapshots=0;
+  const lab=createCodingSandbox({db,worker:async(p)=>p==="/health"?{protocol:2}:p==="/run"?{exitCode:0,stdout:"ok",stderr:""}:p==="/snapshot"?(++snapshots===1?{files,omitted:0,limited:false}:Promise.reject(Error("disconnected"))):{},requestModel:async()=>call("run_command",{command:"write source"})});
+  const {id}=lab.start({task:"example",steps:1},config);await done(lab);
+  const job=lab.get(id);assert.deepEqual(job.files,files);assert.match(job.snapshotNotice,/previous checkpoint retained/);db.close();
+});
+test("automatic Python source collection skips symlinks, binaries, hidden and generated paths",()=>{
+  const dir=mkdtempSync(join(tmpdir(),"coding-auto-"));
+  try{
+    mkdirSync(join(dir,"src"));mkdirSync(join(dir,"target"));mkdirSync(join(dir,".git"));
+    writeFileSync(join(dir,"src","main.blood"),"fn main() {}");
+    writeFileSync(join(dir,"README.md"),"hello");
+    writeFileSync(join(dir,"target","artifact.txt"),"generated");
+    writeFileSync(join(dir,".git","config"),"not source");
+    writeFileSync(join(dir,"binary"),Buffer.from([0,255]));
+    symlinkSync("/etc/passwd",join(dir,"forbidden.txt"));
+    symlinkSync("/etc",join(dir,"outside"));
+    const p=spawnSync("python3",["-I","-c",autoSnapshotProgram.replace('"/workspace"',JSON.stringify(dir))],{encoding:"utf8"});
+    assert.equal(p.status,0,p.stderr);
+    const snapshot=JSON.parse(p.stdout);
+    assert.deepEqual(snapshot.files.map(f=>f.path),["README.md","src/main.blood"]);
+    assert.equal(snapshot.omitted,0);assert.equal(snapshot.limited,false);
+  }finally{rmSync(dir,{recursive:true,force:true});}
+});
+
+test("outdated worker is rejected before opening a workspace",async()=>{
+  const db=new DatabaseSync(":memory:");const calls=[];
+  const lab=createCodingSandbox({db,worker:async p=>{calls.push(p);return {ready:true};},requestModel:async()=>{throw Error("must not call");}});
+  const {id}=lab.start({task:"example"},config);await done(lab);
+  assert.deepEqual(calls,["/health"]);assert.equal(lab.get(id).state,"failed");
+  assert.match(lab.get(id).summary,/worker must be updated/);db.close();
+});
+test("time budget expires inference and retains an independent final snapshot",async t=>{
+  t.mock.timers.enable({apis:["setTimeout"]});
+  const db=new DatabaseSync(":memory:");let ready,stopped=false;const inflight=new Promise(r=>ready=r);
+  const lab=createCodingSandbox({db,worker:async(p)=>p==="/health"?{protocol:2}:p==="/snapshot"?{files,omitted:0,limited:false}:p==="/stop"?(stopped=true,{}):{},requestModel:async({signal})=>{
+    ready();return new Promise((_,reject)=>signal.addEventListener("abort",()=>reject(signal.reason),{once:true}));
+  }});
+  const {id}=lab.start({task:"timeout",steps:120,wallMs:60000},config);await inflight;
+  t.mock.timers.tick(60000);
+  for(let i=0;i<20&&lab.status().activeId;i++)await Promise.resolve();
+  const job=lab.get(id);
+  assert.equal(lab.status().activeId,null);assert.equal(job.state,"budget");assert.equal(job.budgetReason,"time");
+  assert.deepEqual(job.files,files);assert.ok(stopped);db.close();
 });
