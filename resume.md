@@ -21,7 +21,7 @@ Read [AGENTS.md](AGENTS.md) and the checkpoint for the component you are continu
 - Obsidian-first baseline and directory replay complete. Keep Foundations, original approved Markdown, current conversation and paused long-term learning. Compare identical Brain Lab pack after changes; do not sacrifice recall coverage or add keyword routing. [NAS checkpoint](https://github.com/capnolithyl/AI-Desktop-Companion/blob/preview/nas/resume.md).
 - Launcher: v1.23.1 on PR #117; owner confirmed unified All / Apps / Google search works, overlay edge spacing corrected. Build 125 CI passed; build 126 CI and corrected layout validation pending. [Launcher checkpoint](https://github.com/capnolithyl/AI-Desktop-Companion/blob/feature/mikan-launcher-v01/launcher/resume.md).
 - Workshop Ideas needs both the matching Launcher build and the Beholder API. Verify installation and phone sync using the two component checkpoints.
-- Mikan OS: Web Tile 0.1.0 reboot/login verified; owner confirms both 0.3.1 profiles open. Draft PR #8 0.4.0 assigns virtual desktops including edit mode, retains profiles; static/mocked tests pass, placement and two-profile reboot pending. Messenger pending. See private checkpoint.
+- Mikan OS: Web Tile 0.1.0 reboot/login verified; 0.3.1 two profiles and 0.4.0 desktop assignment owner-confirmed. Draft PR #8 0.4.1 555b617 adds separate Personal 2; static/mocked tests pass. Three-profile live test and logout/reboot pending. Messenger pending; see private checkpoint.
 - Keep Phylactery backup and recovery work independent. Use the Trello roadmap for current priorities.
 
 Update the component you worked on. Refresh this index when shared priorities, links or dependencies change.
