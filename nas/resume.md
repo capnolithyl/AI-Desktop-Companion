@@ -6,6 +6,10 @@
 
 Radiance 2.14.0; GPU reseat restored Gen4 x2→x16. Qwen direct castle benchmark ~50→94.95 tok/s, TTFT ~842→306 ms (not controlled). Exclusive fleet with Gemma 4 12B. Qwen preload rejected 14674 MiB vs 14256; flex/host pool increase alone insufficient. Explicit authenticated load with 20 GiB host pool, 2 GiB GPU headroom, 4 GiB expert flex floor succeeds. Enabled user service now disables preload and uses bounded authenticated post-start load; restart verified 83.8s, full 32K, 2.46 GiB free VRAM; reboot pending. #203 0.9.107-nas live, 00d8158 matching hashes; actual Qwen Lab verified. Gemma previously verified on 0.9.106; switch round-trip pending. [#204](https://github.com/capnolithyl/AI-Desktop-Companion/pull/204) 0.9.108 adds read-only selected-model residency from authenticated `/admin/fleet`, sanitized status, 4s visible polling, no load/unload. 22 focused synthetic tests passed; CI/merge/live UI pending. No fallback, Hindsight migration or retrieval redesign.
 
+## Operation Sentinel
+
+[Draft #205](https://github.com/capnolithyl/AI-Desktop-Companion/pull/205): Fedora collector owner-verified including reboot; private authenticated receiver, persistent fault/recovery, local-only tool and browser notices staged. Five SQLite tests passed; CI, release approval, token provisioning and live connectivity pending. See `nas/SENTINEL.md`.
+
 ## Creative writing / local agent
 
 Directed sync #188 verified: 145 active, 262 paused retained; all-workspace sync exceeded the block guard. 
