@@ -132,7 +132,7 @@ export class NasClient {
   library(){return this.json<LibrarySnapshot>("library");}
   memoryAction<T=unknown>(action:string,args:object){return this.json<T>("library",{method:"POST",body:JSON.stringify({action,args})});}
   decidePrivateSearch(request:PrivateSearchApproval,approve:boolean){return this.json<{ok:boolean}>("chat/private-search/decision",{method:"POST",body:JSON.stringify({id:request.id,digest:request.digest,approve}),signal:AbortSignal.timeout(8000)});}
-  async chat(id:string,text:string,onDelta:(text:string)=>void,attempt?:{messageId:string;expectedLastMessageId?:string|null;privateSearch?:boolean},onPreview?:(text:string)=>void,signal?:AbortSignal,onPrivateSearch?:(request:PrivateSearchApproval|null)=>void,lab?:{started:(id:string)=>void;report:(value:unknown)=>void}):Promise<NasMessage>{
+  async chat(id:string,text:string,onDelta:(text:string)=>void,attempt?:{messageId:string;expectedLastMessageId?:string|null;privateSearch?:boolean;labReasoningEffort?:ReasoningEffort},onPreview?:(text:string)=>void,signal?:AbortSignal,onPrivateSearch?:(request:PrivateSearchApproval|null)=>void,lab?:{started:(id:string)=>void;report:(value:unknown)=>void}):Promise<NasMessage>{
     const response=await this.request("chat",{method:"POST",body:JSON.stringify({conversationId:id,text,...attempt,streamNative:!!onPreview}),signal});
     if(!response.body)throw new Error("No response stream");
     const reader=response.body.getReader(),decoder=new TextDecoder();
