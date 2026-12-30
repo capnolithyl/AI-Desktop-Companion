@@ -95,3 +95,54 @@ test("Radiance cancellation propagates without retry or fallback",async()=>{
  }});
  controller.abort();await assert.rejects(promise,{name:"AbortError"});assert.equal(calls,1);
 });
+
+import {companionTurn} from "../companion-agent.mjs";
+
+const clockA=new Date("2026-01-02T12:00:00.000Z");
+const clockB=new Date("2026-01-03T12:00:00.000Z");
+async function captureCompanion({now=clockA,stream=true,selected=config,history=args.history}={}){
+ const captured=[],visible=[];
+ const trace={measure:(_stage,fn)=>fn(),firstText:()=>{},resetFirstText:()=>{},model:()=>{},usage:()=>{}};
+ const result=await companionTurn({
+   store:{},conversationId:"synthetic",question:history.at(-1).content,history,rawHistory:history,
+   memory:{engine:"obsidian",ids:[],auditLines:[],text:""},profile:{systemPrompt:"Synthetic persona",personality:{},communication:{}},
+   selected,mode:"off",reserve:()=>{},canRequest:()=>true,trace,onDelta:v=>visible.push(v),onPreview:v=>visible.push(v),activity:()=>{},
+   now,foundation:{guardian:"Synthetic character instructions",keeper:"Synthetic owner reference"},
+   dungeonFiles:async()=>assert.fail("no actual tools"),runtime:{memoryMode:"obsidian"},streamNative:stream,
+   requestModel:request=>generateReply({...request,fetchImpl:async(_url,opts)=>{
+     captured.push(JSON.parse(opts.body));
+     if(stream){
+       return new Response(new ReadableStream({start(controller){
+         controller.enqueue(new TextEncoder().encode('data: {"choices":[{"delta":{"reasoning_content":"not visible","content":"Answer "}}]}\n\n'));
+         assert.equal(visible.length,0);
+         controller.enqueue(new TextEncoder().encode('data: {"choices":[{"delta":{"content":"here"},"finish_reason":"stop"}]}\n\ndata: [DONE]\n\n'));
+         controller.close();
+       }}),{headers:{"content-type":"text/event-stream"}});
+     }
+     return Response.json({choices:[{finish_reason:"stop",message:{content:"Answer here",reasoning_content:"not visible"}}]});
+   }})
+ });
+ assert.equal(result.answer,"Answer here");assert.deepEqual(visible,["Answer here"]);assert.equal(captured.length,1);
+ return captured[0];
+}
+test("Radiance keeps a stable system prefix, correct engine awareness and fresh trusted clock",async()=>{
+ const a=await captureCompanion({now:clockA}),b=await captureCompanion({now:clockB,history:[...args.history,{role:"assistant",content:"Earlier answer"},{role:"user",content:"Follow-up"}]});
+ const prefix=body=>body.messages[0].content.split("\n\nLIVE CONTEXT FROM THE HOST APPLICATION")[0];
+ assert.equal(prefix(a),prefix(b));assert.match(prefix(a),/Synthetic owner reference/);
+ assert.match(prefix(a),/Local Radiance/);assert.doesNotMatch(prefix(a),/Local Strata/);
+ assert.ok(prefix(a).length>2000);assert.ok(a.messages[0].content.endsWith("status."));
+ assert.match(a.messages[0].content,/2026-01-02T12:00:00.000Z/);assert.match(b.messages[0].content,/2026-01-03T12:00:00.000Z/);
+ assert.doesNotMatch(b.messages[0].content,/2026-01-02T12:00:00.000Z/);
+ assert.deepEqual(a.tools,b.tools);assert.equal(b.messages.filter(m=>m.role==="system").length,1);
+ assert.equal(b.messages.at(-1).content,"Follow-up");
+ const strata=await captureCompanion({selected:{...config,localEngine:"strata"}});
+ assert.match(strata.messages[0].content,/Local Strata/);
+ assert.ok(strata.messages[0].content.indexOf("LIVE CONTEXT")<strata.messages[0].content.indexOf("Synthetic owner reference"));
+});
+test("matched agent request uses identical instructions, history and tools for buffered and streamed transport",async()=>{
+ const streamed=await captureCompanion(),buffered=await captureCompanion({stream:false});
+ assert.equal(streamed.stream,true);assert.equal(buffered.stream,false);
+ const transportNeutral=({stream,stream_options,...body})=>body;
+ assert.deepEqual(transportNeutral(streamed),transportNeutral(buffered));
+ assert.equal(streamed.reasoning_effort,"none");assert.equal(streamed.tool_choice,"auto");
+});
