@@ -517,7 +517,7 @@ export function makeServer({store,config,key,musicCatalogFile="/data/music-libra
         busy=true;lastInteractionAt=Date.now();
         const controller=new AbortController(),signal=controller.signal;
         activeChat={id:randomUUID(),controller};
-        let user,heartbeat,privateSearchGate;const trace=turnTrace(mode);
+        let user,heartbeat,privateSearchGate,retainedPreview="";const trace=turnTrace(mode);
         try {
         // Only drain learning when it shares the foreground provider.
         await trace.measure("memory-yield",()=>interruptMemory(signal,selected.provider));
@@ -544,7 +544,7 @@ export function makeServer({store,config,key,musicCatalogFile="/data/music-libra
             :dungeonProposals.stage(conversationId,drafts);
           const {answer,memory,researched}=await executeNasTurn({store,conversationId,question,selected,mode,promptFile,requestModel:diagnostic?.observe??requestModel,trace,signal,foundationLoader,privateSearch:privateSearchGate?.request,dungeonFiles:!!models.inferenceProviderLock?dungeonFiles:undefined,dungeonPropose:!!models.inferenceProviderLock&&dungeonProposals?propose:undefined,runtime:{memoryMode:memoryMode(),memoryBackend:hindsight.backend?.()??"legacy"},publicAgent:research.engine()==="native",search,read:(url,opts)=>knowledge.cachedRead(url,opts),knowledge,dungeonSearch:!obsidianOnly&&!!models.inferenceProviderLock&&hindsight.backend?.()==="local"?dungeonSearch:undefined,privateMemoryEngine:!!models.inferenceProviderLock&&hindsight.backend?.()==="local"&&memoryMode()==="hindsight"?args=>hindsight.context(args):undefined,memoryEngine:memoryMode()==="hindsight"?args=>hindsight.context(args):undefined,retrievalStrategy:hindsight.config().retrievalStrategy,
             canRequest:(slots=1)=>models.available(selected.provider,slots),reserve:()=>models.reserve(selected.provider),
-            streamNative:body.streamNative===true&&selected.nativeStreaming!==false&&["arli","nvidia","groq","cerebras","custom"].includes(selected.provider),onPreview:part=>sse(res,"preview",{text:part}),onDelta:part=>sse(res,"delta",{text:part}),activity:event=>{if(diagnostic){diagnostic.report.activity.push(event);return;}try{store.learning.recordSearch(conversationId,user.id,event);}catch{console.error("Could not record NAS research activity");}}});
+            streamNative:body.streamNative===true&&selected.nativeStreaming!==false&&["arli","nvidia","groq","cerebras","custom"].includes(selected.provider),onPreview:(part,retainOnStop=false)=>{retainedPreview=retainOnStop?part:"";sse(res,"preview",{text:part});},onDelta:part=>sse(res,"delta",{text:part}),activity:event=>{if(diagnostic){diagnostic.report.activity.push(event);return;}try{store.learning.recordSearch(conversationId,user.id,event);}catch{console.error("Could not record NAS research activity");}}});
           signal.throwIfAborted();
           const saved=store.append(conversationId,"assistant",answer,{provider:selected.provider,requestedModel:selected.model,actualModel:trace.actualModel(),outcome:"completed",...timeoutMetadata,...(previousAttempts.length?{previousAttempts}:{}),...(researched.truncated?{truncated:true}:{}),memoryEngine:researched.foundationUsed?(memory.engine??"foundation-only"):hindsight.config().mode,timing:trace.snapshot(),...(researched.dungeonUsed?{dungeonUsed:true}:{}),...(researched.foundationUsed?{foundationUsed:true}:{}),...(researched.task?{researchTask:researched.task}:{}),...(researched.agentEvidence?.length?{agentEvidence:researched.agentEvidence}:{}),...(researched.sources.length?{sources:researched.sources.map(({content,...source})=>source)}:{})});
           if(retryUser?.inference?.outcome==="failed")store.recordInference(user.id,null);
@@ -583,13 +583,19 @@ export function makeServer({store,config,key,musicCatalogFile="/data/music-libra
           // Do not leak upstream response bodies or credentials to the browser.
           const upstreamStatus=Number.isInteger(error?.upstreamStatus)?error.upstreamStatus:null;
           const errorCode=signal.aborted?"cancelled":typeof error?.code==="string"&&/^[a-zA-Z0-9_-]{1,64}$/.test(error.code)?error.code:null;
-          if(user)store.recordInference(user.id,{provider:selected.provider,requestedModel:selected.model,actualModel:trace.actualModel(),outcome:"failed",upstreamStatus,failedAt:Date.now(),...timeoutMetadata,...(previousAttempts.length?{previousAttempts}:{}),...(errorCode?{errorCode}:{}),timing:trace.snapshot()});
+          const failure={provider:selected.provider,requestedModel:selected.model,actualModel:trace.actualModel(),outcome:"failed",upstreamStatus,failedAt:Date.now(),...timeoutMetadata,...(previousAttempts.length?{previousAttempts}:{}),...(errorCode?{errorCode}:{}),timing:trace.snapshot()};
+          if(user)store.recordInference(user.id,failure);
+          // Retain only guarded Radiance prose published before an explicit stop.
+          // Cleared previews, raw provider deltas and other failures are not saved.
+          const stoppedReply=user&&signal.aborted&&signal.reason?.code==="cancelled"&&retainedPreview.trim()
+            ?store.append(conversationId,"assistant",retainedPreview,{...failure,truncated:true}):null;
           if(diagnostic&&res.headersSent){
             diagnostic.report.failure={upstreamStatus,errorCode,timing:trace.snapshot()};
             sse(res,"lab-report",diagnostic.export());
           }
           console.error("NAS chat failed:",selected.provider,selected.model,upstreamStatus??(typeof error?.code==="string"&&/^[a-zA-Z0-9_-]{1,64}$/.test(error.code)?error.code:"request/stream error"));
-          if (!res.headersSent) json(res,signal.aborted?409:500,{error:signal.aborted?"Reply stopped.":"Could not prepare the conversation"});
+          if(stoppedReply){sse(res,"done",{message:stoppedReply});}
+          else if (!res.headersSent) json(res,signal.aborted?409:500,{error:signal.aborted?"Reply stopped.":"Could not prepare the conversation"});
           else sse(res,"error",{error:replyFailureMessage(selected,errorCode,upstreamStatus,error?.status,timeoutMetadata)});
         } finally {
           if(diagnostic)lab.idle();
