@@ -8,7 +8,7 @@ Radiance 2.14.0; GPU reseat restored Gen4 x2→x16. Qwen direct castle benchmark
 
 ## Operation Sentinel
 
-[#205](https://github.com/capnolithyl/AI-Desktop-Companion/pull/205) merged, owner-confirmed 0.9.108-nas 089c6fd matching hashes. Fedora timer survives reboot. Exact receiver five tests and fixture HTTP passed again, push CI green. Verify private Serve, provision token, live telemetry/tool and isolated UI test pending. `nas/SENTINEL.md`.
+[#205](https://github.com/capnolithyl/AI-Desktop-Companion/pull/205) merged, owner-confirmed 0.9.108-nas 089c6fd matching hashes. Fedora timer survives reboot. Exact receiver five tests and fixture HTTP passed again, push CI green. Owner verified private authenticated live reporting and read_pc_health (6.84s); local healthy 32 GT/s ×16 at 100% load. Isolated browser alert test pending. `nas/SENTINEL.md`.
 
 ## Creative writing / local agent
 
