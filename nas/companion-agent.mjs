@@ -192,7 +192,7 @@ export async function companionTurn({store,conversationId,question,history,rawHi
     const safe=redactCredentials(raw.replace(/\S+$/u,"")).split(selected.key||"\0").join("[credential removed]").trimStart();
     if(!safe||/^[<{]/.test(safe)||safe===preview)return;
     const t=Date.now();if(preview&&t-lastPreviewAt<90)return;
-    lastPreviewAt=t;preview=safe;trace.firstText();onPreview(safe);
+    lastPreviewAt=t;preview=safe;trace.firstText();onPreview(safe,radiancePreview);
   };
   const contextWindow=Number.isSafeInteger(selected.contextWindow)?selected.contextWindow:32768;
   let lastInputTokens=null,lastRequestBytes=0;

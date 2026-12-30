@@ -36,11 +36,14 @@ import {saveNasJson} from "./nas-json-export";
 const portrait=new URL("../../assets/iki/mikan-chat-avatar.webp",import.meta.url).href;
 const referencePortrait=new URL("../../assets/iki/mikan-reference.png",import.meta.url).href;
 const KEY="mikan-nas-key";
+const CHAT_FONT_KEY="mikan-nas-chat-font-size";
+const CHAT_FONT_SIZES=[14,16,18,20,22,24];
+function readChatFontSize(){try{const size=Number(localStorage.getItem(CHAT_FONT_KEY));return CHAT_FONT_SIZES.includes(size)?size:16;}catch{return 16;}}
 const CLIENT_BUILD=__MIKAN_NAS_BUILD__;
 type Page="control"|"chat"|"personality"|"appearance"|"memory"|"history"|"capabilities"|"models"|"performance"|"research"|"knowledge"|"dungeon-proposals"|"brain-lab"|"hindsight"|"updates"|"log";
 const tabs=[
   {id:"personality",label:"Personality",icon:WandSparkles},
-  {id:"appearance",label:"Character",icon:Shirt},
+  {id:"appearance",label:"Appearance",icon:Shirt},
   {id:"memory",label:"Memory & chats",icon:Brain},
   {id:"history",label:"Chat history",icon:History},
   {id:"capabilities",label:"Capabilities",icon:Plug2},
@@ -53,7 +56,7 @@ const tabs=[
   {id:"hindsight",label:"Memory engine & dreaming",icon:Brain},
   {id:"updates",label:"Software Updates",icon:RefreshCw}
 ] as const;
-const controlDescriptions:Record<typeof tabs[number]["id"],string>={personality:"Presets, traits & communication",appearance:"Outfits, avatar & background",memory:"Browse and manage memories",history:"Continue earlier conversations",capabilities:"Available features & connections",models:"Models, API keys & token usage",performance:"Latency & reliability",research:"Search and reading tools",knowledge:"Reference documents & cache","dungeon-proposals":"Review private Markdown drafts","brain-lab":"Replay prompts through live chat",hindsight:"Memory capture & reflection",updates:"Builds, channels & backups"};
+const controlDescriptions:Record<typeof tabs[number]["id"],string>={personality:"Presets, traits & communication",appearance:"Chat text, outfits, avatar & background",memory:"Browse and manage memories",history:"Continue earlier conversations",capabilities:"Available features & connections",models:"Models, API keys & token usage",performance:"Latency & reliability",research:"Search and reading tools",knowledge:"Reference documents & cache","dungeon-proposals":"Review private Markdown drafts","brain-lab":"Replay prompts through live chat",hindsight:"Memory capture & reflection",updates:"Builds, channels & backups"};
 function downloadProfile(profile:CompanionProfile){
   const url=URL.createObjectURL(new Blob([JSON.stringify(exportCompanionProfile(profile),null,2)],{type:"application/json"}));
   const a=document.createElement("a");a.href=url;a.download="mikan-companion-profile.json";document.body.appendChild(a);a.click();a.remove();window.setTimeout(()=>URL.revokeObjectURL(url),1000);
@@ -85,7 +88,7 @@ function Bubble({message,latest,busy,onCopyError}:{message:NasMessage;latest:boo
     <div className="workspace-message-body"><div className="workspace-message-author"><strong>{assistant?"Mikan ♡":"You"}</strong></div>
       <div className="workspace-message-bubble"><svg className="workspace-bubble-tail" viewBox="0 0 18 22" aria-hidden="true"><path d="M18 2 H13 Q11 8 2 8 Q8 12 13 20 H18Z" fill="var(--bubble-tail)"/><path d="M13 2 Q11 8 2 8 Q8 12 13 20" fill="none" stroke="var(--bubble-edge)" strokeWidth="1.2" strokeLinecap="round" strokeLinejoin="round"/></svg>
       <div className="workspace-bubble-content"><ChatMarkdown text={message.content||(pending&&busy?"Thinking…":"")} onOpenLink={openLink}/>{assistant&&message.content.length>=120&&<WorkspacePawSeal/>}</div>
-      <div className="workspace-bubble-footer">{!!message.content&&!pending&&<button type="button" className="nas-message-copy" onClick={()=>void copy()} title={copied?"Copied":"Copy message text"} aria-label={copied?"Message copied":"Copy message text"}>{copied?<Check size={16}/>:<Copy size={16}/>}</button>}{!assistant&&message.privateSearchOffered===true&&<span role="img" aria-label="Public search offered for this message; separate approval required" title="Public search offered for this message; separate approval required" style={{display:"inline-flex",alignItems:"center"}}><Globe size={14} aria-hidden="true"/></span>}<time dateTime={date.toISOString()}>{date.toLocaleTimeString([],{hour:"2-digit",minute:"2-digit"})}</time></div></div>
+      <div className="workspace-bubble-footer">{assistant&&message.inference?.errorCode==="cancelled"&&<span className="nas-interrupted-label">Stopped · partial reply</span>}{!!message.content&&!pending&&<button type="button" className="nas-message-copy" onClick={()=>void copy()} title={copied?"Copied":"Copy message text"} aria-label={copied?"Message copied":"Copy message text"}>{copied?<Check size={16}/>:<Copy size={16}/>}</button>}{!assistant&&message.privateSearchOffered===true&&<span role="img" aria-label="Public search offered for this message; separate approval required" title="Public search offered for this message; separate approval required" style={{display:"inline-flex",alignItems:"center"}}><Globe size={14} aria-hidden="true"/></span>}<time dateTime={date.toISOString()}>{date.toLocaleTimeString([],{hour:"2-digit",minute:"2-digit"})}</time></div></div>
     </div>
   </article>;
 }
@@ -100,6 +103,8 @@ export function NasApp(){
   const [status,setStatus]=useState<NasStatus|null>(null);
   const [profile,setProfile]=useState<CompanionProfile>(DEFAULT_COMPANION_PROFILE);
   const [draft,setDraft]=useState<CompanionProfile>(DEFAULT_COMPANION_PROFILE);
+  const [chatFontSize,setChatFontSize]=useState(readChatFontSize);
+  const changeChatFontSize=(size:number)=>{if(!CHAT_FONT_SIZES.includes(size))return;setChatFontSize(size);try{localStorage.setItem(CHAT_FONT_KEY,String(size));}catch{/* Keep the current preference for this session. */}};
   const [chats,setChats]=useState<NasChat[]>([]);
   const [messages,setMessages]=useState<NasMessage[]>([]);
   const [failedAttempt,setFailedAttempt]=useState<ChatAttempt|null>(null);
@@ -352,7 +357,7 @@ export function NasApp(){
       saved=await client.chat(id,text,delta=>{full+=delta;setMessages(previous=>previous.map(m=>m.id===pending?{...m,content:full}:m));},{messageId,expectedLastMessageId,privateSearch},preview=>{full=preview;setMessages(previous=>previous.map(m=>m.id===pending?{...m,content:full}:m));},controller.signal,setPrivateSearchApproval);
       const reply=saved;
       setMessages(previous=>previous.map(m=>m.id===pending?reply:m));
-      const kind=reactionFromReply(reply.content);if(kind)setReaction({kind,serial:++serial.current,source:"reply"});
+      const kind=reply.inference?.errorCode==="cancelled"?null:reactionFromReply(reply.content);if(kind)setReaction({kind,serial:++serial.current,source:"reply"});
     }catch(error){
       // Never leave a blank or uncommitted assistant bubble after a failed stream.
       setMessages(previous=>previous.filter(m=>m.id!==pending));
@@ -440,7 +445,7 @@ export function NasApp(){
   const stopButton=<button type="button" className="secondary-action" disabled={stopping||status?.activeChat?.stopping} onClick={()=>void stopCurrent()}><Square size={15}/> {stopping||status?.activeChat?.stopping?"Stopping…":"Stop reply"}</button>;
   const retryAttempt=retryChatAttempt(active,busy,failedAttempt,lastMessage);
   return <main className={"companion nas-app "+(page==="chat"?"default-layout-active":"settings-mode settings-standalone")+(mobile?" nas-mobile":"")}
-    style={{"--mikan-font":"Segoe UI, system-ui, sans-serif"} as CSSProperties}>
+    style={{"--mikan-font":"Segoe UI, system-ui, sans-serif","--nas-chat-font-size":`${chatFontSize}px`} as CSSProperties}>
     {page==="chat"?<Shell view={mobileView} onViewChange={openMobileView} sidebarVersion={<button type="button" className={"nas-build-label"+(versionMismatch?" mismatch":"")} onClick={()=>void copyVersion()} title="Copy browser and backend build identity" aria-label="Copy NAS version"><span>v{CLIENT_BUILD.version}<small>{CLIENT_BUILD.commit.slice(0,8)}{versionMismatch?" · build mismatch":""}</small></span>{versionCopied?<Check size={14}/>:<Copy size={14}/>}</button>} avatar={avatar} avatarBackground={profile.avatarBackground} onAvatarContextMenu={event=>{event.preventDefault();setMenu({x:event.clientX,y:event.clientY});}}
       chats={chats} activeConversationId={active} transcriptVersion={messages.length+":"+(messages.at(-1)?.content.length||0)+":"+busy}
       busy={busy} muted ready memoryIssue={!!(activityError||eventError||learning?.failed)} visionActive={false} visionBusy={false}
@@ -483,7 +488,7 @@ export function NasApp(){
           <div className="settings-section-title">Fine-tune her personality</div><PersonalitySliders value={draft.personality} onChange={personality=>setDraft(current=>({...current,personality}))}/>
           <PersonaCommunicationFields value={draft} onChange={patch=>setDraft(current=>({...current,...patch}))}/>
         </>}
-        {page==="appearance"&&<><div className="settings-section-title">Mikan's wardrobe</div>
+        {page==="appearance"&&<><div className="settings-section-title">Chat appearance</div><section className="control-form-section"><label className="setting-field">Chat font size<select value={chatFontSize} onChange={event=>changeChatFontSize(Number(event.target.value))}>{CHAT_FONT_SIZES.map(size=><option key={size} value={size}>{size} px{size===16?" (default)":""}</option>)}</select></label><p style={{fontSize:chatFontSize,lineHeight:1.5}}>A little more room for our conversations. ♡</p><small>Applies immediately to chat and the message box on this device.</small></section><div className="settings-section-title">Mikan's wardrobe</div>
           <section className="control-form-section"><label className="setting-field">Outfit<select value={draft.outfitId??""} onChange={event=>setDraft(current=>({...current,outfitId:event.target.value||null}))}><option value="">{defaultOutfitName}</option>{shippedOutfits.map(item=><option key={item.id} value={item.id}>{item.name}</option>)}</select></label>
           <label className="setting-field">Background<select value={draft.avatarBackground} onChange={event=>setDraft(current=>({...current,avatarBackground:event.target.value as CompanionProfile["avatarBackground"]}))}>{AVATAR_BACKGROUNDS.map(item=><option key={item.id} value={item.id}>{item.label}</option>)}</select></label>
           <label className="setting-field">Avatar display<select value={draft.avatarDisplay} onChange={event=>setDraft(current=>({...current,avatarDisplay:event.target.value as CompanionProfile["avatarDisplay"]}))}><option value="animated">Animated Iki</option><option value="portrait">Portrait</option></select></label>

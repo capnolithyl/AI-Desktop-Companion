@@ -60,6 +60,7 @@ export function DefaultCompanionShell({
   onToggleVision,onVoice,onMute,onExpression,onOutfit,onHide,unavailable,webMode=false,sidebarVersion,activityError
 }:Props){
   const feedRef=useRef<HTMLDivElement>(null);
+  const followTranscript=useRef(true);
   const [copyStatus,setCopyStatus]=useState<{id:string;state:"copying"|"copied"|"failed"}|null>(null);
   const copyBusyRef=useRef(false);
   const [confirmDelete,setConfirmDelete]=useState<string|null>(null);
@@ -158,10 +159,11 @@ export function DefaultCompanionShell({
     }
     if(!next)setExpressionMenuOpen(false);
   };
+  useEffect(()=>{followTranscript.current=true;},[activeConversationId]);
   useEffect(()=>{
     const el=feedRef.current;
-    if(el)el.scrollTop=el.scrollHeight;
-  },[transcriptVersion]);
+    if(el&&followTranscript.current)el.scrollTop=el.scrollHeight;
+  },[transcriptVersion,activeConversationId]);
   return <section className="mikan-workspace" aria-label="Mikan Desktop workspace">
     <header className="workspace-topbar">
       <div className="workspace-brand" onMouseDown={onDrag} title="Drag Mikan">
@@ -250,7 +252,7 @@ export function DefaultCompanionShell({
             <History size={18}/><span>Conversation log</span>
           </button>
         </div>
-        <div className="workspace-transcript" ref={feedRef} role="log" aria-live="polite" aria-relevant="additions text">
+        <div className="workspace-transcript" ref={feedRef} onScroll={event=>{const el=event.currentTarget;followTranscript.current=el.scrollHeight-el.scrollTop-el.clientHeight<32;}} role="log" aria-live="polite" aria-relevant="additions text">
           {transcript}
         </div>
         <div className="workspace-composer">
