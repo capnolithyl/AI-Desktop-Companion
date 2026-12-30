@@ -309,3 +309,36 @@ test("local Obsidian directory is stable navigation metadata before the live clo
  const unavailable=await captureCompanion({directory:()=>{throw Error("synthetic failure");}});
  assert.doesNotMatch(unavailable.messages[0].content,/Approved Dungeon navigation metadata/);
 });
+
+test("Brain Lab reasoning selection is validated, scoped to temporary chats and does not change the active default",{timeout:10000},async()=>{
+ const {openStore}=await import("../storage.mjs"),{makeServer}=await import("../server.mjs");
+ const store=openStore(":memory:"),key="synthetic-nas-test-key-012345678901",owner=store.newConversation();
+ const models=providerSettings({db:store.db,env}),efforts=[];
+ const server=makeServer({store,key,models,foundationLoader:()=>({guardian:"Synthetic persona",keeper:"Synthetic reference",bytes:2}),
+  dungeonFiles:()=>assert.fail("Unexpected tool execution"),generate:async args=>{
+   efforts.push([args.config.reasoningEffort,args.agentEffort]);
+   return {content:"Synthetic answer.",toolCalls:[]};
+  }});
+ await new Promise(r=>server.listen(0,"127.0.0.1",r));
+ const base="http://127.0.0.1:"+server.address().port,headers={Authorization:"Bearer "+key,"Content-Type":"application/json"};
+ const post=(path,body)=>fetch(base+path,{method:"POST",headers,body:JSON.stringify(body)});
+ try{
+  const created=await post("/api/brain-lab/chat",{});assert.equal(created.status,201);
+  const chat=await created.json();
+  let last=null;
+  const turn=(conversationId,level,messageId)=>post("/api/chat",{conversationId,text:"Synthetic question",messageId,expectedLastMessageId:conversationId===chat.id?last:null,streamNative:true,...(level===undefined?{}:{labReasoningEffort:level})});
+  for(const [id,level] of [[owner.id,"high"],[chat.id,"medium"],[chat.id,null]]){
+   const rejected=await turn(id,level,"invalid");assert.equal(rejected.status,400);await rejected.text();
+  }
+  assert.deepEqual(efforts,[]);assert.equal(store.messages(owner.id).length,0);
+  for(const [index,level] of ["low","high","xhigh","none",undefined].entries()){
+   const response=await turn(chat.id,level,"lab-"+index);
+   const stream=await response.text();assert.equal(response.status,200,stream);assert.match(stream,/event: done/);
+   last=JSON.parse(stream.match(/event: done\r?\ndata: ([^\n]+)/)[1]).message.id;
+   assert.equal(models.active().reasoningEffort,"none");
+  }
+  const response=await turn(owner.id,undefined,"owner");
+  assert.match(await response.text(),/event: done/);
+  assert.deepEqual(efforts,["low","high","xhigh","none","none","none"].map(e=>[e,e]));
+ }finally{await new Promise(r=>server.close(r));store.db.close();}
+});
