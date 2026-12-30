@@ -10,6 +10,10 @@ Radiance 2.14.0; GPU reseat restored Gen4 x2→x16. Qwen direct castle benchmark
 
 [#205](https://github.com/capnolithyl/AI-Desktop-Companion/pull/205) live 0.9.108-nas 089c6fd matching hashes; CI green. Owner verified Fedora reboot timer, authenticated reporting, `read_pc_health` (6.84s), local healthy 32 GT/s ×16 at 100%. Receiver 5/5, fixture HTTP and exact-source Chromium 12/12 passed: fault/dedup/dismissal/idle/recovery/staleness, real 15s poll, no inference/production writes. [Test](https://github.com/capnolithyl/AI-Desktop-Companion/blob/test/operation-sentinel-browser/nas/test-sentinel-browser.mjs) · `nas/SENTINEL.md`.
 
+## Coding Lab
+
+[#206](https://github.com/capnolithyl/AI-Desktop-Companion/pull/206) proposed 0.9.109: local Radiance agent, offline rootless Podman on workstation, 24 steps/15 min, checkpoint/resume and cancel, exact-source review/export, optional private experiment-repo GitHub App draft PR only after owner approval. Six focused simulated tests passed; CI/merge pending. Real Blood compiler/Podman self-test, private worker routing, App setup and live model run pending. See `nas/CODING.md` and [Trello](https://trello.com/c/9xoZX4LV).
+
 ## Creative writing / local agent
 
 Directed sync #188 verified: 145 active, 262 paused retained; all-workspace sync exceeded the block guard. 
@@ -20,7 +24,7 @@ Directed sync #188 verified: 145 active, 262 paused retained; all-workspace sync
 
 ## Obsidian first
 
-Dec 29 #198 baseline 192.63s/16 calls, #199 252.38s/22 calls improved recall. #200 isolated 254.17s/23 calls/67.8% cached vs shared 161.97s/16 calls/68.1%; shared missed reads, hallucinated and falsely claimed capture; comparable nine turns 110.91s isolated vs 123.27s shared. Preserve directory and both modes. Owner parks model-specific retrieval tuning unless a reproducible production defect blocks use; preserve full notes and ordinary chat. #201–202 live 0.9.106 matching hashes: per-run reasoning selector and shared native select styling. 0.9.107 Qwen Low isolated 12/12 completed, 23 calls, 87.95s wall/87.53s turn sum, 24.0s prefill, 51.1s generation, 66.95% input cached, 141.4 weighted tok/s. Complete cached Notion chapter confirmed; correction, proposal (one intercepted) and recall generally worked; VRAM follow-up incorrectly claimed no offload. Public web unavailable (private search not enabled); not a matched speed/accuracy comparison. No memory commits, no private reports committed. `nas/companion-agent.mjs`, `nas/dungeon-files.mjs`, [Lab](https://trello.com/c/YPCt3BuU), [Dungeon](https://trello.com/c/reHTeOm2).
+Dec 29 #198 baseline 192.63s/16 calls; #199 252.38s/22 calls; #200 isolated 254.17s/23 calls vs shared 161.97s/16 calls (shared missed reads and falsely claimed capture). Preserve directory, full notes and both modes; park model-specific tuning. #201–202 live 0.9.106: reasoning selector and native select. Qwen 0.9.107 Low isolated 12/12, 23 calls, 87.95s, 66.95% input cached, 141.4 weighted tok/s. Complete Notion chapter, correction, intercepted proposal and recall generally worked; one VRAM offload error. Public search disabled; no memory commits. [Lab](https://trello.com/c/YPCt3BuU), [Dungeon](https://trello.com/c/reHTeOm2).
 
 ## Parked Hindsight work
 
