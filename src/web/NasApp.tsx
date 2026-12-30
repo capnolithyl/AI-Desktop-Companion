@@ -457,7 +457,7 @@ export function NasApp(){
       onOpenCurrentLog={()=>openPage("log")} onOpenMemory={()=>openPage("memory")} onOpenSettings={()=>openPage(mobile?"control":"personality")}
       onOpenSearch={()=>openPage("research")} onToggleVision={()=>{}} onVoice={()=>{}} onMute={()=>{}}
       onExpression={express} onOutfit={()=>openPage("appearance")}
-      modelPicker={<div className="nas-model-controls">{status?.providers?<NasModelPicker entries={status.providers.filter(p=>p.configured&&(!status.inferenceProviderLock||p.provider===status.inferenceProviderLock))} current={{provider:status.provider,model:status.model}} disabled={busy||switching||!!status.busy} onSelect={choice=>void switchModel(modelChoiceKey(choice))} onRefresh={async()=>applyModels(await client.refreshArliModels())}/>:<span>Loading cloud models…</span>}{canStop&&stopButton}{status&&<NasTokenUsage client={client} models={status} compact/>}</div>}
+      modelPicker={<div className="nas-model-controls">{status?.providers?<NasModelPicker residencyClient={status.localEngine==="radiance"?client:undefined} entries={status.providers.filter(p=>p.configured&&(!status.inferenceProviderLock||p.provider===status.inferenceProviderLock))} current={{provider:status.provider,model:status.model}} disabled={busy||switching||!!status.busy} onSelect={choice=>void switchModel(modelChoiceKey(choice))} onRefresh={async()=>applyModels(await client.refreshArliModels())}/>:<span>Loading cloud models…</span>}{canStop&&stopButton}{status&&<NasTokenUsage client={client} models={status} compact/>}</div>}
       transcript={<>{!messages.length&&<div className="workspace-greeting"><PawPrint size={42}/><strong>Ready for a little conversation?</strong><span>Beholder is awake.</span></div>}
         {messages.map(message=><Bubble key={message.id} message={message} latest={message.id===latest} busy={busy} onCopyError={report}/>)}
         {(notice||retryAttempt)&&<div className="workspace-system-feedback nas-reply-feedback" role="status"><Sparkles size={18}/><span>{notice||"Mikan hasn't answered this message yet."}</span>{retryAttempt&&<button type="button" className="nas-reply-retry" disabled={busy||switching} onClick={()=>void runAttempt(retryAttempt)}><RefreshCw size={16}/> Retry</button>}</div>}</>}
@@ -537,4 +537,5 @@ export function NasApp(){
     {menu&&page==="chat"&&<PortraitContextMenu position={menu} items={menuItems} onClose={()=>setMenu(null)}/>}
   </main>;
 }
+
 

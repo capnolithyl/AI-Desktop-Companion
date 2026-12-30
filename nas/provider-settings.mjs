@@ -135,6 +135,31 @@ export function providerSettings({initial,env={},file="",db,now=Date.now,fetchIm
     if(!modelValid(p,model))throw invalid("Select an approved cloud model.",400);
     return {provider:p,model,key:credential(p),historyChars:saved.historyChars,nativeStreaming:saved.nativeStreaming,...(p==="arli"?{arliCompletionTokens:saved.arliCompletionTokens,arliTimeoutSeconds:saved.arliTimeoutSeconds,arliFirstOutputSeconds:saved.arliFirstOutputSeconds,arliStreamIdleSeconds:saved.arliStreamIdleSeconds}:{}),...(p==="custom"?{baseUrl:localInference?localBase:saved.customBaseUrl,customNativeTools:localInference?true:saved.customNativeTools,...(localInference?{localInference:true,localEngine,contextWindow:localContextWindow,...(radiance?{reasoningEffort:saved.radianceEffort}:{})}:{})}:{}),...(effortOptions(p,model).includes(saved.efforts[p])?{reasoningEffort:saved.efforts[p]}:{})};
   }
+  // Read-only fleet observation. Share short-lived, sanitized snapshots across clients.
+  // Never load a model, expose upstream errors, or query a browser-configured URL.
+  const residencyStates={resident:"loaded",loading:"loading",restoring:"loading",cold:"unloaded",parked:"unloaded",failed:"failed"};
+  let fleetSnapshot=null,fleetPending=null;
+  async function readFleet(){
+    let response;
+    try{
+      response=await fetchImpl(new URL("/admin/fleet",localBase).href,{method:"GET",headers:{Accept:"application/json",...(localKey?{Authorization:"Bearer "+localKey}:{})},redirect:"error",signal:AbortSignal.timeout(2500)});
+    }catch{return {states:new Map(),fallback:"unreachable"};}
+    if(!response.ok){await response.body?.cancel().catch(()=>{});return {states:new Map(),fallback:[502,503,504].includes(response.status)?"unreachable":"unknown"};}
+    try{
+      const result=await response.json();
+      if(!Array.isArray(result?.models))return {states:new Map(),fallback:"unknown"};
+      return {states:new Map(result.models.filter(m=>localModels.includes(m?.id)).map(m=>[m.id,Object.hasOwn(residencyStates,m.state)?residencyStates[m.state]:"unknown"])),fallback:"unknown"};
+    }catch{return {states:new Map(),fallback:"unknown"};}
+  }
+  async function modelResidency(){
+    const provider=effectiveProvider(),model=modelFor(provider);
+    if(!radiance)return {provider,model,state:"unknown"};
+    if(!fleetSnapshot||now()-fleetSnapshot.at>=2000){
+      if(!fleetPending)fleetPending=readFleet().then(snapshot=>fleetSnapshot={...snapshot,at:now()}).finally(()=>{fleetPending=null;});
+      await fleetPending;
+    }
+    return {provider,model,state:fleetSnapshot.states.get(model)??fleetSnapshot.fallback};
+  }
   // Fixed, independent briefing-only model IDs; never select or change chat.
   function briefingConfig(p,model){
     const approved={nvidia:"nvidia/nemotron-3-ultra-550b-a55b",groq:"openai/gpt-oss-20b",openrouter:"openrouter/free"};
@@ -274,7 +299,7 @@ export function providerSettings({initial,env={},file="",db,now=Date.now,fetchIm
     db.prepare("INSERT INTO nas_provider_requests(provider,started_at) VALUES(?,?)").run(p,t);
   }
   function cooldown(p){db.prepare("INSERT INTO nas_provider_cooldown(provider,until_ms) VALUES(?,?) ON CONFLICT(provider) DO UPDATE SET until_ms=excluded.until_ms").run(p,now()+300000);}
-  return {inferenceProviderLock,view,active,configFor,briefingConfig,save,refreshArliModels,refreshCustomModels,available,reserve,cooldown,quota,quotaError,observe,recordUsage,tokenUsage,diagnostics:()=>PROVIDERS.map(p=>quota(p))};
+  return {inferenceProviderLock,view,active,configFor,modelResidency,briefingConfig,save,refreshArliModels,refreshCustomModels,available,reserve,cooldown,quota,quotaError,observe,recordUsage,tokenUsage,diagnostics:()=>PROVIDERS.map(p=>quota(p))};
 }
 // A stopped request remains visible in storage, but is not a pending instruction
 // for a later turn. The server only permits retrying the latest unanswered
@@ -296,4 +321,5 @@ export function boundedHistory(messages,budget){
   while(result[0]?.role==="assistant")result.shift();
   return result;
 }
+
 

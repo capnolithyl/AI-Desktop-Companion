@@ -406,3 +406,36 @@ test("authenticated HTTP model switch keeps history and refuses switching during
   assert.equal(rows[1].inference.requestedModel,gemma);assert.equal(rows[3].inference.requestedModel,qwen);
  }finally{release();await new Promise(r=>server.close(r));store.db.close();}
 });
+
+test("Radiance residency is an authenticated read-only sanitized fleet observation",{timeout:10000},async()=>{
+ const {openStore}=await import("../storage.mjs"),{makeServer}=await import("../server.mjs");
+ const store=openStore(":memory:"),key="synthetic-nas-test-key-012345678901",upstreamKey="synthetic-fleet-key",gemma="gemma-4-12b-it",qwen=config.model;
+ let clock=10000,calls=0,raw="resident",responseCode=200,networkError=false,malformed=false;
+ const models=providerSettings({db:store.db,now:()=>clock,env:{...env,MIKAN_LOCAL_INFERENCE_MODEL:gemma,MIKAN_LOCAL_INFERENCE_MODELS:qwen,MIKAN_LOCAL_INFERENCE_API_KEY:upstreamKey},fetchImpl:async(url,opts)=>{
+  calls++;
+  assert.equal(url,"https://test.example.ts.net/admin/fleet");
+  assert.equal(opts.method,"GET");assert.equal(opts.redirect,"error");assert.equal(opts.headers.Authorization,"Bearer "+upstreamKey);assert.ok(opts.signal);
+  if(networkError)throw Error("synthetic private upstream failure");
+  return new Response(JSON.stringify(malformed?{unexpected:true}:{models:[{id:gemma,state:raw,file:"private-file",error:"private-error"},{id:qwen,state:"cold"}],cards:[{secret:upstreamKey}]}),{status:responseCode});
+ }});
+ const server=makeServer({store,key,models});
+ await new Promise(r=>server.listen(0,"127.0.0.1",r));
+ const url="http://127.0.0.1:"+server.address().port+"/api/model-residency",headers={Authorization:"Bearer "+key};
+ const read=async()=>{const r=await fetch(url,{headers});assert.equal(r.status,200);return r.json();};
+ try{
+  assert.equal((await fetch(url)).status,401);assert.equal(calls,0);
+  assert.deepEqual(await Promise.all([read(),read()]),[{provider:"custom",model:gemma,state:"loaded"},{provider:"custom",model:gemma,state:"loaded"}]);assert.equal(calls,1);
+  models.save({provider:"custom",model:qwen,select:true});assert.deepEqual(await read(),{provider:"custom",model:qwen,state:"unloaded"});assert.equal(calls,1);
+  models.save({provider:"custom",model:gemma,select:true});
+  for(const [value,state] of [["loading","loading"],["restoring","loading"],["parked","unloaded"],["cold","unloaded"],["failed","failed"],["unexpected","unknown"]]){
+   raw=value;clock+=2001;assert.deepEqual(await read(),{provider:"custom",model:gemma,state});
+  }
+  for(const [code,state] of [[401,"unknown"],[404,"unknown"],[503,"unreachable"]]){
+   responseCode=code;clock+=2001;assert.equal((await read()).state,state);
+  }
+  responseCode=200;malformed=true;clock+=2001;assert.equal((await read()).state,"unknown");
+  networkError=true;clock+=2001;assert.equal((await read()).state,"unreachable");
+  const strata=providerSettings({db:store.db,env:{...env,MIKAN_LOCAL_INFERENCE_ENGINE:"strata"},fetchImpl:()=>assert.fail("Non-Radiance must not contact fleet")});
+  assert.deepEqual(await strata.modelResidency(),{provider:"custom",model:"qwen4-35b-a3b-ud-q4_k_xl",state:"unknown"});
+ }finally{await new Promise(r=>server.close(r));store.db.close();}
+});

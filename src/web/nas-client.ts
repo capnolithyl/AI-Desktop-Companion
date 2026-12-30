@@ -36,6 +36,8 @@ export type UpdateAction="check"|"install"|"switch-stable"|"switch-preview";
 export type UpdateRecord={channel?:UpdateChannel;phase:UpdatePhase;installed:string|null;available:string|null;at:number};
 export type NasUpdateStatus={build:NasBuild;pending:UpdateAction|null;host:(UpdateRecord&{checkedAt:number|null;lastBackup:number|null;history:UpdateRecord[]})|null};
 export type NasOperations={busy:boolean;memoryEngine?:"sqlite"|"hindsight"|"obsidian";hindsightBackend?:"legacy"|"local";memoryBusy?:boolean;activeChat?:{id:string;stopping:boolean}|null};
+export type ModelResidencyState="loaded"|"loading"|"unloaded"|"failed"|"unreachable"|"unknown";
+export type NasModelResidency={provider:CloudProvider;model:string;state:ModelResidencyState};
 export type NasStatus=NasModels&NasOperations&{build?:NasBuild;privateSearchAvailable?:boolean};
 export type PrivateSearchApproval={id:string;digest:string;query:string;destination:string;expiresAt:number};
 export type FailureDiagnostic={kind:string;httpStatus?:number|null;code?:string|null;elapsedMs?:number;timeoutMs?:number;headersMs?:number;firstOutputMs?:number;inputChars?:number|null;attempt?:number;quotaHeaders?:Record<string,string>};
@@ -112,6 +114,7 @@ export class NasClient {
   refreshArliModels(){return this.json<NasModels>("models/arli",{signal:AbortSignal.timeout(20000)});}
   saveModels(patch:NasModelPatch){return this.json<NasModels>("models",{method:"PUT",body:JSON.stringify(patch)});}
   status(){return this.json<NasStatus>("status",{signal:AbortSignal.timeout(8000)});}
+  modelResidency(signal:AbortSignal){return this.json<NasModelResidency>("model-residency",{signal});}
   operations(){return this.json<NasOperations>("operations",{signal:AbortSignal.timeout(5000)});}
   stopChat(id:string){return this.json<NasOperations>("chat/stop",{method:"POST",body:JSON.stringify({id}),signal:AbortSignal.timeout(8000)});}
   async profile(){return importCompanionProfile(await this.json<unknown>("profile"));}
@@ -163,4 +166,5 @@ export class NasClient {
     }finally{reader.releaseLock();}
   }
 }
+
 
