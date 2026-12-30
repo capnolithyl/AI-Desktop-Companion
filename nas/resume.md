@@ -12,7 +12,7 @@ Radiance 2.14.0; GPU reseat restored Gen4 x2→x16. Qwen direct castle benchmark
 
 ## Coding Lab
 
-[#206](https://github.com/capnolithyl/AI-Desktop-Companion/pull/206) proposed 0.9.109: local Radiance agent, offline rootless Podman on workstation, 24 steps/15 min, checkpoint/resume and cancel, exact-source review/export, optional private experiment-repo GitHub App draft PR only after owner approval. Six focused simulated tests passed; CI/merge pending. Real Blood compiler/Podman self-test, private worker routing, App setup and live model run pending. See `nas/CODING.md` and [Trello](https://trello.com/c/9xoZX4LV).
+[#206](https://github.com/capnolithyl/AI-Desktop-Companion/pull/206) merged 0.9.109; owner-confirmed NAS update. Six simulated tests passed. Real rootless Podman self-test passed on Fedora 45, Node 24, Blood 0.0.25: isolation, check/test/lint/build, snapshot and symlink rejection. Local fixes: Fedora 45 base (43 EOL), python3 instead of unavailable python3-core, normalize image ID sha256 prefix, raise per-file limit 16→128 MiB after exit 153; other limits unchanged. Worker installation owner-reported, listener verification pending. Next: private Tailscale routing, NAS configuration, real model task, optional dedicated private App publishing. Commit verified setup fixes upstream. See `nas/CODING.md` and [Trello](https://trello.com/c/9xoZX4LV).
 
 ## Creative writing / local agent
 
