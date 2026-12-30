@@ -262,3 +262,27 @@ test("per-turn evidence budget keeps Dungeon notes whole and reports omissions",
     assert.equal(empty.omittedFiles,2);
   }finally{rmSync(root,{recursive:true,force:true});}
 });
+
+ test("directory is bounded, stable across body edits, fresh on revocation, and shares note exclusions",()=>{
+  const root=mkdtempSync(join(tmpdir(),"mikan-directory-"));
+  try{
+    writeFileSync(join(root,"Hardware.md"),"# Hardware\nSYNTHETIC_BODY");
+    writeFileSync(join(root,"Private.md"),"---\nretrieval: never\n---\nhidden");
+    writeFileSync(join(root,"Credential.md"),"SECRET_SENTINEL");
+    symlinkSync(join(root,"Hardware.md"),join(root,"Link.md"));
+    const read=createDungeonFileSearch({root,rootNotes:{},secretCheck:s=>s.includes("SECRET_SENTINEL")});
+    const before=read.directory();
+    assert.deepEqual(before,{paths:["Shared/Hardware.md"],omitted:0,unavailable:0});
+    writeFileSync(join(root,"Hardware.md"),"# Changed\nDifferent body");
+    assert.deepEqual(read.directory(),before);
+    writeFileSync(join(root,"Hardware.md"),"---\nstatus: revoked\n---\n# Gone");
+    assert.deepEqual(read.directory().paths,[]);
+    for(let i=0;i<180;i++)writeFileSync(join(root,"Note-"+i+"-"+("x".repeat(80))+".md"),"# Test");
+    const bounded=read.directory();
+    assert.ok(bounded.omitted>0);
+    assert.equal(bounded.paths.length+bounded.omitted,180);
+    assert.ok(Buffer.byteLength(JSON.stringify(bounded))<=8192);
+    const controller=new AbortController();controller.abort();
+    assert.throws(()=>read.directory(controller.signal),{name:"AbortError"});
+  }finally{rmSync(root,{recursive:true,force:true});}
+});
