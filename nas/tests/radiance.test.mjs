@@ -122,7 +122,7 @@ async function captureCompanion({now=clockA,stream=true,selected=config,history=
      return Response.json({choices:[{finish_reason:"stop",message:{content:"Answer here",reasoning_content:"not visible"}}]});
    }})
  });
- assert.equal(result.answer,"Answer here");assert.deepEqual(visible,["Answer here"]);assert.equal(captured.length,1);
+ assert.equal(result.answer,"Answer here");assert.deepEqual(visible,stream&&selected.localEngine==="radiance"&&(selected.reasoningEffort??"none")==="none"?["Answer ","Answer here"]:["Answer here"]);assert.equal(captured.length,1);
  return captured[0];
 }
 test("Radiance keeps a stable system prefix, correct engine awareness and fresh trusted clock",async()=>{
@@ -163,4 +163,95 @@ test("cancelled historical requests are excluded before history budgeting and se
  assert.equal(retryHistory.filter(m=>m.content===cancelled.content).length,1);
  const otherFailure={role:"user",content:"Failed for another reason",inference:{outcome:"failed",errorCode:"timeout"}};
  assert.ok(inferenceHistory([otherFailure,current]).includes(otherFailure));
+});
+
+const packet=(delta,finish_reason)=>"data: "+JSON.stringify({choices:[{delta,...(finish_reason?{finish_reason}:{})}]})+"\n\n";
+const sseResponse=(...events)=>new Response(events.join("")+"data: [DONE]\n\n",{headers:{"content-type":"text/event-stream"}});
+function previewAgent({selected=config,signal,fetchImpl,onPreview,overrides={}}){
+  const history=args.history;
+  const trace={measure:(_stage,fn)=>fn(),firstText:()=>{},resetFirstText:()=>{},model:()=>{},usage:()=>{}};
+  return companionTurn({store:{},conversationId:"synthetic",question:history.at(-1).content,history,rawHistory:history,
+    memory:{engine:"obsidian",ids:[],auditLines:[],text:""},profile:{systemPrompt:"Synthetic persona",personality:{},communication:{}},
+    selected,mode:"off",reserve:()=>{},canRequest:()=>true,trace,onDelta:()=>assert.fail("expected snapshot"),
+    onPreview,activity:()=>{},signal,now:clockA,foundation:{guardian:"Synthetic character",keeper:"Synthetic owner"},
+    dungeonFiles:()=>assert.fail("unexpected tool"),runtime:{memoryMode:"obsidian"},streamNative:true,
+    requestModel:request=>generateReply({...request,fetchImpl}),...overrides});
+}
+test("Radiance publishes prose before upstream completion and replaces it with the validated final answer",{timeout:3000},async()=>{
+  let upstream,resolvePreview;const first=new Promise(r=>resolvePreview=r),visible=[];
+  const running=previewAgent({onPreview:v=>{visible.push(v);resolvePreview();},fetchImpl:async()=>{
+    return new Response(new ReadableStream({start(c){
+      upstream=c;
+      c.enqueue(new TextEncoder().encode(packet({reasoning_content:"private reasoning",reasoning:"private reasoning",content:"First words "})));
+    }}),{headers:{"content-type":"text/event-stream"}});
+  }});
+  await Promise.race([first,running.then(()=>assert.fail("completed before preview"))]);
+  assert.deepEqual(visible,["First words "]);
+  upstream.enqueue(new TextEncoder().encode(packet({content:"finish."},"stop")+"data: [DONE]\n\n"));
+  upstream.close();
+  const result=await running;assert.equal(result.answer,"First words finish.");
+  assert.equal(visible.at(-1),result.answer);assert.ok(!visible.join("").includes("private reasoning"));
+});
+test("native tool transition clears provisional prose before validated execution and never previews tool arguments",async()=>{
+  const visible=[];let calls=0,reads=0;
+  const result=await previewAgent({onPreview:v=>visible.push(v),overrides:{dungeonFiles:async(query)=>{
+    reads++;assert.equal(query,"synthetic-private-query");assert.equal(visible.at(-1),"");
+    return {returnedFiles:0,omittedFiles:0,unavailableFiles:0,files:[]};
+  }},fetchImpl:async(_url,opts)=>{
+    if(++calls===1)return sseResponse(
+      packet({content:"Let me check "}),
+      packet({tool_calls:[{index:0,id:"read1",type:"function",function:{name:"read_dungeon",arguments:'{"query":'}}]}),
+      packet({tool_calls:[{index:0,function:{arguments:'"synthetic-private-query"}'}}]}),packet({},"tool_calls"));
+    assert.equal(JSON.parse(opts.body).messages.at(-1).tool_call_id,"read1");
+    return sseResponse(packet({content:"Final answer "}),packet({content:"here."},"stop"));
+  }});
+  assert.equal(reads,1);assert.equal(calls,2);assert.equal(result.answer,"Final answer here.");
+  assert.deepEqual(visible,["Let me check ","","Final answer ","Final answer here."]);
+  assert.ok(!visible.join("").includes("synthetic-private-query"));
+});
+test("Radiance blocks serialized markup from previews and rejects leading tagged reasoning",async()=>{
+  let calls=0;const visible=[];
+  const result=await previewAgent({onPreview:v=>visible.push(v),fetchImpl:async()=>{
+    if(++calls===1)return sseResponse(packet({content:"<thi"}),packet({content:"nk>hidden reasoning</think>"}),packet({content:"Final prose."},"stop"));
+    return sseResponse(packet({content:"Recovered prose."},"stop"));
+  }});
+  assert.equal(calls,2);assert.equal(result.answer,"Recovered prose.");assert.deepEqual(visible,["Recovered prose."]);
+});
+test("Radiance does not preview unfinished credentials or unvalidated structural suffixes",async()=>{
+  const visible=[],secret="synthetic-exact-api-secret",fake="sk-"+"A".repeat(26);
+  const result=await previewAgent({selected:{...config,key:secret},onPreview:v=>visible.push(v),fetchImpl:async()=>
+    sseResponse(packet({content:"Safe text "+fake.slice(0,12)}),packet({content:fake.slice(12)+" "+secret+" "}),packet({content:'{"code":"example"}'},"stop"))});
+  assert.equal(visible[0],"Safe text ");
+  assert.ok(visible.slice(0,-1).every(v=>!v.includes(fake)&&!v.includes(secret)&&!v.includes('{"code"')));
+  assert.equal(result.answer,'Safe text [credential removed] [credential removed] {"code":"example"}');
+  assert.equal(visible.at(-1),result.answer);
+});
+test("Radiance reasoning modes remain final-only",async()=>{
+  await captureCompanion({selected:{...config,reasoningEffort:"low"}});
+});
+test("cancelling Radiance after a visible preview stops the stream without a final reply or second call",{timeout:3000},async()=>{
+  const controller=new AbortController(),visible=[];let calls=0;
+  const running=previewAgent({signal:controller.signal,onPreview:v=>{visible.push(v);controller.abort();},fetchImpl:async(_url,opts)=>{
+    calls++;
+    return new Response(new ReadableStream({start(c){
+      opts.signal.addEventListener("abort",()=>c.error(opts.signal.reason),{once:true});
+      c.enqueue(new TextEncoder().encode(packet({content:"Visible partial reply "})));
+    }}),{headers:{"content-type":"text/event-stream"}});
+  }});
+  await assert.rejects(running,{name:"AbortError"});
+  assert.equal(calls,1);assert.deepEqual(visible,["Visible partial reply "]);
+});
+
+test("serialized read-only tool recovery stays buffered and follows the existing validation path",async()=>{
+  const visible=[];let calls=0,lookups=0;
+  const result=await previewAgent({onPreview:v=>visible.push(v),overrides:{knowledge:{candidates:query=>{
+    lookups++;assert.equal(query,"Synthetic project");assert.deepEqual(visible,[]);return [];
+  }}},fetchImpl:async(_url,opts)=>{
+    if(++calls===1)return sseResponse(packet({content:"<tool_"}),packet({content:"call> <function=find_knowledge> <parameter=query>Synthetic project</parameter> </function> </tool_call>"},"stop"));
+    const body=JSON.parse(opts.body);assert.equal(body.messages.at(-1).role,"tool");
+    assert.equal(JSON.parse(body.messages.at(-1).content).total,0);
+    return sseResponse(packet({content:"No matching notes "}),packet({content:"found."},"stop"));
+  }});
+  assert.equal(lookups,1);assert.equal(calls,2);assert.equal(result.answer,"No matching notes found.");
+  assert.deepEqual(visible,["No matching notes ","No matching notes found."]);
 });
