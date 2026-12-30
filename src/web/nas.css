@@ -210,3 +210,7 @@ html:has(.nas-app),body:has(.nas-app),body:has(.nas-gate){background:#211412!imp
 .nas-app .nas-knowledge select option{background:#291e20;color:#fff0e5;}
 .nas-app .nas-knowledge select:focus-visible{outline:2px solid #ffc18a;outline-offset:2px;}
 .nas-app .nas-knowledge select:disabled{opacity:.55;cursor:not-allowed;}
+
+/* Device-local reading preference: leave labels and other controls unchanged. */
+.nas-app .workspace-transcript .markdown-text,.nas-app .workspace-transcript .markdown-text p,.nas-app .workspace-transcript .markdown-text li,.nas-app .workspace-composer textarea{font-size:var(--nas-chat-font-size,16px);line-height:1.5;}
+.nas-app .nas-interrupted-label{font-size:0.75rem;color:#e4b787;}
