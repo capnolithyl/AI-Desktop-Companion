@@ -1838,6 +1838,8 @@ test("authenticated stop aborts matching chat and releases model selection",asyn
  let entered;const started=new Promise(r=>entered=r);let calls=0;
  const server=makeServer({store,key,models,generate:async args=>{
   if(++calls===1){entered();await new Promise((_,reject)=>{if(args.signal.aborted)reject(args.signal.reason);else args.signal.addEventListener("abort",()=>reject(args.signal.reason),{once:true});});}
+  assert.equal(args.history.at(-1).content,"Hello"); // An explicit retry still sees the active cancelled message.
+  assert.equal(args.history.filter(m=>m.role==="user"&&m.content==="Hello").length,1);
   args.onDelta("Recovered");return "Recovered";
  }});
  await new Promise(r=>server.listen(0,"127.0.0.1",r));
@@ -1859,6 +1861,56 @@ test("authenticated stop aborts matching chat and releases model selection",asyn
   assert.match(await (await post("/api/chat",{conversationId:chat.id,text:"Hello",messageId:"stop-test"})).text(),/event: done/);
   assert.equal(calls,2);
  }finally{if(opId)await post("/api/chat/stop",{id:opId}).catch(()=>{});if(pending)await pending.catch(()=>{});await new Promise(r=>server.close(r));store.db.close();}
+});
+
+
+test("new chat turn excludes a stopped request but retains it in saved history",async()=>{
+ const store=openStore(":memory:"),key="0123456789abcdef0123456789abcdef",chat=store.newConversation();
+ const captured=[];
+ const server=makeServer({store,key,config:{provider:"nvidia",model:"test",key:"not-a-real-provider-key"},generate:async({history,onDelta})=>{
+  captured.push(history);
+  onDelta("New reply");return "New reply";
+ }});
+ const first=store.append(chat.id,"user","Earlier question");
+ store.append(chat.id,"assistant","Earlier reply");
+ const stopped=store.append(chat.id,"user","Abandoned request");
+ store.recordInference(stopped.id,{outcome:"failed",errorCode:"cancelled"});
+ await new Promise(r=>server.listen(0,"127.0.0.1",r));
+ const base="http://127.0.0.1:"+server.address().port,headers={Authorization:"Bearer "+key,"Content-Type":"application/json"};
+ try{
+  const response=await fetch(base+"/api/chat",{method:"POST",headers,body:JSON.stringify({conversationId:chat.id,text:"New question",messageId:"new-after-stop",expectedLastMessageId:stopped.id})});
+  assert.match(await response.text(),/event: done/);
+  assert.ok(captured.length>0);
+  for(const history of captured)assert.ok(!history.some(m=>m.content==="Abandoned request"));
+  const final=captured.at(-1);
+  assert.ok(final.some(m=>m.content===first.content));
+  assert.equal(final.at(-1).content,"New question");
+  const saved=store.messages(chat.id);
+  assert.equal(saved.find(m=>m.id===stopped.id).inference.errorCode,"cancelled");
+  assert.equal(saved.at(-1).content,"New reply");
+ }finally{await new Promise(r=>server.close(r));store.db.close();}
+});
+
+
+test("private Radiance agent excludes cancelled instructions on a new turn",async()=>{
+ const {executeNasTurn}=await import("../turn.mjs"),store=openStore(":memory:");
+ try{
+  const chat=store.newConversation(),question="New question";
+  const stopped=store.append(chat.id,"user","Abandoned request");
+  store.recordInference(stopped.id,{outcome:"failed",errorCode:"cancelled"});
+  store.append(chat.id,"user",question);
+  let calls=0;
+  const result=await executeNasTurn({store,conversationId:chat.id,question,mode:"off",
+    selected:{provider:"custom",localInference:true,localEngine:"radiance",model:"test",historyChars:32000},
+    foundationLoader:()=>({guardian:"G",keeper:"K",bytes:2}),dungeonFiles:()=>assert.fail("Unexpected tool"),
+    runtime:{memoryMode:"obsidian"},reserve:()=>{},canRequest:()=>true,requestModel:async args=>{
+      calls++;
+      assert.deepEqual(args.history,[{role:"user",content:question}]);
+      return {content:"New reply.",toolCalls:[]};
+    }});
+  assert.equal(calls,1);assert.equal(result.answer,"New reply.");
+  assert.equal(store.messages(chat.id)[0].inference.errorCode,"cancelled");
+ }finally{store.db.close();}
 });
 
 
