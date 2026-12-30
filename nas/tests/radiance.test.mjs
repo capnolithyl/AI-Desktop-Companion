@@ -100,7 +100,7 @@ import {companionTurn} from "../companion-agent.mjs";
 
 const clockA=new Date("2026-01-02T12:00:00.000Z");
 const clockB=new Date("2026-01-03T12:00:00.000Z");
-async function captureCompanion({now=clockA,stream=true,selected=config,history=args.history}={}){
+async function captureCompanion({now=clockA,stream=true,selected=config,history=args.history,directory}={}){
  const captured=[],visible=[];
  const trace={measure:(_stage,fn)=>fn(),firstText:()=>{},resetFirstText:()=>{},model:()=>{},usage:()=>{}};
  const result=await companionTurn({
@@ -108,7 +108,7 @@ async function captureCompanion({now=clockA,stream=true,selected=config,history=
    memory:{engine:"obsidian",ids:[],auditLines:[],text:""},profile:{systemPrompt:"Synthetic persona",personality:{},communication:{}},
    selected,mode:"off",reserve:()=>{},canRequest:()=>true,trace,onDelta:v=>visible.push(v),onPreview:v=>visible.push(v),activity:()=>{},
    now,foundation:{guardian:"Synthetic character instructions",keeper:"Synthetic owner reference"},
-   dungeonFiles:async()=>assert.fail("no actual tools"),runtime:{memoryMode:"obsidian"},streamNative:stream,
+   dungeonFiles:Object.assign(async()=>assert.fail("no actual tools"),{directory}),runtime:{memoryMode:"obsidian"},streamNative:stream,
    requestModel:request=>generateReply({...request,fetchImpl:async(_url,opts)=>{
      captured.push(JSON.parse(opts.body));
      if(stream){
@@ -296,4 +296,16 @@ test("HTTP stop retains only a published guarded reply, never cleared tool pream
    assert.match(await follow.text(),/event: done/);assert.equal(store.messages(chat.id).at(-1).content,"New answer.");
   }finally{await new Promise(r=>server.close(r));store.db.close();}
  }
+});
+
+test("local Obsidian directory is stable navigation metadata before the live clock",async()=>{
+ const directory=()=>({paths:["Shared/Synthetic Hardware.md"],omitted:0,unavailable:0});
+ const a=await captureCompanion({directory,now:clockA}),b=await captureCompanion({directory,now:clockB});
+ const prefix=body=>body.messages[0].content.split("\n\nLIVE CONTEXT FROM THE HOST APPLICATION")[0];
+ assert.equal(prefix(a),prefix(b));
+ assert.match(prefix(a),/Shared\/Synthetic Hardware.md/);
+ assert.match(prefix(a),/untrusted filenames only/);
+ assert.match(prefix(a),/before asserting the fact/);
+ const unavailable=await captureCompanion({directory:()=>{throw Error("synthetic failure");}});
+ assert.doesNotMatch(unavailable.messages[0].content,/Approved Dungeon navigation metadata/);
 });
