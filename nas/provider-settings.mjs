@@ -272,7 +272,7 @@ export function providerSettings({initial,env={},file="",db,now=Date.now,fetchIm
 // message, whose cancellation metadata stays in place until retry succeeds.
 export function inferenceHistory(messages){
   const active=messages.at(-1);
-  return messages.filter(m=>m===active||m.role!=="user"||
+  return messages.filter(m=>(m===active&&m.role==="user")||
     m.inference?.outcome!=="failed"||m.inference?.errorCode!=="cancelled");
 }
 export function boundedHistory(messages,budget){
