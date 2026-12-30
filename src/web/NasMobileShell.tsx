@@ -43,7 +43,7 @@ export function NasMobileShell(p:Props){
     </header>
     {view==="chat"&&<section className="workspace-chat nas-mobile-chat" aria-label="Current conversation">
       <div className="nas-mobile-chat-title"><div><small>CONVERSATION</small><strong>{p.displayName}</strong></div><button type="button" onClick={p.onOpenCurrentLog} aria-label="Conversation log"><History size={19}/></button><button type="button" disabled={!active||p.exporting} onClick={()=>{if(active)void p.onDownloadChatDebug(active);}} aria-label="Download current chat JSON" title="Download chat JSON">{p.exporting?<LoaderCircle className="spin" size={19}/>:<Download size={19}/>}</button></div>
-      <div className="workspace-transcript" role="log" aria-live="polite" ref={feed} onScroll={e=>{const el=e.currentTarget;follow.current=el.scrollHeight-el.scrollTop-el.clientHeight<100;}}>{p.transcript}</div>
+      <div className="workspace-transcript" role="log" aria-live="polite" ref={feed} onScroll={e=>{const el=e.currentTarget;follow.current=el.scrollHeight-el.scrollTop-el.clientHeight<32;}}>{p.transcript}</div>
       <div className="workspace-composer">{p.composer}</div>
     </section>}
     {view==="chats"&&<section className="nas-mobile-scroll nas-mobile-chats" aria-label="Conversations">
