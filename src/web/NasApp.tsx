@@ -30,6 +30,7 @@ import {NasTiming} from "./NasTiming";
 import {NasModels,NasTokenUsage} from "./NasModels";
 import {NasPerformance} from "./NasPerformance";
 import type {NasModels as ModelSettings,CloudProvider,ReasoningEffort} from "./nas-client";
+import {NasSentinel} from "./NasSentinel";
 import {memoryNotice} from "./memory-notifications";
 import {nasActivity} from "./nas-activity";
 import {saveNasJson} from "./nas-json-export";
@@ -533,6 +534,7 @@ export function NasApp(){
       {mobile&&<NasMobileNav active="settings" onNavigate={destination=>destination==="settings"?openPage("control"):openMobileView(destination)}/>}
     </section>}
     {versionMismatch&&<div className="nas-update-notice" role="status"><AlertTriangle size={16}/><span>Browser and server builds differ.</span><button type="button" onClick={()=>{if((input.trim()||busy||saving||((page==="personality"||page==="appearance")&&JSON.stringify(profile)!==JSON.stringify(draft)))&&!window.confirm("Reload Mikan? Unsaved changes or an active reply may be lost."))return;window.location.reload();}}>Reload</button></div>}
+    {authenticated&&<NasSentinel client={client} toastBusy={!!memoryToast}/>}
     {memoryToast&&<div className={"workspace-memory-toast detailed nas-memory-toast"+(memoryToast.warning?" warning":"")} key={memoryToast.key} role="status" aria-live="polite">{memoryToast.warning?<AlertTriangle size={17}/>:<Check size={17}/>}<span>{memoryToast.message}</span><button type="button" onClick={()=>{setMemoryToast(null);openPage("memory");}}>Review memories</button><button type="button" aria-label="Dismiss memory notice" onClick={()=>setMemoryToast(null)}><X size={15}/></button></div>}
     {menu&&page==="chat"&&<PortraitContextMenu position={menu} items={menuItems} onClose={()=>setMenu(null)}/>}
   </main>;
