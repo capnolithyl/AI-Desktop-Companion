@@ -39,6 +39,38 @@ test("Radiance host profile is opt-in, pinned and reasoning settings persist sep
   assert.throws(()=>providerSettings({env:{...env,MIKAN_LOCAL_INFERENCE_BASE_URL:"https://public.example.com/v1"},db}),/Tailscale/);
  }finally{db.close();rmSync(dir,{recursive:true,force:true});}
 });
+test("Radiance allowlisted model selection persists, stays local and meters the selected model",async()=>{
+ const db=new DatabaseSync(":memory:"),dir=mkdtempSync(join(tmpdir(),"radiance-models-")),file=join(dir,"settings.json");
+ const gemma="gemma-4-12b-it",qwen=config.model,key="synthetic-radiance-key";
+ const multi={...env,MIKAN_LOCAL_INFERENCE_MODEL:gemma,MIKAN_LOCAL_INFERENCE_MODELS:gemma+","+qwen,MIKAN_LOCAL_INFERENCE_API_KEY:key};
+ try{
+  const models=providerSettings({env:multi,db,file});
+  assert.equal(models.active().model,gemma);
+  assert.deepEqual(models.view().providers.find(p=>p.provider==="custom").models,[gemma,qwen]);
+  assert.ok(!JSON.stringify(models.view()).includes(key));
+  for(const patch of [{model:"unknown",select:true},{model:qwen},{model:qwen,select:true,baseUrl:"https://public.example.com/v1"},{model:qwen,select:true,apiKey:"synthetic-new-key"},{model:qwen,select:true,clearKey:true}])assert.throws(()=>models.save({provider:"custom",...patch}),/pinned/);
+  assert.throws(()=>models.save({provider:"nvidia",select:true}),/locked to local/);
+  models.save({provider:"custom",model:qwen,select:true});
+  const reopened=providerSettings({env:multi,db,file});
+  assert.equal(reopened.active().model,qwen);
+  assert.equal(reopened.active().key,key);
+  assert.equal(reopened.active().baseUrl,config.baseUrl);
+  assert.equal(reopened.active().localEngine,"radiance");
+  assert.equal(await generateReply({...args,config:reopened.active(),fetchImpl:async(url,opts)=>{
+    assert.equal(url,config.baseUrl+"/chat/completions");assert.equal(opts.headers.Authorization,"Bearer "+key);
+    assert.equal(JSON.parse(opts.body).model,qwen);
+    return Response.json({model:qwen,choices:[{message:{content:"Synthetic answer"},finish_reason:"stop"}]});
+  }}),"Synthetic answer");
+  reopened.recordUsage({provider:"custom",model:qwen,source:"chat",startedAt:Date.now(),usage:{inputTokens:12,outputTokens:3},failed:false});
+  assert.equal(reopened.tokenUsage().groups.custom.sources.chat.output,3);
+  reopened.save({provider:"custom",model:gemma,select:true});
+  assert.equal(reopened.tokenUsage().groups.custom.sources.chat.output,0);
+  reopened.save({provider:"custom",model:qwen,select:true});
+  assert.equal(providerSettings({env:{...multi,MIKAN_LOCAL_INFERENCE_MODELS:gemma},db,file}).active().model,gemma);
+  assert.equal(providerSettings({env:{...multi,MIKAN_LOCAL_INFERENCE_ENGINE:"strata"},db,file}).active().model,gemma);
+  for(const bad of ["bad id",key,"a,"])assert.throws(()=>providerSettings({env:{...multi,MIKAN_LOCAL_INFERENCE_MODELS:bad},db}),/allowlist/);
+ }finally{db.close();rmSync(dir,{recursive:true,force:true});}
+});
 test("buffered response keeps only final prose and allowlisted engine telemetry",async()=>{
  let actual,stats;
  const answer=await generateReply({...args,config:{...config,reasoningEffort:"low"},onModel:v=>actual=v,onUsage:v=>stats=v,fetchImpl:async(url,opts)=>{
@@ -341,4 +373,36 @@ test("Brain Lab reasoning selection is validated, scoped to temporary chats and 
   assert.match(await response.text(),/event: done/);
   assert.deepEqual(efforts,["low","high","xhigh","none","none","none"].map(e=>[e,e]));
  }finally{await new Promise(r=>server.close(r));store.db.close();}
+});
+
+test("authenticated HTTP model switch keeps history and refuses switching during an active turn",{timeout:10000},async()=>{
+ const {openStore}=await import("../storage.mjs"),{makeServer}=await import("../server.mjs");
+ const store=openStore(":memory:"),key="synthetic-nas-test-key-012345678901",chat=store.newConversation();
+ const gemma="gemma-4-12b-it",qwen=config.model;
+ const models=providerSettings({db:store.db,env:{...env,MIKAN_LOCAL_INFERENCE_MODEL:gemma,MIKAN_LOCAL_INFERENCE_MODELS:qwen}});
+ let enter,release;const entered=new Promise(r=>enter=r),gate=new Promise(r=>release=r),calls=[];
+ const server=makeServer({store,key,models,foundationLoader:()=>({guardian:"Synthetic persona",keeper:"Synthetic reference",bytes:2}),
+  dungeonFiles:()=>assert.fail("Unexpected tool execution"),generate:async args=>{
+   calls.push(args.config.model);
+   if(calls.length===1){enter();await gate;}
+   else assert.ok(args.history.some(m=>m.content==="First answer."));
+   args.onModel?.(args.config.model);
+   return {content:calls.length===1?"First answer.":"Second answer.",toolCalls:[]};
+  }});
+ await new Promise(r=>server.listen(0,"127.0.0.1",r));
+ const base="http://127.0.0.1:"+server.address().port,headers={Authorization:"Bearer "+key,"Content-Type":"application/json"};
+ const select=(model,auth=headers)=>fetch(base+"/api/models",{method:"PUT",headers:auth,body:JSON.stringify({provider:"custom",model,select:true})});
+ const turn=(id,last)=>fetch(base+"/api/chat",{method:"POST",headers,body:JSON.stringify({conversationId:chat.id,text:"Synthetic question "+id,messageId:id,expectedLastMessageId:last,streamNative:true})}).then(r=>r.text());
+ try{
+  assert.equal((await select(qwen,{"Content-Type":"application/json"})).status,401);
+  const first=turn("first",null);await Promise.race([entered,first.then(()=>assert.fail("Unexpected early completion"))]);
+  const status=await select(qwen);assert.equal(status.status,409);await status.text();
+  release();assert.match(await first,/event: done/);
+  const rejected=await select("unknown");assert.equal(rejected.status,409);await rejected.text();
+  const selected=await select(qwen);assert.equal(selected.status,200);assert.equal((await selected.json()).model,qwen);
+  assert.match(await turn("second",store.messages(chat.id).at(-1).id),/event: done/);
+  assert.deepEqual(calls,[gemma,qwen]);
+  const rows=store.messages(chat.id);assert.equal(rows.length,4);
+  assert.equal(rows[1].inference.requestedModel,gemma);assert.equal(rows[3].inference.requestedModel,qwen);
+ }finally{release();await new Promise(r=>server.close(r));store.db.close();}
 });
