@@ -13,7 +13,7 @@ Read [AGENTS.md](AGENTS.md) and the checkpoint for the component you are continu
 
 ## Shared priorities and dependencies
 
-- Radiance 2.14.0: #193–198 live; auth/cache/cancellation verified. 0.9.102-nas 44a1f0b, matching backend hashes; owner confirms retained partial replies, scroll and font. Brain Lab baseline 12 turns/16 calls, 193s (137s prefill), four missed Dungeon reads, Notion source misselection. Next cached private directory experiment and retrieval instruction review; preserve complete notes. Strata rollback retained; IPv6 audit pending; no fallback/Hindsight migration.
+- Radiance 2.14.0: #193–198 live; auth/cache/cancellation verified. 0.9.102-nas 44a1f0b, matching backend hashes; owner confirms retained partial replies, scroll and font. Brain Lab baseline 12 turns/16 calls, 193s (137s prefill), four missed Dungeon reads, Notion source misselection. [#199](https://github.com/capnolithyl/AI-Desktop-Companion/pull/199) open (0.9.103): stable private filename directory, improved model-led retrieval guidance, 28 targeted tests passed; CI/deploy/replay pending. Existing source notes confirmed in repository, mounted sync unverified. Strata rollback retained; IPv6 audit pending; no fallback/Hindsight migration.
 
 - Bloodorange: independent experimental Blood companion rewrite. Shared web companion, separate settings, local-first replaceable inference, Markdown-first memory and model-driven recall. Preserve character/chat, manual model selection, approved fallback, device revocation, Beholder history, owner-approved memory writes and readable Brain Lab diagnostics. Voice deferred; SearXNG/GitHub App and Actions auto-install preferred. See private roadmap/checkpoint for detailed requirements and milestones; no existing runtime migration.
 
