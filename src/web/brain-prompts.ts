@@ -37,12 +37,16 @@ export function parsePack(text:string):Scenario[]{
     return {name:name.trim(),turns:turns.map(t=>t.trim())};
   });
 }
+export type ConversationMode="isolated"|"shared";
 export async function runQueue(tests:Scenario[],stopped:()=>boolean,create:()=>Promise<string>,
-  send:(id:string,test:Scenario,index:number,last:string|null)=>Promise<string>){
+  send:(id:string,test:Scenario,index:number,last:string|null)=>Promise<string>,conversationMode:ConversationMode="isolated"){
+  let id:string|undefined,last:string|null=null;
   for(const test of tests){
     if(stopped())break;
-    const id=await create();
-    let last:string|null=null;
+    if(id===undefined||conversationMode==="isolated"){
+      id=await create();
+      last=null;
+    }
     for(let i=0;i<test.turns.length&&!stopped();i++)last=await send(id,test,i,last);
   }
 }

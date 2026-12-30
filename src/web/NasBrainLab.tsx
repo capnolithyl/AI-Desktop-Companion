@@ -1,7 +1,7 @@
 import {useEffect,useRef,useState} from "react";
 import type {NasClient,NasMessage,NasStatus,PrivateSearchApproval} from "./nas-client";
 import {saveNasJson} from "./nas-json-export";
-import {pack,parsePack,runQueue,starters,obsidianBaseline,type Scenario} from "./brain-prompts";
+import {pack,parsePack,runQueue,starters,obsidianBaseline,type Scenario,type ConversationMode} from "./brain-prompts";
 import "./brain-lab.css";
 
 const storageKey="mikan.brain-prompts.v2";
@@ -14,7 +14,7 @@ function captureSummary(data?:Diagnostic){
     a.tool+(a.validationFailed?" (rejected)":" (discarded)"):"Automatic "+a.role+" capture blocked").join(", ")||"No eligible writes";
 }
 type Step={test:string;chat:string;prompt:string;answer?:NasMessage;diagnostics?:Diagnostic;error?:string};
-type Run={version:2;started:string;status:string;steps:Step[]};
+type Run={version:2;started:string;status:string;conversationMode:ConversationMode;elapsedMs?:number;steps:Step[]};
 function load(){
   try{return parsePack(localStorage.getItem(storageKey)??JSON.stringify(pack(starters)));}
   catch{return starters;}
@@ -29,6 +29,7 @@ export function NasBrainLab({client,models,busy}:{client:NasClient;models:NasSta
   const [report,setReport]=useState<Run|null>(null);
   const [approval,ask]=useState<PrivateSearchApproval|null>(null);
   const [allowSearch,allow]=useState(false);
+  const [sharedChat,setSharedChat]=useState(false);
   const file=useRef<HTMLInputElement>(null);
   const stop=useRef(false),active=useRef("");
   const fail=(error:unknown)=>tell(String(error));
@@ -50,7 +51,8 @@ export function NasBrainLab({client,models,busy}:{client:NasClient;models:NasSta
   }
   async function run(queue:Scenario[]){
     if(running||busy||!queue.length)return;
-    const result:Run={version:2,started:new Date().toISOString(),status:"running",steps:[]};
+    const startedAt=performance.now();
+    const result:Run={version:2,started:new Date().toISOString(),status:"running",conversationMode:sharedChat?"shared":"isolated",steps:[]};
     stop.current=false;setRunning(true);tell("");setReport({...result,steps:[]});
     let created=false;
     try{
@@ -78,20 +80,25 @@ export function NasBrainLab({client,models,busy}:{client:NasClient;models:NasSta
           return answer.id;
         }catch(error){step.error=String(error);throw error;}
         finally{active.current="";ask(null);setReport({...result,steps:[...result.steps]});}
-      });
+      },result.conversationMode);
       result.status=stop.current?"Stopped":"Complete";
     }catch(error){result.status=stop.current?"Stopped":"Failed";fail(error);}
     finally{
+      result.elapsedMs=Math.round(performance.now()-startedAt);
       if(created)await client.closeLabChat().catch(fail);
       allow(false);
       setReport({...result});setRunning(false);show("");
     }
   }
+  const timings=report?.steps.flatMap(s=>s.answer?.inference?.timing?[s.answer.inference.timing]:[])??[];
+  const engineCalls=timings.flatMap(t=>t.inference??[]).filter(t=>typeof t.inputTokens==="number"&&typeof t.cachedInputTokens==="number");
+  const input=engineCalls.reduce((sum,t)=>sum+(t.inputTokens??0),0),cached=engineCalls.reduce((sum,t)=>sum+(t.cachedInputTokens??0),0);
   return <div className="nas-mem-workspace nas-control-stack lab-two">
     <section>
       <h2>Brain Lab 2.0</h2>
       <small>{models.provider} · {models.model}</small>
-      <p>Each test starts a fresh chat. Follow-ups run in order. {models.memoryEngine==="obsidian"?"Obsidian only · Foundations and approved Markdown.":"Live memory settings apply."} Write attempts are recorded and discarded.</p>
+      <p>{sharedChat?"All tests run in one new temporary chat, in order.":"Each test starts a fresh chat. Follow-ups run in order."} {models.memoryEngine==="obsidian"?"Obsidian only · Foundations and approved Markdown.":"Live memory settings apply."} Write attempts are recorded and discarded.</p>
+      <label className="lab-mode"><input type="checkbox" checked={sharedChat} disabled={running} onChange={e=>setSharedChat(e.target.checked)}/> Run all tests in the same conversation</label>
       <div className="lab-actions">
         {models.memoryEngine==="obsidian"&&<>
           <button disabled={busy||running} onClick={()=>void run(obsidianBaseline)}>Run Obsidian baseline ({obsidianBaseline.length})</button>
@@ -126,6 +133,7 @@ export function NasBrainLab({client,models,busy}:{client:NasClient;models:NasSta
       </div>)}
     </section>}
     {report&&<section><h3>{report.status} · {report.steps.length} turns</h3>
+      <p>{report.conversationMode==="shared"?"Single conversation":"Separate conversations"} · {new Set(report.steps.map(s=>s.chat)).size} chats · {timings.length} timed replies · {(timings.reduce((sum,t)=>sum+t.totalMs,0)/1000).toFixed(2)} s pipeline · {timings.reduce((sum,t)=>sum+t.modelCalls,0)} model calls{input>0?` · ${(100*cached/input).toFixed(1)}% input cached (reported calls)`:""}{report.elapsedMs!==undefined?` · ${(report.elapsedMs/1000).toFixed(2)} s elapsed`:""}</p>
       <p>Reports can contain private prompts, memories and tool results. Export before leaving this page or starting another run.</p>
       <button disabled={running} onClick={()=>download("report",report)}>Export report</button>
       {report.steps.map((s,i)=><details key={i}><summary>{s.test} · {captureSummary(s.diagnostics)}</summary><strong>{s.prompt}</strong>

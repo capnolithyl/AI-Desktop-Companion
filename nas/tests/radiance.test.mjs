@@ -128,7 +128,7 @@ async function captureCompanion({now=clockA,stream=true,selected=config,history=
 test("Radiance keeps a stable system prefix, correct engine awareness and fresh trusted clock",async()=>{
  const a=await captureCompanion({now:clockA}),b=await captureCompanion({now:clockB,history:[...args.history,{role:"assistant",content:"Earlier answer"},{role:"user",content:"Follow-up"}]});
  const prefix=body=>body.messages[0].content.split("\n\nLIVE CONTEXT FROM THE HOST APPLICATION")[0];
- assert.equal(prefix(a),prefix(b));assert.match(prefix(a),/Synthetic owner reference/);
+ assert.equal(prefix(a),prefix(b));assert.match(prefix(a),/Synthetic owner reference/);assert.match(prefix(a),/integrate retrieved facts naturally/);
  assert.match(prefix(a),/Local Radiance/);assert.doesNotMatch(prefix(a),/Local Strata/);
  assert.ok(prefix(a).length>2000);assert.ok(a.messages[0].content.endsWith("status."));
  assert.match(a.messages[0].content,/2026-01-02T12:00:00.000Z/);assert.match(b.messages[0].content,/2026-01-03T12:00:00.000Z/);
