@@ -4,7 +4,7 @@
 
 ## Experimental local Radiance
 
-Radiance 2.14.0 RDNA4 self-test passed; full GPU suite incomplete. Service/auth/restart verified; Qwen4 IQ4R 32K. #193–198 live; 0.9.102-nas 44a1f0b matching hashes, owner confirms partial retention, scroll-follow and font. Warm preview 3.35s; stop isolation tested. #198 17 synthetic tests passed. Unmarked deliberation may surface; structural suffixes held. Strata rollback retained; IPv6 audit pending; no fallback/Hindsight migration.
+Radiance 2.14.0 RDNA4 self-test passed; full GPU suite incomplete. Service/auth/restart verified; Qwen4 IQ4R 32K. #193–199 live; 0.9.103-nas 942da39 matching hashes, owner confirms partial retention, scroll-follow and font. Warm preview 3.35s; stop isolation tested. #198 17 synthetic tests passed. Unmarked deliberation may surface; structural suffixes held. Strata rollback retained; IPv6 audit pending; no fallback/Hindsight migration.
 
 ## Creative writing / local agent
 
@@ -16,7 +16,7 @@ Directed sync #188 verified: 145 active, 262 paused retained; all-workspace sync
 
 ## Obsidian first
 
-Dec 29 · Live #198 Brain Lab baseline completed: 10 scenarios/12 turns, 16 model calls, 192.63s summed pipeline (136.89s prefill, 26.66s generation). Obsidian-only, reasoning Off, private search offered (one approved). All calls completed, zero memory commits. Four personal/hardware recall turns skipped available Dungeon tool; novel request used incomplete unrelated Dungeon results and skipped available Notion tools. Correction passed; note proposal intercepted. One explicit remember request acknowledged without draft. Prompt permits tool use only when worthwhile; uncertainty isn't evidence of absence. Relevant source notes confirmed in repository; mounted vault sync unverified. [#199](https://github.com/capnolithyl/AI-Desktop-Companion/pull/199) open (0.9.103): deterministic bounded (8 KiB) private filename directory before live clock, same eligibility filters, no note bodies, model-led retrieval guidance. 28 targeted tests passed; CI/deploy pending. Replay identical pack and compare selection, accuracy, calls, tokens/cache. No raw diagnostics or vault contents committed. See `nas/companion-agent.mjs`, `nas/dungeon-files.mjs`, [Lab](https://trello.com/c/YPCt3BuU), [Dungeon](https://trello.com/c/reHTeOm2).
+Dec 29 · #198 baseline: 12 turns, 16 calls, 192.63s pipeline, 136.89s prefill. Four recall turns missed tools; novel source misselected. [#199](https://github.com/capnolithyl/AI-Desktop-Companion/pull/199) merged/live 0.9.103-nas, matching hashes. Same pack: 12/12 completed, 22 calls, 252.38s pipeline, 188.04s prefill, 38.27s generation, 98,944/145,800 cached input tokens. All 97 directory titles, no omissions/unavailable; 0.79s total directory scan. Three previously missed fact lookups now grounded; follow-up correctly reused history. Notion five calls, complete cached chapter page; sampled quoted lines matched. Correction passed, note proposal intercepted, zero memory commits, explicit remember still skipped proposal. One approved public search completed; freshness issue merits follow-up. Personality uneven despite Foundation present; avoid forced mannerisms. Keep directory and whole notes; next isolate minimal character reminder in grounded answers and investigate cache misses/evidence overhead without sacrificing coverage. No private payloads committed. `nas/companion-agent.mjs`, `nas/dungeon-files.mjs`, [Lab](https://trello.com/c/YPCt3BuU), [Dungeon](https://trello.com/c/reHTeOm2).
 
 ## Parked Hindsight work
 
