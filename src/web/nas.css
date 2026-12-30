@@ -220,3 +220,8 @@ html:has(.nas-app),body:has(.nas-app),body:has(.nas-gate){background:#211412!imp
 /* Device-local reading preference: leave labels and other controls unchanged. */
 .nas-app .workspace-transcript .markdown-text,.nas-app .workspace-transcript .markdown-text p,.nas-app .workspace-transcript .markdown-text li,.nas-app .workspace-composer textarea{font-size:var(--nas-chat-font-size,16px);line-height:1.5;}
 .nas-app .nas-interrupted-label{font-size:0.75rem;color:#e4b787;}
+.nas-app .nas-coding-lab textarea{width:100%;box-sizing:border-box;resize:vertical;min-height:96px;padding:12px;color:#ffe3cb;background:#2c2020;border:1px solid #8e6046;border-radius:10px;font:inherit;}
+.nas-app .nas-coding-events{display:grid;gap:8px;max-height:420px;overflow:auto;margin-block:8px;}
+.nas-app .nas-coding-events article,.nas-app .nas-coding-source{background:#281d1c;border:1px solid #654735;border-radius:9px;padding:9px;min-width:0;}
+.nas-app .nas-coding-events pre,.nas-app .nas-coding-source{white-space:pre-wrap;overflow-wrap:anywhere;font:12px/1.5 ui-monospace,monospace;color:#f1d4bd;margin:6px 0;}
+.nas-app .nas-coding-lab details summary{cursor:pointer;color:#f5c59d;overflow-wrap:anywhere;}
