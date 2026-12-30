@@ -24,7 +24,7 @@ export function providerSettings({initial,env={},file="",db,now=Date.now,fetchIm
   if(localInference&&!["strata","radiance"].includes(localEngine))throw Error("Unsupported host local inference engine");
   const radiance=localEngine==="radiance";
   const localLabel=radiance?"Radiance":"Strata";
-  let localBase="",localModel="",localKey="",localContextWindow=32768;
+  let localBase="",localModel="",localKey="",localContextWindow=32768,localModels=[];
   if(localInference){
     localBase=customBaseUrl(env.MIKAN_LOCAL_INFERENCE_BASE_URL);
     const u=new URL(localBase);
@@ -34,6 +34,10 @@ export function providerSettings({initial,env={},file="",db,now=Date.now,fetchIm
     localContextWindow=Number(env.MIKAN_LOCAL_INFERENCE_CONTEXT_TOKENS||32768);
     if(!Number.isSafeInteger(localContextWindow)||localContextWindow<8192||localContextWindow>262144)throw Error("Invalid host local inference context window");
     if(!modelValid("custom",localModel)||localKey&&(!keyValid(localKey)||localBase.includes(localKey)||localModel.includes(localKey)))throw Error("Invalid host local inference configuration");
+    // The host owns the model allowlist, not the browser or upstream discovery.
+    const additional=radiance&&env.MIKAN_LOCAL_INFERENCE_MODELS?env.MIKAN_LOCAL_INFERENCE_MODELS.split(",").map(m=>m.trim()):[];
+    localModels=[...new Set([localModel,...additional])];
+    if(localModels.length>32||localModels.some(m=>!modelValid("custom",m)||localKey&&m.includes(localKey)))throw Error("Invalid host local inference model allowlist");
   }
   const initialProvider=initial?.provider??env.MIKAN_PROVIDER??"nvidia";
   if(!PROVIDERS.includes(initialProvider))throw Error("Unsupported MIKAN_PROVIDER");
@@ -51,6 +55,7 @@ export function providerSettings({initial,env={},file="",db,now=Date.now,fetchIm
       }
       saved.provider=disk.provider;
       if(radianceEfforts.includes(disk.radianceEffort))saved.radianceEffort=disk.radianceEffort;
+      if(radiance&&localModels.length>1&&localModels.includes(disk.radianceModel))saved.radianceModel=disk.radianceModel;
       if(disk.customBaseUrl){try{saved.customBaseUrl=customBaseUrl(disk.customBaseUrl);}catch{/* Invalid custom config must not disable other providers. */}}
       if(!saved.customBaseUrl)delete saved.keys.custom;
       if(typeof disk.customNativeTools==="boolean")saved.customNativeTools=disk.customNativeTools;
@@ -74,8 +79,8 @@ export function providerSettings({initial,env={},file="",db,now=Date.now,fetchIm
   if(cached&&configured("arli")&&cached.credential_fingerprint===fingerprint(credential("arli"))){
     try{const values=JSON.parse(cached.models_json);if(Array.isArray(values))arliCatalog=validArliCatalog(values,credential("arli"));}catch{/* Refresh manually if cache is corrupt. */}
   }else if(cached)db.exec("DELETE FROM nas_arli_catalog");
-  const modelFor=p=>localInference&&p==="custom"?localModel:saved.models[p];
-  const models=p=>localInference&&p==="custom"?[localModel]:p==="custom"?[...new Set([saved.models.custom,...saved.customCatalog].filter(Boolean))]:p==="arli"?[...new Set([saved.models.arli,...arliCatalog])]:p==="nvidia"?[...new Set([...NVIDIA_MODELS,defaults.nvidia,saved.models.nvidia])]:p==="groq"?GROQ_MODELS:p==="cerebras"?["gpt-oss-120b"]:[saved.models[p]];
+  const modelFor=p=>localInference&&p==="custom"?(radiance&&localModels.includes(saved.radianceModel)?saved.radianceModel:localModel):saved.models[p];
+  const models=p=>localInference&&p==="custom"?[...localModels]:p==="custom"?[...new Set([saved.models.custom,...saved.customCatalog].filter(Boolean))]:p==="arli"?[...new Set([saved.models.arli,...arliCatalog])]:p==="nvidia"?[...new Set([...NVIDIA_MODELS,defaults.nvidia,saved.models.nvidia])]:p==="groq"?GROQ_MODELS:p==="cerebras"?["gpt-oss-120b"]:[saved.models[p]];
   async function refreshArliModels(){
     if(!configured("arli"))throw invalid("Save your Arli API key first",400);
     const key=credential("arli");
@@ -139,7 +144,9 @@ export function providerSettings({initial,env={},file="",db,now=Date.now,fetchIm
   function save(patch){
     const p=patch?.provider;
     if(!PROVIDERS.includes(p))throw invalid("Unknown cloud provider");
-    if(localInference&&p==="custom"&&["baseUrl","customNativeTools","model","apiKey","clearKey","select"].some(field=>patch[field]!==undefined))throw invalid("Local inference endpoint, model and key are pinned by the NAS host",409);
+    const hostLocal=localInference&&p==="custom";
+    if(hostLocal&&["baseUrl","customNativeTools","apiKey","clearKey"].some(field=>patch[field]!==undefined))throw invalid("Local inference endpoint and key are pinned by the NAS host",409);
+    if(hostLocal&&(patch.model!==undefined||patch.select!==undefined)&&(!radiance||localModels.length<2||!localModels.includes(patch.model)||patch.select!==true))throw invalid("Local inference model is pinned to the NAS host allowlist",409);
     const next={...saved,models:{...saved.models},keys:{...saved.keys},efforts:{...saved.efforts}};
     if(patch.baseUrl!==undefined||patch.customNativeTools!==undefined){
       if(p!=="custom")throw invalid("Custom connection settings require the custom provider");
@@ -158,7 +165,7 @@ export function providerSettings({initial,env={},file="",db,now=Date.now,fetchIm
     }
     if(patch.model!==undefined){
       if(!modelValid(p,patch.model))throw invalid("Invalid model; OpenRouter must use a free route");
-      next.models[p]=patch.model;
+      if(hostLocal)next.radianceModel=patch.model;else next.models[p]=patch.model;
     }
     if(patch.reasoningEffort!==undefined){
       if(radiance&&p==="custom"){
@@ -202,8 +209,10 @@ export function providerSettings({initial,env={},file="",db,now=Date.now,fetchIm
     if(patch.select===true){
       if(inferenceProviderLock&&p!==inferenceProviderLock)throw invalid("NAS inference is locked to "+(localInference?"local "+localLabel:"Arli"),409);
       if(!configured(p,next))throw invalid("Configure a key before selecting this provider");
-      if(!modelValid(p,next.models[p]))throw invalid("Select an approved cloud model");
-      next.provider=p;
+      if(!hostLocal){
+        if(!modelValid(p,next.models[p]))throw invalid("Select an approved cloud model");
+        next.provider=p;
+      }
     }
     persist(next);
     if(credential("arli",next)!==credential("arli",saved)){arliCatalog=[];db.exec("DELETE FROM nas_arli_catalog");}
@@ -231,9 +240,9 @@ export function providerSettings({initial,env={},file="",db,now=Date.now,fetchIm
     const windows=[["minute",t-60000],["hour",t-3600000],["day",t-86400000],["utcToday",Math.floor(t/86400000)*86400000]];
     const sum=(provider,model,from,source=null)=>db.prepare("SELECT count(*) AS calls,coalesce(sum(input_tokens),0) AS input,coalesce(sum(output_tokens),0) AS output,coalesce(sum(reasoning_tokens),0) AS reasoning,coalesce(sum(failed),0) AS failed,coalesce(sum(input_tokens IS NULL),0) AS missingInput,coalesce(sum(output_tokens IS NULL),0) AS missingOutput FROM nas_token_usage WHERE provider=? AND (? IS NULL OR model=?) AND started_at>? AND (? IS NULL OR source=?)").get(provider,model,model,from,source,source);
     const groups=Object.fromEntries(PROVIDERS.map(provider=>{
-      const names=[...new Set([saved.models[provider],...db.prepare("SELECT DISTINCT model FROM nas_token_usage WHERE provider=? AND started_at>?").all(provider,t-86400000).map(r=>r.model)])];
+      const names=[...new Set([modelFor(provider),...db.prepare("SELECT DISTINCT model FROM nas_token_usage WHERE provider=? AND started_at>?").all(provider,t-86400000).map(r=>r.model)])];
       const aggregate=model=>Object.fromEntries(windows.map(([name,from])=>[name,sum(provider,model,from)]));
-      return [provider,{total:aggregate(null),models:Object.fromEntries(names.map(model=>[model,aggregate(model)])),sources:Object.fromEntries(["chat","brain-lab","memory","briefing"].map(source=>[source,sum(provider,saved.models[provider],t-86400000,source)])),quota:quota(provider)}];
+      return [provider,{total:aggregate(null),models:Object.fromEntries(names.map(model=>[model,aggregate(model)])),sources:Object.fromEntries(["chat","brain-lab","memory","briefing"].map(source=>[source,sum(provider,modelFor(provider),t-86400000,source)])),quota:quota(provider)}];
     }));
     return {observedAt:t,since,groups};
   }
