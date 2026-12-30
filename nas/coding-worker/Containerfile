@@ -1,0 +1,8 @@
+# Build locally FROM a trusted Fedora base and verified Blood release archive contents.
+FROM registry.fedoraproject.org/fedora:43
+RUN dnf -y install clang lld git python3-core findutils coreutils && dnf clean all
+COPY blood/ /opt/blood/
+ENV PATH=/opt/blood:/usr/bin:/bin
+RUN /opt/blood/blood --version && /opt/blood/blood guide list
+WORKDIR /workspace
+USER 65534:65534

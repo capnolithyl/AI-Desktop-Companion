@@ -7,6 +7,7 @@ import { readFileSync, existsSync } from "node:fs";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { join, dirname, resolve, extname, sep } from "node:path";
 import { timingSafeEqual,randomUUID } from "node:crypto";
+import {createCodingSandbox,codingOptions} from "./coding-sandbox.mjs";
 import {createSentinel} from "./sentinel.mjs";
 import {createBeholderStats,statsToken} from "./beholder-stats.mjs";
 import {createWorkshopTasks,workshopToken} from "./workshop-tasks.mjs";
@@ -74,7 +75,7 @@ function workspaceFile(path) {
 function sse(res,kind,value) {
   if (!res.destroyed) res.write("event: "+kind+"\ndata: "+JSON.stringify(value)+"\n\n");
 }
-export function makeServer({store,config,key,musicCatalogFile="/data/music-library/catalog.json",promptFile="",maintenanceFile="/data/.mikan-update-maintenance",updates=updateControl(),models=providerSettings({initial:config,db:store.db}),generate=generateReply,research=researchSettings(store.db,{defaultEngine:"legacy"}),search=searchWeb,read=readWeb,knowledge=createKnowledge({db:store.db,read}),memoryIdleMs=90000,memoryPollMs=15000,hindsight=createHindsight({db:store.db}),dungeonSearch,foundationLoader,dungeonFiles,dungeonProposals,foundationOwnerCapture=false,briefingProviders=[],briefingFetch=fetch,workshopOptions,sentinelTokenFile=null}) {
+export function makeServer({store,config,key,musicCatalogFile="/data/music-library/catalog.json",promptFile="",maintenanceFile="/data/.mikan-update-maintenance",updates=updateControl(),models=providerSettings({initial:config,db:store.db}),generate=generateReply,research=researchSettings(store.db,{defaultEngine:"legacy"}),search=searchWeb,read=readWeb,knowledge=createKnowledge({db:store.db,read}),memoryIdleMs=90000,memoryPollMs=15000,hindsight=createHindsight({db:store.db}),dungeonSearch,foundationLoader,dungeonFiles,dungeonProposals,foundationOwnerCapture=false,briefingProviders=[],briefingFetch=fetch,workshopOptions,sentinelTokenFile=null,codingConfig={}}) {
   if (typeof key!=="string" || key.length<32) throw new Error("MIKAN_REMOTE_KEY must be at least 32 characters");
   let busy=false,lastInteractionAt=Date.now(),activeWrites=0,memoryTask=null,memoryAbort=null,memoryProvider=null,activeChat=null;
   const maintenance=()=>existsSync(maintenanceFile);
@@ -122,6 +123,7 @@ export function makeServer({store,config,key,musicCatalogFile="/data/music-libra
       catch{console.error("Could not record provider token usage");}
     }
   };
+  const coding=createCodingSandbox({db:store.db,...codingConfig,requestModel:(args,source)=>{if(!models.available(args.config.provider))throw Error("Inference budget unavailable");models.reserve(args.config.provider);return requestModel(args,source);}});
   const auditSecretCheck=value=>{
     if(containsCredential(value)||value.includes(key))return true;
     if(config?.key&&value.includes(config.key))return true;
@@ -346,6 +348,23 @@ export function makeServer({store,config,key,musicCatalogFile="/data/music-libra
       }
       if (req.method==="GET" && path==="/api/status")
         return json(res,200,{...models.view(),...operations(),build:BUILD,privateSearchAvailable:!!foundationLoader&&!!models.inferenceProviderLock&&research.get()==="off"});
+      if(path==="/api/coding"){
+        if(req.method==="GET")return json(res,200,coding.status());
+        if(req.method==="POST"){
+          const body=await readJson(req,8192);
+          if(body.action==="start"){
+            if(unavailable()||activeWrites>1) return json(res,409,{error:"Wait for the current operation"});
+            const selected=models.active();busy=true;lastInteractionAt=Date.now();
+            try{return json(res,202,coding.start(body,selected,()=>{busy=false;lastInteractionAt=Date.now();}));}
+            catch(e){busy=false;throw e;}
+          }
+          if(body.action==="stop")return json(res,200,coding.stop(body.id));
+          if(body.action==="delete")return json(res,200,coding.remove(body.id));
+          if(body.action==="publish"&&body.confirm===true)return json(res,200,await coding.publish(body.id,body.digest));
+          return json(res,400,{error:"Invalid coding action or approval"});
+        }
+      }
+      if(req.method==="GET"&&path==="/api/coding/job")return json(res,200,coding.get(new URL(req.url,"http://localhost").searchParams.get("id")));
       if(req.method==="GET"&&path==="/api/model-residency")return json(res,200,await models.modelResidency());
       if(req.method==="GET"&&path==="/api/operations")return json(res,200,operations());
       if(req.method==="POST"&&path==="/api/chat/private-search/decision"){
@@ -668,6 +687,7 @@ export function makeServer({store,config,key,musicCatalogFile="/data/music-libra
   },60000);
   auditTimer.unref();
   dreamTimer.unref();server.once("close",()=>{lab.close();clearInterval(timer);clearInterval(dreamTimer);clearInterval(auditTimer);memoryAbort?.abort();briefing.close();});
+  server.codingShutdown=()=>coding.shutdown();
   return server;
 }
 
@@ -703,11 +723,11 @@ export function startServer(env=process.env) {
   if(dungeonEnabled&&!models.inferenceProviderLock)throw Error("Dungeon requires approved locked inference");
   const localClient=createHindsightClient({url:env.MIKAN_HINDSIGHT_LOCAL_URL||"http://hindsight-local:8888",key:env.MIKAN_HINDSIGHT_LOCAL_KEY||""});
   const hindsight=createHindsightRouter({db:store.db,localOnly:!!models.inferenceProviderLock,personalMemory,foundationOwnerCapture,secretCheck,legacyClient:createHindsightClient({url:env.MIKAN_HINDSIGHT_URL||"http://hindsight-test:8888",key:env.MIKAN_HINDSIGHT_KEY||""}),localClient});
-  const server=makeServer({store,models,knowledge,hindsight,sentinelTokenFile:join(dirname(env.MIKAN_DB_PATH||"/data/mikan-memory.sqlite3"),".sentinel-token"),workshopOptions:{repository:env.MIKAN_WORKSHOP_REPOSITORY,branch:env.MIKAN_WORKSHOP_BRANCH,token:env.MIKAN_WORKSHOP_GITHUB_TOKEN},briefingProviders:freeProviders(env.MIKAN_BRIEFING_FREE_PROVIDERS??"openrouter"),foundationOwnerCapture,dungeonProposals,dungeonFiles:dungeonFilesEnabled?createDungeonFileSearch({maxBytes:dungeonByteBudget(env.MIKAN_DUNGEON_MAX_BYTES),secretCheck}):undefined,foundationLoader:foundationEnabled?createFoundationLoader({secretCheck:value=>containsCredential(value)||secretCheck(value)}):undefined,dungeonSearch:dungeonEnabled?createDungeonSearch({client:localClient,secretCheck}):undefined,research:researchSettings(store.db),key:env.MIKAN_REMOTE_KEY,
+  const server=makeServer({store,models,knowledge,hindsight,codingConfig:codingOptions(env),sentinelTokenFile:join(dirname(env.MIKAN_DB_PATH||"/data/mikan-memory.sqlite3"),".sentinel-token"),workshopOptions:{repository:env.MIKAN_WORKSHOP_REPOSITORY,branch:env.MIKAN_WORKSHOP_BRANCH,token:env.MIKAN_WORKSHOP_GITHUB_TOKEN},briefingProviders:freeProviders(env.MIKAN_BRIEFING_FREE_PROVIDERS??"openrouter"),foundationOwnerCapture,dungeonProposals,dungeonFiles:dungeonFilesEnabled?createDungeonFileSearch({maxBytes:dungeonByteBudget(env.MIKAN_DUNGEON_MAX_BYTES),secretCheck}):undefined,foundationLoader:foundationEnabled?createFoundationLoader({secretCheck:value=>containsCredential(value)||secretCheck(value)}):undefined,dungeonSearch:dungeonEnabled?createDungeonSearch({client:localClient,secretCheck}):undefined,research:researchSettings(store.db),key:env.MIKAN_REMOTE_KEY,
     promptFile:env.MIKAN_SYSTEM_PROMPT_FILE||"/data/persona.txt"});
   const port=Number(env.PORT||3847);
   server.listen(port,"0.0.0.0",()=>console.log("Mikan NAS ready on port "+port+" ("+models.view().provider+")"));
-  const shutdown=()=>server.close(()=>{store.db.close();process.exit(0);});
+  const shutdown=async()=>{await server.codingShutdown();server.close(()=>{store.db.close();process.exit(0);});};
   process.once("SIGTERM",shutdown);
   process.once("SIGINT",shutdown);
   return server;

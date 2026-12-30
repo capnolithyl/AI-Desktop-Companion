@@ -35,6 +35,11 @@ export type UpdateChannel="stable"|"preview";
 export type UpdateAction="check"|"install"|"switch-stable"|"switch-preview";
 export type UpdateRecord={channel?:UpdateChannel;phase:UpdatePhase;installed:string|null;available:string|null;at:number};
 export type NasUpdateStatus={build:NasBuild;pending:UpdateAction|null;host:(UpdateRecord&{checkedAt:number|null;lastBackup:number|null;history:UpdateRecord[]})|null};
+export type CodingEvent={at:number;kind:string;text:string;exitCode?:number};
+export type CodingFile={path:string;content:string};
+export type CodingJobSummary={id:string;task:string;model:string;state:string;steps:number;summary:string;digest:string|null;createdAt:number;updatedAt:number;publishState:string;publication?:{url:string;branch:string};fileCount:number;eventCount:number};
+export type CodingJob=Omit<CodingJobSummary,"fileCount"|"eventCount">&{files:CodingFile[];events:CodingEvent[]};
+export type CodingStatus={enabled:boolean;publishRepository:string|null;activeId:string|null;limits:{steps:number;wallMs:number};jobs:CodingJobSummary[]};
 export type NasOperations={busy:boolean;memoryEngine?:"sqlite"|"hindsight"|"obsidian";hindsightBackend?:"legacy"|"local";memoryBusy?:boolean;activeChat?:{id:string;stopping:boolean}|null};
 export type ModelResidencyState="loaded"|"loading"|"unloaded"|"failed"|"unreachable"|"unknown";
 export type NasModelResidency={provider:CloudProvider;model:string;state:ModelResidencyState};
@@ -118,6 +123,9 @@ export class NasClient {
   saveModels(patch:NasModelPatch){return this.json<NasModels>("models",{method:"PUT",body:JSON.stringify(patch)});}
   status(){return this.json<NasStatus>("status",{signal:AbortSignal.timeout(8000)});}
   modelResidency(signal:AbortSignal){return this.json<NasModelResidency>("model-residency",{signal});}
+  codingStatus(signal?:AbortSignal){return this.json<CodingStatus>("coding",{signal});}
+  codingJob(id:string,signal?:AbortSignal){return this.json<CodingJob>("coding/job?"+new URLSearchParams({id}),{signal});}
+  codingAction<T=unknown>(action:string,body:object={}){return this.json<T>("coding",{method:"POST",body:JSON.stringify({action,...body})});}
   operations(){return this.json<NasOperations>("operations",{signal:AbortSignal.timeout(5000)});}
   stopChat(id:string){return this.json<NasOperations>("chat/stop",{method:"POST",body:JSON.stringify({id}),signal:AbortSignal.timeout(8000)});}
   async profile(){return importCompanionProfile(await this.json<unknown>("profile"));}
