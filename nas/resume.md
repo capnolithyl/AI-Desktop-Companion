@@ -4,7 +4,7 @@
 
 ## Experimental local Radiance
 
-Radiance 2.14.0 RDNA4 self-test passed; full GPU suite incomplete. Direct Qwen4 IQ4R 32K/cache/tools/reasoning verified. User service restart, memory release and API auth verified. [#193](https://github.com/capnolithyl/AI-Desktop-Companion/pull/193) live 0.9.99-nas; build hashes match. Obsidian-only + Foundations: 4K inputs, zero cache, ~17s TTFT, 24/85 t/s decode, buffered visible text; Off follow-up leaked deliberation. Direct short buffered control clean, 1.37/0.52s. [Draft #194](https://github.com/capnolithyl/AI-Desktop-Companion/pull/194): fresh clock at trusted system suffix, corrected engine label, matched synthetic transport probe, 14 focused tests passed. Local preview guard retained. Next: CI/approved merge, replay original turns and operator probe, validate cache/reasoning/cancel, safe streaming and Brain Lab. Strata rollback retained; no fallback/Hindsight migration; IPv6 audit pending. [Guide](LOCAL-INFERENCE.md).
+Radiance 2.14.0 RDNA4 self-test passed; full GPU suite incomplete. User service restart, memory release and API auth verified. Qwen4 IQ4R 32K; #193 deployed. #194 merged and live at ca3bab15, matching build hashes. Ordinary replay: first 20.64s, follow-up 3.47s vs 20.41s, 3584/4170 cached, no prose deliberation. Matched synthetic probe: buffered cold/follow-up 20.09/2.93s, SSE warm 1.49/0.27s; cache 0/4096/4608/4608, all clean Off responses. Warm ordering confounds transport speed; visible output still buffered. Next verify live read-only tool calls and cancellation, then safe incremental streaming and Brain Lab. No fallback/Hindsight migration; Strata rollback retained, IPv6 audit pending.
 
 ## Creative writing / local agent
 
