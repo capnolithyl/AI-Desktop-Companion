@@ -12,7 +12,7 @@ Radiance 2.14.0; GPU reseat restored Gen4 x2→x16. Qwen direct castle benchmark
 
 ## Coding Lab
 
-[#207](https://github.com/capnolithyl/AI-Desktop-Companion/pull/207) live 0.9.110, CI passed, PC worker updated. Forced budget and fresh resume preserve identical source digest. Fibonacci arithmetic correct, tests incomplete; resumed task spent 12 steps exploring docs, no edits. 0.9.111 candidate removes language-specific agent instructions; retry same correction. `nas/CODING.md` · [Trello](https://trello.com/c/9xoZX4LV).
+[#207](https://github.com/capnolithyl/AI-Desktop-Companion/pull/207) verified budget/resume digest. Fibonacci arithmetic correct, tests incomplete; 12-step retry wasted on docs. [#208](https://github.com/capnolithyl/AI-Desktop-Companion/pull/208) 0.9.111 published; language-neutral instructions; live replay pending. 0.9.112 candidate groups projects/checkpoints, inherits project identity on resume, permits legacy reassignment. 376 NAS tests, build, mobile Chromium fixture passed; live update pending. No worker change. `nas/CODING.md` · [Trello](https://trello.com/c/9xoZX4LV).
 
 ## Creative writing / local agent
 
