@@ -466,6 +466,11 @@ export function makeServer({store,config,key,musicCatalogFile="/data/music-libra
         const store=transcript??ownerStore;
         if (!store.exists(conversationId)) return json(res,404,{error:"Conversation not found"});
         if (foregroundUnavailable()) return json(res,409,{error:"Mikan is already responding"});
+        if(body.labReasoningEffort!==undefined){
+          if(!transcript)return json(res,400,{error:"Reasoning override is only available in Brain Lab"});
+          if(typeof body.labReasoningEffort!=="string"||!models.view().reasoningOptions?.includes(body.labReasoningEffort))
+            return json(res,400,{error:"Unsupported reasoning effort for active model"});
+        }
         const messageId=body.messageId;
         const expectedLast=body.expectedLastMessageId;
         if(messageId!==undefined&&(typeof messageId!=="string"||!/^[-\w]{1,100}$/.test(messageId)))
@@ -497,7 +502,7 @@ export function makeServer({store,config,key,musicCatalogFile="/data/music-libra
           ...(Array.isArray(failedAttempt.previousAttempts)?failedAttempt.previousAttempts:[]),
           Object.fromEntries(Object.entries(failedAttempt).filter(([name])=>["provider","requestedModel","actualModel","outcome","upstreamStatus","errorCode","timing","failedAt","requestTimeoutMs","firstOutputTimeoutMs","streamIdleTimeoutMs"].includes(name)))
         ].slice(-10):[];
-        const selected=models.active(),mode=research.get();
+        const activeModel=models.active(),selected=body.labReasoningEffort===undefined?activeModel:{...activeModel,reasoningEffort:body.labReasoningEffort},mode=research.get();
         if(obsidianOnly&&(!obsidianAvailable||mode!=="off"||selected.provider!=="custom"||!selected.localInference))
           return json(res,409,{error:"Obsidian only is unavailable. Check local inference, Foundations, Dungeon files and Web research Off."});
         if(body.privateSearch!==undefined&&typeof body.privateSearch!=="boolean")return json(res,400,{error:"Invalid private search option"});
