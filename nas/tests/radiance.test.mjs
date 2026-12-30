@@ -151,10 +151,11 @@ test("cancelled historical requests are excluded before history budgeting and se
  const cancelled={id:"cancelled",role:"user",content:"Abandoned request",inference:{outcome:"failed",errorCode:"cancelled"}};
  const previous=[{id:"u",role:"user",content:"Earlier question"},{id:"a",role:"assistant",content:"Earlier answer"}];
  const current={id:"new",role:"user",content:"New question"};
- const stored=[...previous,cancelled,current];
+ const partial={id:"partial",role:"assistant",content:"Abandoned partial",inference:{outcome:"failed",errorCode:"cancelled",truncated:true}};
+ const stored=[...previous,cancelled,partial,current];
  const history=boundedHistory(inferenceHistory(stored),1000);
  assert.deepEqual(history,[...previous,current].map(({role,content})=>({role,content})));
- assert.equal(stored[2],cancelled);
+ assert.equal(stored[2],cancelled);assert.equal(stored[3],partial);
  const body=await captureCompanion({history});
  assert.deepEqual(body.messages.slice(1),history);
  assert.ok(!JSON.stringify(body.messages).includes(cancelled.content));
@@ -254,4 +255,45 @@ test("serialized read-only tool recovery stays buffered and follows the existing
   }});
   assert.equal(lookups,1);assert.equal(calls,2);assert.equal(result.answer,"No matching notes found.");
   assert.deepEqual(visible,["No matching notes ","No matching notes found."]);
+});
+
+test("HTTP stop retains only a published guarded reply, never cleared tool preambles or hidden text",{timeout:10000},async()=>{
+ const {openStore}=await import("../storage.mjs"),{makeServer}=await import("../server.mjs");
+ for(const clear of [false,true]){
+  const store=openStore(":memory:"),key="synthetic-nas-test-key-012345678901",chat=store.newConversation();
+  const models=providerSettings({db:store.db,env});
+  let entered,first=true;
+  const started=new Promise(r=>entered=r);
+  const server=makeServer({store,key,models,foundationLoader:()=>({guardian:"Synthetic persona",keeper:"Synthetic reference",bytes:2}),
+   dungeonFiles:()=>assert.fail("Unexpected tool execution"),
+   generate:async args=>{
+    if(first){
+     first=false;args.onAgentText("Visible story text <hidden raw suffix>");
+     if(clear)args.onAgentTools();
+     entered();
+     await new Promise((_,reject)=>{if(args.signal.aborted)reject(args.signal.reason);else args.signal.addEventListener("abort",()=>reject(args.signal.reason),{once:true});});
+    }
+    assert.ok(!args.history.some(m=>m.content.includes("Abandoned")||m.content.includes("Visible story")));
+    return {content:"New answer.",toolCalls:[]};
+   }});
+  await new Promise(r=>server.listen(0,"127.0.0.1",r));
+  const base="http://127.0.0.1:"+server.address().port,headers={Authorization:"Bearer "+key,"Content-Type":"application/json"};
+  const post=(path,body)=>fetch(base+path,{method:"POST",headers,body:JSON.stringify(body)});
+  let pending;
+  try{
+   pending=post("/api/chat",{conversationId:chat.id,text:"Abandoned story",messageId:"stop-"+clear,expectedLastMessageId:null,streamNative:true}).then(r=>r.text());
+   await Promise.race([started,pending.then(()=>assert.fail("Unexpected early completion"))]);
+   const ops=await (await fetch(base+"/api/operations",{headers})).json();
+   assert.equal((await post("/api/chat/stop",{id:ops.activeChat.id})).status,200);
+   const stream=await pending,rows=store.messages(chat.id);
+   assert.match(stream,/event: preview/);assert.doesNotMatch(stream,/hidden raw suffix/);
+   assert.equal(rows[0].inference.errorCode,"cancelled");
+   assert.equal(rows.length,clear?1:2);
+   if(!clear){assert.match(stream,/event: done/);assert.equal(rows[1].content,"Visible story text ");assert.equal(rows[1].inference.errorCode,"cancelled");assert.equal(rows[1].inference.truncated,true);}
+   else assert.match(stream,/event: error/);
+   assert.equal((await (await fetch(base+"/api/operations",{headers})).json()).busy,false);
+   const follow=await post("/api/chat",{conversationId:chat.id,text:"New question",messageId:"follow-"+clear,expectedLastMessageId:rows.at(-1).id,streamNative:true});
+   assert.match(await follow.text(),/event: done/);assert.equal(store.messages(chat.id).at(-1).content,"New answer.");
+  }finally{await new Promise(r=>server.close(r));store.db.close();}
+ }
 });
