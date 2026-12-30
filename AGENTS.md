@@ -10,7 +10,7 @@ Deterministic code still owns authentication, consent, privacy boundaries, schem
 
 ## Workflow
 
-GitHub is implementation source of truth; Trello tracks work. Inspect current code before changes, keep the NAS experiment isolated until tested, preserve user data and credentials, and prefer shared runtime-independent modules over duplicate UI or semantic policy.
+GitHub is implementation source of truth; Trello tracks work. Increment the NAS package and lockfile versions together for functional releases on preview; documentation-only checkpoint changes do not need a bump. Verify the installed version, commit and backend hash. Inspect current code before changes, keep the NAS experiment isolated until tested, preserve user data and credentials, and prefer shared runtime-independent modules over duplicate UI or semantic policy.
 
 ## Mikan project handoff
 
