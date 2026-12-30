@@ -12,7 +12,7 @@ Radiance 2.14.0; GPU reseat restored Gen4 x2→x16. Qwen direct castle benchmark
 
 ## Coding Lab
 
-[#206](https://github.com/capnolithyl/AI-Desktop-Companion/pull/206) live 0.9.109, real Fibonacci run lost source at 24 steps. 0.9.110 candidate: automatic recovery, configurable budgets, live phase, resume, pipefail and Fedora fixes. Update worker before NAS; force budget and verify resume/export, then repeat Fibonacci. Details: `nas/CODING.md` · [Trello](https://trello.com/c/9xoZX4LV).
+[#207](https://github.com/capnolithyl/AI-Desktop-Companion/pull/207) live 0.9.110, CI passed, PC worker updated. Forced budget and fresh resume preserve identical source digest. Fibonacci arithmetic correct, tests incomplete; resumed task spent 12 steps exploring docs, no edits. 0.9.111 candidate removes language-specific agent instructions; retry same correction. `nas/CODING.md` · [Trello](https://trello.com/c/9xoZX4LV).
 
 ## Creative writing / local agent
 
