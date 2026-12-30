@@ -67,7 +67,10 @@ export type DungeonProposalStatus={enabled:boolean;canPublish:boolean;destinatio
 export class NasRequestError extends Error {
   constructor(message:string,readonly status:number){super(message);}
 }
+export type SentinelReport={id:string;time:number;status:string;width:number|null;speed:number|null;busy:number|null;expected_width:number;expected_speed:number};
+export type SentinelStatus={enabled:boolean;fresh:boolean;ageSeconds:number|null;latest:SentinelReport|null;incident:{since:number;report:SentinelReport}|null;lastHealthy:SentinelReport|null;event:{id:string;kind:"degraded"|"recovered";time:number;report:SentinelReport}|null};
 export class NasClient {
+  sentinel(){return this.json<SentinelStatus>("sentinel",{signal:AbortSignal.timeout(5000)});}
   constructor(private readonly key:string){}
   private async request(path:string,options:RequestInit={}){
     const response=await fetch("/api/"+path,{...options,cache:"no-store",headers:{
