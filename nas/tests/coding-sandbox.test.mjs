@@ -150,3 +150,17 @@ test("time budget expires inference and retains an independent final snapshot",a
   assert.equal(lab.status().activeId,null);assert.equal(job.state,"budget");assert.equal(job.budgetReason,"time");
   assert.deepEqual(job.files,files);assert.ok(stopped);db.close();
 });
+
+test("Coding Lab prompt leaves language specifics to existing project guidance",async()=>{
+  const db=new DatabaseSync(":memory:");let request;
+  const lab=createCodingSandbox({db,worker:async p=>p==="/health"?{protocol:2}:p==="/snapshot"?{files}: {},requestModel:async args=>{request=args;return call("finish",{paths:[files[0].path],summary:"done"});}});
+  const {id}=lab.start({task:"Apply the requested correction using project instructions"},config);
+  await done(lab);
+  assert.equal(lab.get(id).state,"review");
+  assert.doesNotMatch(request.system,/blood guide|blood map|blood show|Blood workshop/);
+  assert.match(request.system,/project guidance and documentation when needed/);
+  assert.match(request.system,/No network, secrets, personal memory, host access/);
+  assert.match(request.system,/Publication requires separate owner approval/);
+  assert.equal(request.history[0].content,"Apply the requested correction using project instructions");
+  db.close();
+});
