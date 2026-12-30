@@ -1,5 +1,7 @@
 import {createHash} from "node:crypto";
-export const CODING_LIMITS=Object.freeze({steps:24,wallMs:15*60*1000,commandMs:60000,outputChars:6000,files:24,artifactBytes:65536,historyChars:32000});
+export const CODING_LIMITS=Object.freeze({steps:48,wallMs:15*60*1000,commandMs:60000,outputChars:6000,files:24,artifactBytes:65536,historyChars:32000});
+export const CODING_PROTOCOL=2;
+export const CODING_BUDGET=Object.freeze({minSteps:1,maxSteps:120,minMinutes:1,maxMinutes:30});
 export const codingError=(message,status=400)=>Object.assign(Error(message),{status});
 export const jobId=id=>typeof id==="string"&&/^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/.test(id);
 export function artifactPath(path){
@@ -23,4 +25,12 @@ export function artifactDigest(files){return createHash("sha256").update(JSON.st
 export function artifactPaths(paths){
   if(!Array.isArray(paths)||!paths.length||paths.length>CODING_LIMITS.files||paths.some(p=>!artifactPath(p))||new Set(paths).size!==paths.length)throw codingError("Invalid artifact path list");
   return paths;
+}
+
+export function codingBudget({steps,wallMs}={},defaults=CODING_LIMITS){
+  const budget={steps:steps??defaults.steps,wallMs:wallMs??defaults.wallMs};
+  if(!Number.isInteger(budget.steps)||budget.steps<CODING_BUDGET.minSteps||budget.steps>CODING_BUDGET.maxSteps||
+    !Number.isInteger(budget.wallMs)||budget.wallMs<CODING_BUDGET.minMinutes*60000||budget.wallMs>CODING_BUDGET.maxMinutes*60000)
+    throw codingError("Choose 1–120 steps and 1–30 minutes");
+  return budget;
 }
