@@ -4,7 +4,7 @@
 
 ## Experimental local Radiance
 
-Radiance 2.14.0 RDNA4 self-test passed; full GPU suite incomplete. Service/auth/restart verified; Qwen4 IQ4R 32K. #193/#194 live, follow-up 20.41→3.47s (3584/4170 cached). #195 prefill/mid-decode cancellation, isolation and retry verified. #197 live 0.9.101-nas 604901f, matching backend hashes; visible preview 3.35s, stop at 26.32s discards text. Dungeon round trip 20.23s: two calls, read 0.21s, second prefill 14.65s (3527 uncached tokens); answer accuracy unverified. [#198](https://github.com/capnolithyl/AI-Desktop-Companion/pull/198) 0.9.102 saves guarded interrupted prose, excludes cancelled pair from inference/learning, follows bottom only, device-local 14–24px font. 17 focused synthetic tests passed including HTTP stop/cleared preview; CI/UI live pending. Unmarked deliberation may still surface; structural suffixes held. Next live stop/reload/followup, scroll/font, retrieval latency and Brain Lab. Strata rollback retained; IPv6 audit pending; no fallback/Hindsight migration.
+Radiance 2.14.0 RDNA4 self-test passed; full GPU suite incomplete. Service/auth/restart verified; Qwen4 IQ4R 32K. #193–198 live; 0.9.102-nas 44a1f0b matching hashes, owner confirms partial retention, scroll-follow and font. Warm preview 3.35s; stop isolation tested. #198 17 synthetic tests passed. Unmarked deliberation may surface; structural suffixes held. Strata rollback retained; IPv6 audit pending; no fallback/Hindsight migration.
 
 ## Creative writing / local agent
 
@@ -16,12 +16,7 @@ Directed sync #188 verified: 145 active, 262 paused retained; all-workspace sync
 
 ## Obsidian first
 
-Dec 19 · Baseline approved Dungeon Markdown with Foundations, personality and current chat before tuning Hindsight. Preserve both banks. Research freshness unverified.
-
-[PR #185](https://github.com/capnolithyl/AI-Desktop-Companion/pull/185) targets preview 0.9.92-nas. Local NAS build, 309 NAS and 212 brain tests passed. Simulated tools and persistence passed; Chromium verified Lab and engine switching. Live recall/latency unmeasured.
-
-1. With local inference, Foundations, whole Markdown and Web research Off, enable **Memory engine & dreaming → Use Obsidian only**. Chat/Lab pause Hindsight, indexed fallback, SQLite recall and learning; switching off restores settings.
-2. Brain Lab 2.0 → Run Obsidian baseline, private search unchecked. Ten fresh chats, twelve sequential turns. Keep the JSON report private. Separate Foundation context from retrieval. Check selection, interpretation, latency, calls and tokens; no auto-grading. See `src/web/brain-prompts.ts`, `nas/dungeon-files.mjs`, `nas/server.mjs`, [Lab](https://trello.com/c/YPCt3BuU) and [Dungeon](https://trello.com/c/reHTeOm2).
+Dec 29 · Live #198 Brain Lab baseline completed: 10 scenarios/12 turns, 16 model calls, 192.63s summed pipeline (136.89s prefill, 26.66s generation). Obsidian-only, reasoning Off, private search offered (one approved). All calls completed, zero memory commits. Four personal/hardware recall turns skipped available Dungeon tool; novel request used incomplete unrelated Dungeon results and skipped available Notion tools. Correction passed; note proposal intercepted. One explicit remember request acknowledged without draft. Prompt permits tool use only when worthwhile; uncertainty isn't evidence of absence. Verify missed facts actually exist in approved notes. Next evaluate deterministic cache-friendly navigational directory of approved titles/headings, route by model judgment, preserve whole-note access and privacy. Replay same pack, measure selection/accuracy/calls/tokens/cache. No code change or raw report in GitHub. See `nas/companion-agent.mjs`, `nas/dungeon-files.mjs`, [Lab](https://trello.com/c/YPCt3BuU), [Dungeon](https://trello.com/c/reHTeOm2).
 
 ## Parked Hindsight work
 
