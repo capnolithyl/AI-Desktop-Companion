@@ -13,7 +13,7 @@ Read [AGENTS.md](AGENTS.md) and the checkpoint for the component you are continu
 
 ## Shared priorities and dependencies
 
-- Radiance 2.14.0: #193/#194 live, auth/cache verified; follow-up 20.41→3.47s. Live tools passed; prefill dominates. #195 live 37f935fc: prefill/mid-decode cancellation, new-turn isolation, retry all passed. #196 merged (0.9.100-nas); installed version last verified 0.9.99. #197 (0.9.101-nas) guarded Off-mode previews, 22 focused tests passed, CI/live pending. Next streaming replay, retrieval latency, Brain Lab. Strata rollback retained; IPv6 audit pending; no fallback/Hindsight migration.
+- Radiance 2.14.0: #193/#194 live, auth/cache verified; follow-up 20.41→3.47s. Live tools passed; prefill dominates. #195 live 37f935fc: prefill/mid-decode cancellation, new-turn isolation, retry all passed. #196 merged (0.9.100-nas); installed version last verified 0.9.99. #197 (0.9.101-nas) guarded Off-mode previews, 22 focused tests passed; owner confirms visible streaming. Next build/timing verification, streaming tools/cancel, retrieval latency, Brain Lab. Strata rollback retained; IPv6 audit pending; no fallback/Hindsight migration.
 
 - Bloodorange: independent experimental Blood companion rewrite. Shared web companion, separate settings, local-first replaceable inference, Markdown-first memory and model-driven recall. Preserve character/chat, manual model selection, approved fallback, device revocation, Beholder history, owner-approved memory writes and readable Brain Lab diagnostics. Voice deferred; SearXNG/GitHub App and Actions auto-install preferred. See private roadmap/checkpoint for detailed requirements and milestones; no existing runtime migration.
 
