@@ -4,7 +4,7 @@ import {DatabaseSync} from "node:sqlite";
 import {mkdtempSync,rmSync} from "node:fs";
 import {tmpdir} from "node:os";
 import {join} from "node:path";
-import {providerSettings} from "../provider-settings.mjs";
+import {providerSettings,boundedHistory,inferenceHistory} from "../provider-settings.mjs";
 import {generateReply} from "../providers.mjs";
 
 const env={MIKAN_INFERENCE_PROVIDER_LOCK:"custom",MIKAN_LOCAL_INFERENCE_ENGINE:"radiance",MIKAN_LOCAL_INFERENCE_BASE_URL:"https://test.example.ts.net/v1"};
@@ -145,4 +145,22 @@ test("matched agent request uses identical instructions, history and tools for b
  const transportNeutral=({stream,stream_options,...body})=>body;
  assert.deepEqual(transportNeutral(streamed),transportNeutral(buffered));
  assert.equal(streamed.reasoning_effort,"none");assert.equal(streamed.tool_choice,"auto");
+});
+
+test("cancelled historical requests are excluded before history budgeting and serialization; explicit retry survives",async()=>{
+ const cancelled={id:"cancelled",role:"user",content:"Abandoned request",inference:{outcome:"failed",errorCode:"cancelled"}};
+ const previous=[{id:"u",role:"user",content:"Earlier question"},{id:"a",role:"assistant",content:"Earlier answer"}];
+ const current={id:"new",role:"user",content:"New question"};
+ const stored=[...previous,cancelled,current];
+ const history=boundedHistory(inferenceHistory(stored),1000);
+ assert.deepEqual(history,[...previous,current].map(({role,content})=>({role,content})));
+ assert.equal(stored[2],cancelled);
+ const body=await captureCompanion({history});
+ assert.deepEqual(body.messages.slice(1),history);
+ assert.ok(!JSON.stringify(body.messages).includes(cancelled.content));
+ const retryHistory=boundedHistory(inferenceHistory([...previous,cancelled]),1000);
+ assert.equal(retryHistory.at(-1).content,cancelled.content);
+ assert.equal(retryHistory.filter(m=>m.content===cancelled.content).length,1);
+ const otherFailure={role:"user",content:"Failed for another reason",inference:{outcome:"failed",errorCode:"timeout"}};
+ assert.ok(inferenceHistory([otherFailure,current]).includes(otherFailure));
 });

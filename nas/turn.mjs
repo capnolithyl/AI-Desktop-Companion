@@ -3,7 +3,7 @@ import {performance} from "node:perf_hooks";
 import {assistantTurnInstructionParts,joinAssistantInstructionParts} from "../src/assistant-instructions.ts";
 import {roleplayActive} from "../src/narration-filter.ts";
 import {reviewResearchCompletion,groundedResearchFallback} from "../src/evidence-verification.ts";
-import {boundedHistory} from "./provider-settings.mjs";
+import {boundedHistory,inferenceHistory} from "./provider-settings.mjs";
 import {nativeResearchAvailable,structuredResearchPrompt,structuredResearchTool,reviewNativeResearch} from "./native-research.mjs";
 import {researchTurn,researchInstructions} from "./research.mjs";
 import {companionTurn,companionSystem,conversationGrounding} from "./companion-agent.mjs";
@@ -54,7 +54,7 @@ export async function executeNasTurn({store,conversationId,question,selected,mod
     // recall service receives only bounded owner-authored text, never model
     // generated queries, private note contents or prior assistant messages.
     markFoundationChat(store.db,conversationId);
-    const rawHistory=store.messages(conversationId,80);
+    const rawHistory=inferenceHistory(store.messages(conversationId,80));
     const history=boundedHistory(rawHistory,selected.historyChars);
     const profile=currentProfile(promptFile,store);
     const memory={text:"",ids:[],auditLines:[],engine:runtime.memoryMode==="obsidian"?"obsidian":"foundation-only"};
@@ -78,7 +78,7 @@ export async function executeNasTurn({store,conversationId,question,selected,mod
   }
   const modelLed=publicAgent&&(["nvidia","groq","cerebras","arli"].includes(selected.provider)||selected.provider==="custom"&&selected.customNativeTools!==false);
   const {history,rawHistory}=await trace.measure("context",async()=>{
-    const rawHistory=store.messages(conversationId,80);
+    const rawHistory=inferenceHistory(store.messages(conversationId,80));
     return {history:boundedHistory(rawHistory,selected.historyChars),rawHistory};
   });
   const dungeonUsed=rawHistory.some(m=>m.inference?.dungeonUsed===true);
