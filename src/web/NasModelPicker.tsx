@@ -13,9 +13,10 @@ function useModelResidency(client:NasClient|undefined,current:ModelChoice){
     setResult(null);
     if(!client)return;
     let closed=false,active:AbortController|null=null,timer:number|undefined;
+    const visible=()=>!document.hidden;
     const clear=()=>{window.clearTimeout(timer);active?.abort();active=null;};
     const poll=async()=>{
-      if(closed||active||document.visibilityState==="hidden")return;
+      if(closed||active||!visible())return;
       const controller=new AbortController();active=controller;
       const deadline=window.setTimeout(()=>controller.abort(),5000);
       try{
@@ -26,11 +27,11 @@ function useModelResidency(client:NasClient|undefined,current:ModelChoice){
         window.clearTimeout(deadline);
         if(active===controller){
           active=null;
-          if(!closed&&document.visibilityState!=="hidden")timer=window.setTimeout(()=>void poll(),4000);
+          if(!closed&&visible())timer=window.setTimeout(()=>void poll(),4000);
         }
       }
     };
-    const visibility=()=>{clear();setResult(null);if(document.visibilityState!=="hidden")void poll();};
+    const visibility=()=>{clear();setResult(null);if(visible())void poll();};
     void poll();document.addEventListener("visibilitychange",visibility);
     return()=>{closed=true;clear();document.removeEventListener("visibilitychange",visibility);};
   },[client,provider,model]);
