@@ -330,6 +330,7 @@ export function makeServer({store,config,key,musicCatalogFile="/data/music-libra
       }
       if (req.method==="GET" && path==="/api/status")
         return json(res,200,{...models.view(),...operations(),build:BUILD,privateSearchAvailable:!!foundationLoader&&!!models.inferenceProviderLock&&research.get()==="off"});
+      if(req.method==="GET"&&path==="/api/model-residency")return json(res,200,await models.modelResidency());
       if(req.method==="GET"&&path==="/api/operations")return json(res,200,operations());
       if(req.method==="POST"&&path==="/api/chat/private-search/decision"){
         const body=await readJson(req,1024);
@@ -696,4 +697,5 @@ export function startServer(env=process.env) {
   return server;
 }
 if (process.argv[1] && pathToFileURL(process.argv[1]).href===import.meta.url) startServer();
+
 

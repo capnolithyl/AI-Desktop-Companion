@@ -1,13 +1,46 @@
-import {useId,useRef,useState} from "react";
+import {useEffect,useId,useRef,useState} from "react";
 import {Check,ChevronDown,Search,X,Layers,RefreshCw} from "lucide-react";
-import type {CloudProvider,ProviderEntry} from "./nas-client";
+import type {CloudProvider,ProviderEntry,NasClient,ModelResidencyState,NasModelResidency} from "./nas-client";
 import {filterModels,modelChoiceKey,providerNames,readableModelName,type ModelChoice} from "./nas-model-catalog";
 
-type Props={entries:ProviderEntry[];current:ModelChoice;onSelect:(choice:ModelChoice)=>void;disabled?:boolean;label?:string;onRefresh?:()=>Promise<void>};
+type Props={entries:ProviderEntry[];current:ModelChoice;onSelect:(choice:ModelChoice)=>void;disabled?:boolean;label?:string;onRefresh?:()=>Promise<void>;residencyClient?:NasClient};
 const PAGE_SIZE=60;
-export function NasModelPicker({entries,current,onSelect,disabled=false,label="Choose inference model",onRefresh}:Props){
+const residencyLabels:Record<ModelResidencyState,string>={loaded:"Loaded",loading:"Loading model…",unloaded:"Not loaded",failed:"Model load failed",unreachable:"Engine unreachable",unknown:"Status unknown"};
+function useModelResidency(client:NasClient|undefined,current:ModelChoice){
+  const [result,setResult]=useState<NasModelResidency|null>(null);
+  const {provider,model}=current;
+  useEffect(()=>{
+    setResult(null);
+    if(!client)return;
+    let closed=false,active:AbortController|null=null,timer:number|undefined;
+    const clear=()=>{window.clearTimeout(timer);active?.abort();active=null;};
+    const poll=async()=>{
+      if(closed||active||document.visibilityState==="hidden")return;
+      const controller=new AbortController();active=controller;
+      const deadline=window.setTimeout(()=>controller.abort(),5000);
+      try{
+        const next=await client.modelResidency(controller.signal);
+        if(!closed&&active===controller)setResult(next);
+      }catch{if(!closed&&active===controller)setResult(null);}
+      finally{
+        window.clearTimeout(deadline);
+        if(active===controller){
+          active=null;
+          if(!closed&&document.visibilityState!=="hidden")timer=window.setTimeout(()=>void poll(),4000);
+        }
+      }
+    };
+    const visibility=()=>{clear();setResult(null);if(document.visibilityState!=="hidden")void poll();};
+    void poll();document.addEventListener("visibilitychange",visibility);
+    return()=>{closed=true;clear();document.removeEventListener("visibilitychange",visibility);};
+  },[client,provider,model]);
+  if(!client)return null;
+  return result?.provider===provider&&result.model===model&&Object.hasOwn(residencyLabels,result.state)?result.state:"unknown";
+}
+export function NasModelPicker({entries,current,onSelect,disabled=false,label="Choose inference model",onRefresh,residencyClient}:Props){
   const dialog=useRef<HTMLDialogElement>(null),search=useRef<HTMLInputElement>(null),trigger=useRef<HTMLButtonElement>(null);
   const heading=useId();
+  const residency=useModelResidency(residencyClient,current);
   const [provider,setProvider]=useState<CloudProvider|"all">(current.provider),[query,setQuery]=useState(""),[limit,setLimit]=useState(PAGE_SIZE);
   const [refreshing,setRefreshing]=useState(false),[error,setError]=useState(""),[opened,setOpened]=useState(false);
   const available=entries.filter(e=>e.models.length>0);
@@ -23,8 +56,8 @@ export function NasModelPicker({entries,current,onSelect,disabled=false,label="C
   }
   async function refresh(){if(!onRefresh)return;setRefreshing(true);setError("");try{await onRefresh();setLimit(PAGE_SIZE);}catch(e){setError(e instanceof Error?e.message:String(e));}finally{setRefreshing(false);}}
   return <div className="nas-model-picker">
-    <button ref={trigger} type="button" className="nas-model-trigger" aria-label={label+": "+providerNames[current.provider]+" "+current.model} aria-haspopup="dialog" disabled={disabled||!available.length} onClick={open}>
-      <Layers size={17} aria-hidden="true"/><span><strong>{readableModelName(current.model)}</strong><small>{providerNames[current.provider]}</small></span><ChevronDown size={17} aria-hidden="true"/>
+    <button ref={trigger} type="button" className="nas-model-trigger" aria-label={label+": "+providerNames[current.provider]+" "+current.model+(residency?" · "+residencyLabels[residency]:"")} aria-haspopup="dialog" disabled={disabled||!available.length} onClick={open}>
+      <Layers size={17} aria-hidden="true"/><span><strong>{readableModelName(current.model)}</strong><small>{providerNames[current.provider]}{residency&&<span className="nas-model-residency" data-state={residency} title={residencyLabels[residency]}><i aria-hidden="true"/>{residencyLabels[residency]}</span>}</small></span><ChevronDown size={17} aria-hidden="true"/>
     </button>
     <dialog ref={dialog} className="nas-model-dialog" aria-labelledby={heading} onClose={()=>{setOpened(false);trigger.current?.focus({preventScroll:true});}} onClick={e=>{if(e.target===e.currentTarget)dialog.current?.close();}}>
       <div className="nas-model-dialog-inner">
