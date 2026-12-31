@@ -2376,5 +2376,13 @@ test("local document navigation admits a bounded continuation without a novel-sp
    assert.ok(reads[2].maxBytes<reads[1].maxBytes);assert.equal(reads[2].offset,5);
    assert.ok(dungeonBudget<=13107);
    assert.equal(answer.researched.sources.length,2);assert.ok(answer.researched.sources.every(s=>s.coverage!=="outline only"));
+   assert.deepEqual(answer.researched.retrievalEvents,[
+     {tool:"find_knowledge",count:16,status:"completed"},
+     {tool:"read_knowledge",count:1,status:"completed",scope:"outline"},
+     {tool:"read_knowledge",count:1,status:"completed",scope:"ordered"},
+     {tool:"read_knowledge",count:1,status:"completed",scope:"ordered"},
+     {tool:"read_dungeon",count:1,status:"completed"}
+   ]);
+   assert.doesNotMatch(JSON.stringify(answer.researched.retrievalEvents),/Synthetic note|Manual.md|deployment manual/);
  }finally{store.db.close();}
 });

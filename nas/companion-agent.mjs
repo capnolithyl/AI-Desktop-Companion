@@ -122,7 +122,7 @@ const suppliedWebURLs=question=>[...question.matchAll(/https?:\/\/[^\s<>"']+/gi)
 
 export async function companionTurn({store,conversationId,question,history,rawHistory,memory,profile,selected,mode,requestModel,reserve,canRequest,search,read,knowledge,trace,onDelta,activity,signal,now=new Date(),memoryEngine,dungeonSearch,onPreview,streamNative=false,foundation,dungeonFiles,dungeonPropose,privateSearch,runtime={}}){
   const initial=cleanHistory(history);
-  const transcript=[...initial],sources=[],publicSources=[],handles=new Map(),ids=new Set(memory.ids),auditLines=[...memory.auditLines];
+  const transcript=[...initial],sources=[],publicSources=[],retrievalEvents=[],handles=new Map(),ids=new Set(memory.ids),auditLines=[...memory.auditLines];
   let recalledEngine=memory.engine;
   let dungeonUsed=rawHistory.some(m=>m.inference?.dungeonUsed===true);
   if(foundation&&!approvedPrivateProvider(selected))throw Object.assign(Error("Private Foundation requires approved Arli or host-pinned local inference"),{code:"foundation-provider"});
@@ -453,6 +453,22 @@ export async function companionTurn({store,conversationId,question,history,rawHi
           activity({title:"Knowledge read failure",detail:failure.code+" · scope "+(["excerpt","full","manuscript","scenes","outline","ordered"].includes(a?.scope)?a.scope:"unknown"),lines:[]});
         }else out=toolError("tool-execution-failed",name==="search_web"?"Search request failed":name==="read_webpage"?"Webpage read failed: "+publicWebFailure(e):"The requested tool could not complete.");
         if(name==="read_webpage")activity({title:"Webpage read failure",detail:publicWebFailure(e),lines:publicTarget?[new URL(publicTarget).hostname]:[]});}
+      // Record only result receipts from this turn, never the model's claims,
+      // queries, private note bodies, or a conversation-wide Dungeon flag.
+      const retrievalCounts={
+        find_knowledge:()=>out.documents?.length??0,
+        read_knowledge:()=>out.document?1:0,
+        read_dungeon:()=>out.returnedFiles??0,
+        search_dungeon:()=>out.excerpts?.length??0,
+        search_web:()=>out.sources?.length??0,
+        request_public_search:()=>out.sources?.length??0,
+        read_webpage:()=>out.source?.content?.trim()?1:0
+      };
+      if(Object.hasOwn(retrievalCounts,name)){
+        const count=retrievalCounts[name]();
+        retrievalEvents.push({tool:name,count:Number.isSafeInteger(count)&&count>=0?count:0,status:out.error?"unsuccessful":"completed",
+          ...(name==="read_knowledge"&&out.document&&["outline","scenes","excerpt","full","manuscript","ordered"].includes(a?.scope)?{scope:a.scope}:{})});
+      }
       if(out.error)activity({title:"Companion tool not completed",detail:name+": "+out.error,lines:out.code?[out.code]:[]});
       if(name==="search_web"||name==="read_webpage")out={...out,webOperationsRemaining:webAllowed&&!dungeonUsed?Math.max(0,webLimit-webOperations):0};
       if(stablePrivateSystem)out={...out,runtime:{usedPrivateScopes:[...privateRecalls],toolRequestsRemaining:Math.max(0,10-toolCount),modelCallsRemaining:Math.max(0,maxCalls-modelCalls),publicWebOperationsRemaining:0,...(remainingEvidenceBytes()!==undefined?{estimatedRemainingEvidenceBytes:Math.max(0,remainingEvidenceBytes()-messageBytes(out))}:{})}};
@@ -465,5 +481,5 @@ export async function companionTurn({store,conversationId,question,history,rawHi
   // Model output is plain dialogue. Source metadata remains in diagnostics.
   trace.firstText();if(streaming)onPreview(answer);else onDelta(answer);
   activity({title:"Companion answer",detail:modelCalls+" model calls; "+toolCount+" tool requests",lines:[]});
-  return {answer,memory:{...memory,...(recalledEngine!==undefined?{engine:recalledEngine}:{}),ids:[...ids],auditLines:[...new Set(auditLines)].slice(0,32)},researched:{sources:sources.map(s=>({...metadata(s),content:s.content})),local:local||privateChat,dungeonUsed,...(truncated?{truncated:true}:{}),...(privateChat?{foundationUsed:true}:{}),note:"",evidence:"",agentEvidence:publicSources.slice(0,4)}};
+  return {answer,memory:{...memory,...(recalledEngine!==undefined?{engine:recalledEngine}:{}),ids:[...ids],auditLines:[...new Set(auditLines)].slice(0,32)},researched:{sources:sources.map(s=>({...metadata(s),content:s.content})),local:local||privateChat,dungeonUsed,...(truncated?{truncated:true}:{}),...(privateChat?{foundationUsed:true}:{}),note:"",evidence:"",agentEvidence:publicSources.slice(0,4),retrievalEvents}};
 }

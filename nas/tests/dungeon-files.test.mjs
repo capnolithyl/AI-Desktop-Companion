@@ -67,12 +67,13 @@ test("same private conversation uses current model and whole-note tool, never ex
       return {toolCalls:[],content:"Beholder answer."};
     }});
     assert.equal(result.researched.foundationUsed,true);assert.equal(result.researched.dungeonUsed,true);assert.equal(reads,1);assert.equal(calls,2);
+    assert.deepEqual(result.researched.retrievalEvents,[{tool:"read_dungeon",count:1,status:"completed"}]);
     assert.doesNotMatch(JSON.stringify(event),/FULL_PRIVATE_MARKDOWN/);
-    store.append(chat.id,"assistant",result.answer);store.append(chat.id,"user","Which model now?");
-    await executeNasTurn({...args,question:"Which model now?",selected:{provider:"arli",model:"Model-B",historyChars:32000},requestModel:async p=>{
+    store.append(chat.id,"assistant",result.answer,{dungeonUsed:true,retrievalEvents:result.researched.retrievalEvents});store.append(chat.id,"user","Which model now?");
+    const next=await executeNasTurn({...args,question:"Which model now?",selected:{provider:"arli",model:"Model-B",historyChars:32000},requestModel:async p=>{
       assert.match(p.system,/Model-B/);assert.doesNotMatch(p.system,/Model-A/);return {toolCalls:[],content:"Model B."};
     }});
-    assert.equal(reads,1);
+    assert.equal(reads,1);assert.deepEqual(next.researched.retrievalEvents,[]);assert.equal(next.researched.dungeonUsed,true);
   }finally{store.db.close();}
 });
 

@@ -227,3 +227,17 @@ html:has(.nas-app),body:has(.nas-app),body:has(.nas-gate){background:#211412!imp
 .nas-app .nas-coding-lab details summary{cursor:pointer;color:#f5c59d;overflow-wrap:anywhere;}
 
 .nas-app .nas-coding-budget{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}.nas-app .nas-coding-progress{display:flex;align-items:flex-start;gap:10px;border:1px solid #a66b38;border-radius:9px;padding:12px;margin-block:10px;background:#33251e}.nas-app .nas-coding-pulse{width:9px;height:9px;border-radius:50%;background:#ffb05c;flex:none;margin-top:6px;animation:nas-coding-pulse 1.5s ease-in-out infinite}@keyframes nas-coding-pulse{50%{opacity:.35}}@media(prefers-reduced-motion:reduce){.nas-app .nas-coding-pulse{animation:none}}
+
+/* Backend retrieval receipts, independent of the assistant's prose. */
+.nas-app .nas-retrieval,.nas-app .nas-retrieval-empty{font-size:12px;line-height:1.45;color:#d9b6a5;margin-top:10px;min-width:0;overflow-wrap:anywhere;}
+.nas-app .nas-retrieval-empty{display:flex;align-items:center;gap:6px;opacity:.85;}
+.nas-app .nas-retrieval summary{display:flex;align-items:center;gap:6px;cursor:pointer;color:#ffd29d;min-height:32px;}
+.nas-app .nas-retrieval summary::after{content:"▾";margin-inline-start:auto;}
+.nas-app .nas-retrieval[open] summary::after{content:"▴";}
+.nas-app .nas-retrieval summary svg,.nas-app .nas-retrieval-empty svg{flex-shrink:0;}
+.nas-app .nas-retrieval-details{display:grid;gap:7px;border-inline-start:2px solid #a86c4966;padding:5px 9px 7px;margin-inline-start:6px;}
+.nas-app .nas-retrieval-details small{color:#c9a98f;font-size:11px;}
+.nas-app .nas-retrieval-source{display:grid;gap:2px;min-width:0;}
+.nas-app .nas-retrieval-source button{font:inherit;color:#ffd29d;text-align:start;text-decoration:underline;background:none;border:0;padding:0;cursor:pointer;overflow-wrap:anywhere;min-width:0;}
+.nas-app .nas-retrieval summary:focus-visible,.nas-app .nas-retrieval-source button:focus-visible{outline:2px solid #ffc18a;outline-offset:2px;}
+@media(pointer:coarse){.nas-app .nas-retrieval summary{min-height:44px;}}
