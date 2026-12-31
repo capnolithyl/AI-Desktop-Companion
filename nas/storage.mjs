@@ -34,6 +34,9 @@ export function openStore(path) {
       updated_at INTEGER NOT NULL DEFAULT (unixepoch())
     );`);
 
+  db.exec(`CREATE TABLE IF NOT EXISTS nas_context_checkpoints (
+    conversation_id TEXT PRIMARY KEY REFERENCES conversations(id) ON DELETE CASCADE,
+    through_id TEXT NOT NULL, summary TEXT NOT NULL, updated_at INTEGER NOT NULL)`);
   // Dedicated table; never changes the desktop-owned memory schema.
   db.exec("CREATE TABLE IF NOT EXISTS nas_companion_profile (id INTEGER PRIMARY KEY CHECK(id=1), profile_json TEXT NOT NULL)");
   function getProfile(fallback) {
