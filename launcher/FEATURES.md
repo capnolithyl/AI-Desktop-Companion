@@ -1,6 +1,6 @@
 # Mikan Launcher — living feature reference
 
-**Source baseline:** v1.23.1 (versionCode 126), Quick search edge spacing, 2026-12-29.
+**Source baseline:** v1.23.2 (versionCode 127), Warm Twilight entrance, 2026-12-31.
 **Development:** [PR #117](https://github.com/capnolithyl/AI-Desktop-Companion/pull/117), branch `feature/mikan-launcher-v01`. Check current branch and Gradle version before changing this document.
 **Purpose:** a free, personal, offline-first Android launcher inspired by the Mikan OS home-screen mockup. Separate from Pocket Mikan, desktop Mikan and the NAS. This document tracks the launcher only.
 
@@ -12,9 +12,13 @@
 
 Build success, release publication, installation and individual feature verification are distinct. Do not promote a status without evidence.
 
+## v1.23.2 — Warm Twilight entrance
+
+Owner screenshot confirms the existing entrance shows clock, date, weather, next event, notification-app count and six quick apps. Retheme only `HomeActivity.showEntrance()` using independent `EntranceTheme`: dark plum vertical gradient, cream clock, lavender secondary text, copper-bordered weather/calendar/notification card, purple shortcut icon tiles, amber settings/Search/All apps controls with breathing room. No artwork, new settings, dependencies, permissions, preference migration, global theme change, room/layout change, or new entry hint. Existing swipe-up gesture, scrolling/insets, room navigation, quick apps and long-press picker, data/notification permission behavior, drawer and unified search actions remain unchanged. Static comparison verifies every line outside showEntrance unchanged and all existing actions retained; palette text contrast exceeds 4.5:1 against all entrance gradient stops. Signed build and physical-device validation pending.
+
 ## v1.23.1 — Quick search edge spacing
 
-Owner confirmed unified search works on phone and supplied a screenshot of the panel pressed against the display and keyboard edges. Add a transparent outer container with 12 dp side, 6 dp top and 8 dp bottom spacing around the rounded search panel. Retain keyboard resize, weighted scrollable results, input, all filters and search behavior. Tapping the transparent inset dismisses the overlay. No new settings, permissions or dependencies. [Build 125](https://github.com/capnolithyl/AI-Desktop-Companion/actions/runs/52529427050) CI passed; owner observed unified search and filter row. Build 126 CI and corrected device layout pending; verify keyboard shown/hidden, multiple results, narrow/landscape and outside dismissal.
+Owner confirmed unified search works on phone and supplied a screenshot of the panel pressed against the display and keyboard edges. Add a transparent outer container with 12 dp side, 6 dp top and 8 dp bottom spacing around the rounded search panel. Retain keyboard resize, weighted scrollable results, input, all filters and search behavior. Tapping the transparent inset dismisses the overlay. No new settings, permissions or dependencies. [Build 125](https://github.com/capnolithyl/AI-Desktop-Companion/actions/runs/52529427050) CI passed; owner observed unified search and filter row. [Build 126](https://github.com/capnolithyl/AI-Desktop-Companion/actions/runs/52531610763) CI and signed release passed; corrected device layout pending; verify keyboard shown/hidden, multiple results, narrow/landscape and outside dismissal.
 
 ## v1.23.0 — Unified app and Google search
 
@@ -213,6 +217,7 @@ Optional Artwork-aligned Oracle uses the approved blank 9:20 fortune-teller art 
 
 | Feature | Introduced | Current implementation / use | Evidence |
 | --- | --- | --- | --- |
+| Entrance Warm Twilight | 1.23.2 | Independent plum gradient, cream/lavender/amber text, bordered info card and app tiles, accent footer buttons. Only entrance view uses EntranceTheme; rooms/settings/drawer retain existing palette. | Implemented; compile/phone verification pending. |
 | Mikan OS theme | 0.1–0.6 | Espresso/amber/peach palette; gradients, subtle borders/shadows, rounded panels, cat/paw/spark drawings, handwriting-style character heading. | v0.6 screenshot observed. |
 | Wallpaper | 0.1–0.2 | Bundled Reading nook and Study nook plus imported local wallpaper (up to 2048 px); choose in Appearance settings. | Both backgrounds seen in owner screenshots across releases. |
 | Icon styles | 0.2–0.8 | Amber or Original. Amber uses peach-to-amber gradient glyphs, custom common-app glyphs, normalized adaptive monochrome and warm luminance fallback. Pocket Mikan uses drawn paw. Per-app global/amber/original/custom image override available. | v0.8 gradient/custom icons observed; original toggle and full coverage pending. |
@@ -303,6 +308,10 @@ Weather card also exposes refresh, city, units and clear location. No full-scree
 - GitHub Actions verifies package/signature and publishes versioned prereleases on main or preview branch pushes; PR builds do not publish. No overwrite of an existing versioned release. Updater confirmed by owner from 0.2 to 0.3. v0.4–0.6 home UI also observed, but do not infer every individual update step from screenshots.
 
 ## 6. Release history
+
+- v1.23.2 (127): Warm Twilight entrance only; CI and device verification pending.
+- v1.23.1 (126): Quick search inset; signed APK CI/publish passed; corrected device fit pending.
+- v1.23.0 (125): Unified Apps/Google search, owner confirmed.
 
 - v1.21.0 (121): Tasks and Ideas tabs share the Workshop folders, sync and offline cache. Phone validation pending.
 - v1.20.1 (120): Read-only Workshop task sync through Beholder. Signed APK published. Phone validation pending.
@@ -506,6 +515,8 @@ Weather card also exposes refresh, city, units and clear location. No full-scree
 - [ ] v1.0.8 verify charging shows system ETA or explicit unavailable state, including plugged-paused, full/unplugged, battery toggle, minute refresh and two-column layout. Compare stock Pixel estimate with Mikan if system API provides no value; exact cause not confirmed on device. Charge eligibility tests expanded; CI/device pending.
 
 ## 8. Roadmap (not implemented)
+
+Verify Twilight entrance on device at normal/large font sizes, wallpaper/room rendering unchanged, swipe-up, Home/unlock, six shortcut clicks and Search/All apps actions.
 
 Verify switching between Workshop ideas and tasks in Inbox and nested projects, including reconnecting from an older NAS and browsing cached ideas offline.
 

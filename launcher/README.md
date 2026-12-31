@@ -1,8 +1,12 @@
 # Mikan Launcher
 
+## v1.23.2 — Warm Twilight entrance
+
+Owner screenshot confirms the existing entrance shows clock, date, weather, next event, notification-app count and six quick apps. Retheme only `HomeActivity.showEntrance()` using independent `EntranceTheme`: dark plum vertical gradient, cream clock, lavender secondary text, copper-bordered weather/calendar/notification card, purple shortcut icon tiles, amber settings/Search/All apps controls with breathing room. No artwork, new settings, dependencies, permissions, preference migration, global theme change, room/layout change, or new entry hint. Existing swipe-up gesture, scrolling/insets, room navigation, quick apps and long-press picker, data/notification permission behavior, drawer and unified search actions remain unchanged. Static comparison verifies every line outside showEntrance unchanged and all existing actions retained; palette text contrast exceeds 4.5:1 against all entrance gradient stops. Signed build and physical-device validation pending.
+
 ## v1.23.1 — Quick search edge spacing
 
-Owner confirmed unified search works on phone and supplied a screenshot of the panel pressed against the display and keyboard edges. Add a transparent outer container with 12 dp side, 6 dp top and 8 dp bottom spacing around the rounded search panel. Retain keyboard resize, weighted scrollable results, input, all filters and search behavior. Tapping the transparent inset dismisses the overlay. No new settings, permissions or dependencies. [Build 125](https://github.com/capnolithyl/AI-Desktop-Companion/actions/runs/52529427050) CI passed; owner observed unified search and filter row. Build 126 CI and corrected device layout pending; verify keyboard shown/hidden, multiple results, narrow/landscape and outside dismissal.
+Owner confirmed unified search works on phone and supplied a screenshot of the panel pressed against the display and keyboard edges. Add a transparent outer container with 12 dp side, 6 dp top and 8 dp bottom spacing around the rounded search panel. Retain keyboard resize, weighted scrollable results, input, all filters and search behavior. Tapping the transparent inset dismisses the overlay. No new settings, permissions or dependencies. [Build 125](https://github.com/capnolithyl/AI-Desktop-Companion/actions/runs/52529427050) CI passed; owner observed unified search and filter row. [Build 126](https://github.com/capnolithyl/AI-Desktop-Companion/actions/runs/52531610763) CI and signed release passed; corrected device layout pending; verify keyboard shown/hidden, multiple results, narrow/landscape and outside dismissal.
 
 ## v1.23.0 — Unified app and Google search
 

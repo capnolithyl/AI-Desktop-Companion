@@ -420,20 +420,26 @@ public class HomeActivity extends Activity {
     }
     private void showEntrance(){
         drawer=false;settings=false;search=null;results=null;createPage(false,false,true);
+        root.setBackground(EntranceTheme.background());
         LinearLayout top=horizontal();top.setGravity(Gravity.END);
-        top.addView(markButton(MikanMark.GEAR,"Launcher settings",this::openSettings),new LinearLayout.LayoutParams(dp(48),dp(48)));page.addView(top);
+        ImageView gear=markButton(MikanMark.GEAR,"Launcher settings",this::openSettings);
+        gear.setImageDrawable(new MikanMark(MikanMark.GEAR,EntranceTheme.AMBER));gear.setBackground(EntranceTheme.button(this,16));
+        top.addView(gear,new LinearLayout.LayoutParams(dp(48),dp(48)));page.addView(top);
         entranceScroll=new ScrollView(this);entranceScroll.setFillViewport(true);entranceScroll.setVerticalScrollBarEnabled(false);
         page.addView(entranceScroll,new LinearLayout.LayoutParams(-1,0,1));
         LinearLayout body=vertical();body.setGravity(Gravity.CENTER_HORIZONTAL);entranceScroll.addView(body,new ScrollView.LayoutParams(-1,-2));
         body.addView(new View(this),new LinearLayout.LayoutParams(1,0,1));
-        clock=entranceLine("",58,CREAM,false,()->openWidgetApp("clock"));clock.setTypeface(Typeface.create("sans-serif-light",Typeface.NORMAL));clock.setMaxLines(1);
+        clock=entranceLine("",58,EntranceTheme.CREAM,false,()->openWidgetApp("clock"));clock.setTypeface(Typeface.create("sans-serif-light",Typeface.NORMAL));clock.setMaxLines(1);
+        clock.setShadowLayer(dp(6),0,0,0x37c4a1e8);
         compactClock=false;body.addView(clock,new LinearLayout.LayoutParams(-1,-2));
-        date=entranceLine("",15,MUTED,false,null);body.addView(date,new LinearLayout.LayoutParams(-1,-2));gap(body,8);
-        entranceWeather=entranceLine("",15,CREAM,false,dashboard::openBriefingWeather);body.addView(entranceWeather,new LinearLayout.LayoutParams(-1,-2));
-        gap(body,18);
-        body.addView(entranceLine("Next calendar event",13,PEACH,true,null),new LinearLayout.LayoutParams(-1,-2));
-        entranceAgenda=entranceLine("",15,CREAM,false,dashboard::openBriefingCalendar);entranceAgenda.setMaxLines(3);entranceAgenda.setEllipsize(android.text.TextUtils.TruncateAt.END);body.addView(entranceAgenda,new LinearLayout.LayoutParams(-1,-2));
-        if(prefs.getBoolean("entranceNotifications",true)){entranceNotifications=entranceLine("",13,MUTED,false,null);body.addView(entranceNotifications,new LinearLayout.LayoutParams(-1,-2));}
+        date=entranceLine("",15,EntranceTheme.LAVENDER,false,null);body.addView(date,new LinearLayout.LayoutParams(-1,-2));gap(body,16);
+        LinearLayout info=vertical();info.setGravity(Gravity.CENTER_HORIZONTAL);info.setBackground(EntranceTheme.card(this));info.setPadding(dp(10),dp(8),dp(10),dp(10));
+        LinearLayout.LayoutParams infoParams=new LinearLayout.LayoutParams(-1,-2);infoParams.setMargins(dp(6),0,dp(6),0);body.addView(info,infoParams);
+        entranceWeather=entranceLine("",15,EntranceTheme.CREAM,false,dashboard::openBriefingWeather);info.addView(entranceWeather,new LinearLayout.LayoutParams(-1,-2));
+        View divider=new View(this);divider.setBackgroundColor(EntranceTheme.DIVIDER);LinearLayout.LayoutParams dividerParams=new LinearLayout.LayoutParams(-1,dp(1));dividerParams.setMargins(dp(18),dp(5),dp(18),dp(9));info.addView(divider,dividerParams);
+        info.addView(entranceLine("Next calendar event",13,EntranceTheme.AMBER,true,null),new LinearLayout.LayoutParams(-1,-2));
+        entranceAgenda=entranceLine("",15,EntranceTheme.CREAM,false,dashboard::openBriefingCalendar);entranceAgenda.setMaxLines(3);entranceAgenda.setEllipsize(android.text.TextUtils.TruncateAt.END);info.addView(entranceAgenda,new LinearLayout.LayoutParams(-1,-2));
+        if(prefs.getBoolean("entranceNotifications",true)){entranceNotifications=entranceLine("",13,EntranceTheme.LAVENDER,false,null);info.addView(entranceNotifications,new LinearLayout.LayoutParams(-1,-2));}
         body.addView(new View(this),new LinearLayout.LayoutParams(1,0,1));
         List<String> keys=entranceKeys();int cells=Math.min(6,keys.size()+1);
         for(int start=0;start<cells;start+=3){
@@ -442,15 +448,18 @@ public class HomeActivity extends Activity {
                 int i=start+col;LinearLayout cell=vertical();cell.setGravity(Gravity.CENTER);
                 row.addView(cell,new LinearLayout.LayoutParams(0,-2,1));
                 if(i>=cells)continue;
-                if(i==keys.size()){TextView add=entranceLine("+",27,PEACH,false,()->chooseEntranceApp(null));add.setContentDescription("Add quick app");cell.addView(add,new LinearLayout.LayoutParams(dp(48),dp(48)));cell.addView(entranceLine("Add",11,MUTED,false,null));continue;}
+                if(i==keys.size()){TextView add=entranceLine("+",27,EntranceTheme.AMBER,false,()->chooseEntranceApp(null));add.setBackground(EntranceTheme.button(this,15));add.setContentDescription("Add quick app");cell.addView(add,new LinearLayout.LayoutParams(dp(48),dp(48)));cell.addView(entranceLine("Add",11,EntranceTheme.LAVENDER,false,null));continue;}
                 App app=appIndex.get(keys.get(i));if(app==null)continue;
-                ImageView icon=new ImageView(this);icon.setImageDrawable(themedIcon(app));icon.setScaleType(ImageView.ScaleType.FIT_CENTER);icon.setPadding(dp(4),dp(4),dp(4),dp(4));cell.addView(icon,new LinearLayout.LayoutParams(dp(48),dp(48)));
-                TextView name=entranceLine(app.label,11,CREAM,false,null);name.setMaxLines(2);name.setEllipsize(android.text.TextUtils.TruncateAt.END);cell.addView(name,new LinearLayout.LayoutParams(-1,-2));
+                ImageView icon=new ImageView(this);icon.setImageDrawable(themedIcon(app));icon.setScaleType(ImageView.ScaleType.FIT_CENTER);icon.setPadding(dp(5),dp(5),dp(5),dp(5));icon.setBackground(EntranceTheme.tile(this));cell.addView(icon,new LinearLayout.LayoutParams(dp(48),dp(48)));
+                TextView name=entranceLine(app.label,11,EntranceTheme.CREAM,false,null);name.setMaxLines(2);name.setEllipsize(android.text.TextUtils.TruncateAt.END);cell.addView(name,new LinearLayout.LayoutParams(-1,-2));
                 cell.setPadding(dp(4),dp(6),dp(4),dp(6));cell.setContentDescription(app.label);cell.setFocusable(true);cell.setOnClickListener(v->launch(app));cell.setOnLongClickListener(v->{chooseEntranceApp(app.key());return true;});
             }
         }
         gap(body,8);
-        LinearLayout footer=horizontal();footer.addView(action("Search",this::openAppSearch),new LinearLayout.LayoutParams(0,-2,1));footer.addView(action("All apps",this::showDrawer),new LinearLayout.LayoutParams(0,-2,1));page.addView(footer);
+        LinearLayout footer=horizontal();
+        TextView searchAction=action("Search",this::openAppSearch);searchAction.setTextColor(EntranceTheme.AMBER);searchAction.setBackground(EntranceTheme.button(this,16));
+        LinearLayout.LayoutParams firstAction=new LinearLayout.LayoutParams(0,-2,1);firstAction.rightMargin=dp(5);footer.addView(searchAction,firstAction);
+        TextView appsAction=action("All apps",this::showDrawer);appsAction.setTextColor(EntranceTheme.AMBER);appsAction.setBackground(EntranceTheme.button(this,16));LinearLayout.LayoutParams secondAction=new LinearLayout.LayoutParams(0,-2,1);secondAction.leftMargin=dp(5);footer.addView(appsAction,secondAction);page.addView(footer);
         dashboard.showBriefing();LauncherNotifications.refreshIfConnected();updateClock();updateEntranceInfo();queueExtras();
     }
     private void updateEntranceInfo(){

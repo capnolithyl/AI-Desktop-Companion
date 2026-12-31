@@ -1,10 +1,14 @@
-# Mikan Launcher checkpoint · 2026-12-29
+# Mikan Launcher checkpoint · 2026-12-31
 
 [Master checkpoint](https://github.com/capnolithyl/AI-Desktop-Companion/blob/main/resume.md)
 
+## Entrance Warm Twilight v1.23.2 (127)
+
+Owner requested purple/amber entrance only, screenshot confirmed existing data and shortcuts. Local `EntranceTheme` gradient, info card, purple shortcut tiles and amber footer/settings; only showEntrance changed. No room/drawer/search/gesture/settings, permission, data or dependency changes. Static source comparison unchanged outside entrance; text contrast ≥5.22:1. Signed CI/publish and phone visual/interaction validation pending. [Feature inventory](FEATURES.md) · [Trello](https://trello.com/c/VEk6xVz6).
+
 ## Quick search edge spacing v1.23.1 (126)
 
-Owner confirmed unified search works on phone, with screenshot showing overlay flush against screen edges/keyboard. Added transparent container (12 dp sides, 6 dp top, 8 dp bottom) preserving existing keyboard resize, scrollable results and filter behavior. Build 125 CI passed; build 126 CI/device layout validation pending. Verify portrait with IME, multiple results, landscape/narrow and tap outside. No other runtime changes.
+Owner confirmed unified search works on phone, with screenshot showing overlay flush against screen edges/keyboard. Added transparent container (12 dp sides, 6 dp top, 8 dp bottom) preserving existing keyboard resize, scrollable results and filter behavior. Build 125 CI passed; build 126 [CI/publish passed](https://github.com/capnolithyl/AI-Desktop-Companion/actions/runs/52531610763); device layout validation pending. Verify portrait with IME, multiple results, landscape/narrow and tap outside. No other runtime changes.
 
 ## Unified search v1.23.0 (125)
 
