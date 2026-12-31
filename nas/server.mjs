@@ -98,7 +98,7 @@ export function makeServer({store,config,key,musicCatalogFile="/data/music-libra
   const obsidianAvailable=!!(foundationLoader&&dungeonFiles&&models.inferenceProviderLock==="custom");
   const memoryMode=()=>obsidianOnly?"obsidian":hindsight.config().mode;
   const memorySettings=()=>({...hindsight.status(),obsidianOnly,obsidianAvailable});
-  const operations=()=>({memoryEngine:memoryMode(),hindsightBackend:hindsight.backend?.()??"legacy",busy:foregroundUnavailable(),memoryBusy:store.learning.isRunning()||!!memoryTask,activeChat:activeChat?{id:activeChat.id,stopping:activeChat.controller.signal.aborted}:null});
+  const operations=()=>({memoryEngine:memoryMode(),hindsightBackend:hindsight.backend?.()??"legacy",busy:foregroundUnavailable(),memoryBusy:store.learning.isRunning()||!!memoryTask,activeChat:activeChat?{id:activeChat.id,conversationId:activeChat.conversationId,messageId:activeChat.messageId,stopping:activeChat.controller.signal.aborted}:null});
   const requestModel=async(args,source="chat")=>{
     if(models.inferenceProviderLock&&args.config.provider!==models.inferenceProviderLock)throw Object.assign(Error("NAS inference is locked to "+(models.inferenceProviderLock==="custom"?"local inference":"Arli")),{status:409});
     if(models.inferenceProviderLock==="custom"){
@@ -558,7 +558,7 @@ export function makeServer({store,config,key,musicCatalogFile="/data/music-libra
         }
         busy=true;lastInteractionAt=Date.now();
         const controller=new AbortController(),signal=controller.signal;
-        activeChat={id:randomUUID(),controller};
+        activeChat={id:randomUUID(),controller,conversationId,messageId:messageId??null};
         let user,heartbeat,privateSearchGate,retainedPreview="";const trace=turnTrace(mode);
         try {
         // Only drain learning when it shares the foreground provider.
@@ -568,6 +568,7 @@ export function makeServer({store,config,key,musicCatalogFile="/data/music-libra
         if(res.destroyed)return;
         const prior=retryUser?beforeLast:last;
         user=retryUser??store.append(conversationId,"user",question,null,messageId,{privateSearchOffered:body.privateSearch===true});
+        activeChat.messageId=user.id;
         res.writeHead(200,{"Content-Type":"text/event-stream; charset=utf-8",
           "Cache-Control":"no-cache, no-transform","X-Accel-Buffering":"no",
           "X-Content-Type-Options":"nosniff"});

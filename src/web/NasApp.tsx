@@ -1,5 +1,5 @@
 import {modelChoiceKey} from "./nas-model-catalog";
-import {retryChatAttempt,type ChatAttempt} from "./nas-chat-attempt";
+import {chatRecoveryPhase,retryChatAttempt,type ChatAttempt,type ChatRecoveryPhase} from "./nas-chat-attempt";
 import {NasModelPicker} from "./NasModelPicker";
 import {useState,useRef,useEffect,useMemo,type FormEvent,type ChangeEvent,type CSSProperties} from "react";
 import {ArrowLeft,Cat,Brain,Shirt,WandSparkles,Settings2,PawPrint,Sparkles,History,UserRound,Download,Upload,Plug2,Lock,LoaderCircle,Check,Copy,X,AlertTriangle,RefreshCw,Cpu,Globe,BookOpen,Square} from "lucide-react";
@@ -113,6 +113,7 @@ export function NasApp(){
   const [chats,setChats]=useState<NasChat[]>([]);
   const [messages,setMessages]=useState<NasMessage[]>([]);
   const [failedAttempt,setFailedAttempt]=useState<ChatAttempt|null>(null);
+  const [recovery,setRecovery]=useState<{conversationId:string;messageId:string;phase:ChatRecoveryPhase|"checking"|"offline"}|null>(null);
   const [active,setActive]=useState<string|null>(null);
   const [input,setInput]=useState("");
   const [busy,setBusy]=useState(false);
@@ -300,42 +301,50 @@ export function NasApp(){
     try{if(selected.size>64000)throw new Error("Profile is too large");const imported=importCompanionProfile(JSON.parse(await selected.text()));setDraft(imported);setNotice("Profile loaded. Review it, then Save settings to apply.");}
     catch(error){report(error);}
   };
-  // Recover a committed reply after a dropped stream or an app resume.
-  // Only read the current conversation; never automatically submit inference.
-  const recoveryMessage=messages.at(-1);
-  const recoveryId=failedAttempt?.conversationId===active?failedAttempt.messageId:recoveryMessage?.role==="user"&&recoveryMessage.inference?.outcome!=="failed"?recoveryMessage.id:null;
+  // The transport can disappear while Beholder is still generating. Poll
+  // authenticated status + history, never auto-submit another inference.
+  const recoveryAttempt=retryChatAttempt(active,busy,failedAttempt,messages.at(-1));
+  const recoveryId=recoveryAttempt?.messageId??null;
+  const activeOperationId=status?.activeChat?.id??null;
+  const recoveryPhase=recoveryId?(recovery?.conversationId===active&&recovery.messageId===recoveryId?recovery.phase:"checking"):null;
   useEffect(()=>{
-    if(!authenticated||!active||busy||!recoveryId)return;
-    let stopped=false,running=false,checks=0,timer:number|undefined;
+    if(!authenticated||!active||busy||!recoveryId||!recoveryAttempt)return;
+    const attempt=recoveryAttempt;
+    let stopped=false,running=false,waiting=true,timer:number|undefined;
     const controller=new AbortController();
+    const label=(phase:ChatRecoveryPhase|"checking"|"offline")=>setRecovery({conversationId:active,messageId:recoveryId,phase});
     const cancelTimer=()=>{if(timer!==undefined)window.clearTimeout(timer);timer=undefined;};
     const check=async()=>{
       if(stopped||running||inFlight.current||document.visibilityState!=="visible")return;
-      running=true;checks++;
+      running=true;
       try{
+        const ops=await client.operations(controller.signal);
         const history=await client.messages(active,AbortSignal.any([controller.signal,AbortSignal.timeout(8000)]));
         if(stopped||inFlight.current)return;
-        const index=history.findIndex(m=>m.id===recoveryId);
-        if(index>=0&&history[index+1]?.role==="assistant"){
+        setStatus(old=>old?{...old,...ops}:old);
+        const phase=chatRecoveryPhase(attempt,ops,history);
+        label(phase);waiting=phase==="running"||phase==="blocked";
+        if(phase==="complete"){
           setMessages(history);setFailedAttempt(null);setNotice("");stopped=true;
-        }else if(index>=0&&history[index].inference?.outcome==="failed"){
-          setMessages(history);stopped=true;
-        }else if(index>=0&&index!==history.length-1){
-          setMessages(history);setFailedAttempt(null);setNotice("Conversation changed on another device.");stopped=true;
-        }
-      }catch{/* A later foreground/online event can recover the saved answer. */}
-      finally{
+        }else if(phase==="changed"){
+          setMessages(history);setFailedAttempt(null);setNotice("Conversation changed. Check the latest messages before sending again.");stopped=true;
+          if(!history.some(m=>m.id===attempt.messageId))setInput(previous=>previous||attempt.text);
+        }else if(phase==="retry"||history.some(m=>m.id===attempt.messageId))setMessages(history);
+      }catch{
+        if(!stopped&&!inFlight.current){label("offline");waiting=true;}
+      }finally{
         running=false;
-        if(!stopped&&checks<24&&document.visibilityState==="visible")timer=window.setTimeout(()=>void check(),2500);
+        if(!stopped&&waiting&&document.visibilityState==="visible")timer=window.setTimeout(()=>void check(),2500);
       }
     };
-    const resume=()=>{cancelTimer();checks=0;void check();};
+    const resume=()=>{if(stopped)return;cancelTimer();label("checking");waiting=true;void check();};
     const visibility=()=>{if(document.visibilityState==="visible")resume();else cancelTimer();};
     document.addEventListener("visibilitychange",visibility);
     window.addEventListener("online",resume);
-    void check();
-    return()=>{stopped=true;controller.abort();cancelTimer();document.removeEventListener("visibilitychange",visibility);window.removeEventListener("online",resume);};
-  },[authenticated,active,busy,recoveryId,client]);
+    window.addEventListener("pageshow",resume);
+    resume();
+    return()=>{stopped=true;controller.abort();cancelTimer();document.removeEventListener("visibilitychange",visibility);window.removeEventListener("online",resume);window.removeEventListener("pageshow",resume);};
+  },[authenticated,active,busy,recoveryId,activeOperationId,client]);
   const stopCurrent=async()=>{
     if(stopping)return;
     setStopping(true);
@@ -348,7 +357,7 @@ export function NasApp(){
   };
   const runAttempt=async(attempt:ChatAttempt)=>{
     const {conversationId:id,messageId,text,expectedLastMessageId,privateSearch}=attempt;
-    if(id!==active||busy||switching||inFlight.current)return;
+    if(id!==active||busy||switching||inFlight.current||status?.busy)return;
     inFlight.current=true;setBusy(true);setNotice("");setFailedAttempt(null);setPrivateSearchApproval(null);
     const controller=new AbortController();chatAbort.current=controller;
     const stamp=Date.now(),pending="nas-pending-"+messageId;
@@ -366,7 +375,8 @@ export function NasApp(){
     }catch(error){
       // Never leave a blank or uncommitted assistant bubble after a failed stream.
       setMessages(previous=>previous.filter(m=>m.id!==pending));
-      setFailedAttempt(attempt);report(error);
+      setRecovery({conversationId:id,messageId,phase:"checking"});
+      setFailedAttempt({...attempt,failureNotice:error instanceof Error?error.message:String(error)});setNotice("");
     }finally{
       try{
         const history=await client.messages(id,AbortSignal.timeout(8000));
@@ -388,7 +398,7 @@ export function NasApp(){
   const send=async(event?:FormEvent)=>{
     event?.preventDefault();
     const text=input.trim(),id=active;
-    if(!text||!id||busy||switching||inFlight.current)return;
+    if(!text||!id||busy||switching||inFlight.current||status?.busy||recoveryPhase&&recoveryPhase!=="retry")return;
     const privateSearch=allowPrivateSearch&&status?.privateSearchAvailable===true;
     setInput("");setAllowPrivateSearch(false);
     await runAttempt({conversationId:id,messageId:newMessageId(),text,expectedLastMessageId:messages.at(-1)?.id??null,privateSearch});
@@ -448,13 +458,16 @@ export function NasApp(){
   const lastMessage=messages.at(-1);
   const canStop=!!status?.activeChat||!!chatAbort.current;
   const stopButton=<button type="button" className="secondary-action" disabled={stopping||status?.activeChat?.stopping} onClick={()=>void stopCurrent()}><Square size={15}/> {stopping||status?.activeChat?.stopping?"Stopping…":"Stop reply"}</button>;
-  const retryAttempt=retryChatAttempt(active,busy,failedAttempt,lastMessage);
+  const retryAttempt=recoveryPhase==="retry"&&!status?.busy?retryChatAttempt(active,busy,failedAttempt,lastMessage):null;
+  const recoveryNotice=recoveryPhase==="running"?"Mikan is still responding on Beholder…":recoveryPhase==="blocked"||recoveryPhase==="retry"&&status?.busy?"Beholder is working. Waiting for it to finish…":recoveryPhase==="offline"?"Connection interrupted. Reconnecting to Beholder…":recoveryPhase==="checking"?"Checking whether Beholder is still responding…":recoveryPhase==="retry"?failedAttempt?.failureNotice||"Mikan hasn't answered this message yet.":"";
+  const recoveryWaiting=!!recoveryPhase&&recoveryPhase!=="retry"&&recoveryPhase!=="complete"&&recoveryPhase!=="changed";
+
   return <main className={"companion nas-app "+(page==="chat"?"default-layout-active":"settings-mode settings-standalone")+(mobile?" nas-mobile":"")}
     style={{"--mikan-font":"Segoe UI, system-ui, sans-serif","--nas-chat-font-size":`${chatFontSize}px`} as CSSProperties}>
     {page==="chat"?<Shell view={mobileView} onViewChange={openMobileView} sidebarVersion={<button type="button" className={"nas-build-label"+(versionMismatch?" mismatch":"")} onClick={()=>void copyVersion()} title="Copy browser and backend build identity" aria-label="Copy NAS version"><span>v{CLIENT_BUILD.version}<small>{CLIENT_BUILD.commit.slice(0,8)}{versionMismatch?" · build mismatch":""}</small></span>{versionCopied?<Check size={14}/>:<Copy size={14}/>}</button>} avatar={avatar} avatarBackground={profile.avatarBackground} onAvatarContextMenu={event=>{event.preventDefault();setMenu({x:event.clientX,y:event.clientY});}}
       chats={chats} activeConversationId={active} transcriptVersion={messages.length+":"+(messages.at(-1)?.content.length||0)+":"+busy}
-      busy={busy} muted ready memoryIssue={!!(activityError||eventError||learning?.failed)} visionActive={false} visionBusy={false}
-      displayName={chats.find(c=>c.id===active)?.title||"Beholder Companion"} lastActivity={busy?"Thinking…":"Ready"} activityEntries={activityEntries} activityError={activityError||eventError}
+      busy={busy||recoveryPhase==="running"} muted ready memoryIssue={!!(activityError||eventError||learning?.failed)} visionActive={false} visionBusy={false}
+      displayName={chats.find(c=>c.id===active)?.title||"Beholder Companion"} lastActivity={busy||recoveryPhase==="running"?"Thinking…":recoveryWaiting?"Reconnecting…":"Ready"} activityEntries={activityEntries} activityError={activityError||eventError}
       webMode unavailable={{voice:true,vision:true,search:true}} onDrag={()=>{}} onHide={lock}
       onNewChat={()=>void newChat()} onOpenChat={id=>void openChat(id)} onOpenHistory={()=>openPage("history")}
       onCopyChatDebug={async id=>{await navigator.clipboard.writeText(JSON.stringify(await chatDebug(id),null,2));}} onDownloadChatDebug={downloadChat} exporting={exporting}
@@ -465,11 +478,11 @@ export function NasApp(){
       modelPicker={<div className="nas-model-controls">{status?.providers?<NasModelPicker residencyClient={status.localEngine==="radiance"?client:undefined} entries={status.providers.filter(p=>p.configured&&(!status.inferenceProviderLock||p.provider===status.inferenceProviderLock))} current={{provider:status.provider,model:status.model}} disabled={busy||switching||!!status.busy} onSelect={choice=>void switchModel(modelChoiceKey(choice))} onRefresh={async()=>applyModels(await client.refreshArliModels())}/>:<span>Loading cloud models…</span>}{canStop&&stopButton}{status&&<NasTokenUsage client={client} models={status} compact/>}</div>}
       transcript={<>{!messages.length&&<div className="workspace-greeting"><PawPrint size={42}/><strong>Ready for a little conversation?</strong><span>Beholder is awake.</span></div>}
         {messages.map(message=><Bubble key={message.id} message={message} latest={message.id===latest} busy={busy} onCopyError={report}/>)}
-        {(notice||retryAttempt)&&<div className="workspace-system-feedback nas-reply-feedback" role="status"><Sparkles size={18}/><span>{notice||"Mikan hasn't answered this message yet."}</span>{retryAttempt&&<button type="button" className="nas-reply-retry" disabled={busy||switching} onClick={()=>void runAttempt(retryAttempt)}><RefreshCw size={16}/> Retry</button>}</div>}</>}
+        {(notice||recoveryNotice||retryAttempt)&&<div className="workspace-system-feedback nas-reply-feedback" role="status"><Sparkles size={18}/><span>{recoveryNotice||notice||"Mikan hasn't answered this message yet."}</span>{retryAttempt&&<button type="button" className="nas-reply-retry" disabled={busy||switching} onClick={()=>void runAttempt(retryAttempt)}><RefreshCw size={16}/> Retry</button>}</div>}</>}
       composer={<div className="nas-composer-stack">{privateSearchApproval&&<div className="workspace-system-feedback nas-private-search-approval" role="group" aria-label="Approve public search" style={{display:"grid",gap:"0.5rem",overflowWrap:"anywhere"}}><strong>Allow this public search?</strong><small>Only the exact query below will be sent to {privateSearchApproval.destination}. Your private context stays out of the search request. Expires after 90 seconds.</small><code style={{whiteSpace:"pre-wrap",unicodeBidi:"plaintext"}}>{privateSearchApproval.query}</code><div style={{display:"flex",gap:"0.5rem",flexWrap:"wrap"}}><button type="button" className="nas-reply-retry" disabled={decidingSearch} onClick={()=>void decideSearch(true)}>Approve exact query</button><button type="button" className="nas-reply-retry" disabled={decidingSearch} onClick={()=>void decideSearch(false)}>Deny</button></div></div>}{status?.privateSearchAvailable&&<label className="nas-thinking-select"><input type="checkbox" checked={allowPrivateSearch} disabled={busy||switching||!!status.busy} onChange={e=>setAllowPrivateSearch(e.target.checked)}/><span>Offer approved public search for next message</span></label>}{!!status?.reasoningOptions?.length&&<div className="nas-thinking-row"><label className="nas-thinking-select"><Brain size={14}/><span>Thinking effort</span><select aria-label="Thinking effort" value={status.reasoningEffort??""} disabled={busy||switching||!!status.busy} onChange={e=>void switchEffort(e.target.value as ReasoningEffort)}>{status.reasoningOptions.map(effort=><option key={effort} value={effort}>{({auto:"Auto",none:"Off",low:"Low",medium:"Medium",high:"High",xhigh:"Extra high"})[effort]}</option>)}</select></label></div>}<form className="input-row" onSubmit={event=>void send(event)}>
         <textarea aria-label="Message Mikan" rows={2} placeholder="Message Mikan…" maxLength={4000} value={input} onChange={event=>setInput(event.target.value)}
           onKeyDown={event=>{if(event.key==="Enter"&&!event.shiftKey&&!event.nativeEvent.isComposing){event.preventDefault();void send();}}}/>
-        {canStop?<button className="send-button chat-paw-send" type="button" aria-label="Stop reply" title="Stop reply" disabled={stopping||status?.activeChat?.stopping} onClick={()=>void stopCurrent()}><Square size={20}/></button>:<button className="send-button chat-paw-send" type="submit" aria-label="Send message" disabled={busy||switching||!!status?.busy||!input.trim()}>{busy?<LoaderCircle className="spin" size={20}/>:<WorkspaceSendPaw/>}</button>}
+        {canStop?<button className="send-button chat-paw-send" type="button" aria-label="Stop reply" title="Stop reply" disabled={stopping||status?.activeChat?.stopping} onClick={()=>void stopCurrent()}><Square size={20}/></button>:<button className="send-button chat-paw-send" type="submit" aria-label="Send message" disabled={busy||switching||!!status?.busy||recoveryWaiting||!input.trim()}>{busy?<LoaderCircle className="spin" size={20}/>:<WorkspaceSendPaw/>}</button>}
       </form></div>}/>:<section className="drawer control-center-window" role="dialog" aria-label="Mikan Control Center">
       <header className="drawer-header control-center-header"><button type="button" className="back-button" onClick={()=>openPage(settingsBack)} title={settingsBackLabel} aria-label={settingsBackLabel}><ArrowLeft size={20}/></button>
         <span className="control-header-glyph"><Settings2 size={22}/></span><div className="drawer-title"><strong>{page==="control"?"Control Center":mobile&&page==="appearance"?"Wardrobe & appearance":tabs.find(t=>t.id===page)?.label||"Conversation log"}</strong><span>Mikan's control center · Beholder</span></div>
