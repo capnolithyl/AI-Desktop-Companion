@@ -4,7 +4,7 @@
 
 ## Experimental local Radiance
 
-Radiance 2.14.0; GPU reseat restored Gen4 x2→x16. Qwen direct castle benchmark ~50→94.95 tok/s, TTFT ~842→306 ms (not controlled). Exclusive fleet with Gemma 4 12B. Qwen preload rejected 14674 MiB vs 14256; flex/host pool increase alone insufficient. Explicit authenticated load with 20 GiB host pool, 2 GiB GPU headroom, 4 GiB expert flex floor succeeds. Enabled user service now disables preload and uses bounded authenticated post-start load; restart verified 83.8s, full 32K, 2.46 GiB free VRAM; reboot pending. #203 0.9.107-nas live, 00d8158 matching hashes; actual Qwen Lab verified. Gemma previously verified on 0.9.106; switch round-trip pending. [#204](https://github.com/capnolithyl/AI-Desktop-Companion/pull/204) 0.9.108 adds read-only selected-model residency from authenticated `/admin/fleet`, sanitized status, 4s visible polling, no load/unload. 22 focused tests and 357 NAS CI tests passed; initial TS visibility error fixed. Indicator live 089c6fd. No fallback/Hindsight migration.
+Radiance 2.14.0; reseat restored Gen4 x16. Qwen ~50→94.95 tok/s, TTFT ~842→306 ms (uncontrolled). Exclusive fleet with Gemma 4 12B. Qwen preload rejected 14674 MiB vs 14256; flex/host pool increase alone insufficient. Explicit authenticated load with 20 GiB host pool, 2 GiB GPU headroom, 4 GiB expert flex floor succeeds. Systemd bounded authenticated post-start load verified 83.8s, 32K, 2.46 GiB free; reboot pending. #203 0.9.107-nas live, 00d8158 matching hashes; actual Qwen Lab verified. Gemma previously verified on 0.9.106; switch round-trip pending. [#204](https://github.com/capnolithyl/AI-Desktop-Companion/pull/204) 0.9.108 adds read-only selected-model residency from authenticated `/admin/fleet`, sanitized status, 4s visible polling, no load/unload. 22 focused tests and 357 NAS CI tests passed; initial TS visibility error fixed. Indicator live 089c6fd. No fallback/Hindsight migration.
 
 ## Operation Sentinel
 
@@ -18,7 +18,7 @@ Radiance 2.14.0; GPU reseat restored Gen4 x2→x16. Qwen direct castle benchmark
 
 Directed sync #188 verified: 145 active, 262 paused retained; all-workspace sync exceeded the block guard. 
 
-#190–192 ordered retrieval and bounded corrective tool recovery merged. 0.9.112 log: skipped one read; correction succeeded. [#210](https://github.com/capnolithyl/AI-Desktop-Companion/pull/210) 0.9.113 live (5190f0c matching hashes), per-reply source receipts; 380 tests/build/mobile fixture passed. Owner reports markedly improved reading reliability, but mixed-intent banter and persona fade after retrieval. 0.9.114 candidate retains conversation/voice near tool results; stable prefix and tool logic unchanged. 381 tests passed; live comparison pending. [Tracking](https://trello.com/c/N6GxkJoj).
+#190–192 ordered retrieval and bounded corrective tool recovery merged. 0.9.112 log: skipped one read; correction succeeded. [#210](https://github.com/capnolithyl/AI-Desktop-Companion/pull/210) 0.9.113 live (5190f0c matching hashes), per-reply source receipts; 380 tests/build/mobile fixture passed. Owner reports better reading reliability; banter/voice fade after retrieval. [#211](https://github.com/capnolithyl/AI-Desktop-Companion/pull/211) 0.9.114 published; post-tool conversation/voice reminder; 381 tests passed, live comparison pending. [Tracking](https://trello.com/c/N6GxkJoj).
 
 ## Obsidian first
 
@@ -30,7 +30,7 @@ Dec 29 #198 baseline 192.63s/16 calls; #199 252.38s/22 calls; #200 isolated 254.
 - Verified offline restores of both banks. Ten uncertain items, two exact links, eight uncorroborated. Never replay blindly. Private owner capture off. Verify extraction destination before private learning.
 - All 96 summary quotes matched, yet one inferred claim was wrong. Catalogue exclusion did not improve five vector ranks. Excluding summaries too helped. If revisiting, isolate summaries alone and trace reranking. [Recall](https://trello.com/c/crqdt3YR) · [Auditor](https://trello.com/c/4cjEB9xk).
 
-## Workshop backend
+## Pocket and Workshop
 
-#181 sync verified. Atlas #182–184 shipped; latest controls need live check.
+0.9.115 candidate fixes background stream loss: exact active-message status, read-only reconciliation until saved/idle, retry only after confirmed idle. 383 tests, mobile Chromium + isolated NAS disconnect passed; phone validation pending. [Tracking](https://trello.com/c/UJRhG2GD). #181 Workshop sync verified; Atlas #182–184 shipped.
 
