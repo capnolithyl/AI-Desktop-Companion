@@ -14,7 +14,7 @@ Build success, release publication, installation and individual feature verifica
 
 ## v1.23.2 — Warm Twilight entrance
 
-Owner screenshot confirms the existing entrance shows clock, date, weather, next event, notification-app count and six quick apps. Retheme only `HomeActivity.showEntrance()` using independent `EntranceTheme`: dark plum vertical gradient, cream clock, lavender secondary text, copper-bordered weather/calendar/notification card, purple shortcut icon tiles, amber settings/Search/All apps controls with breathing room. No artwork, new settings, dependencies, permissions, preference migration, global theme change, room/layout change, or new entry hint. Existing swipe-up gesture, scrolling/insets, room navigation, quick apps and long-press picker, data/notification permission behavior, drawer and unified search actions remain unchanged. Static comparison verifies every line outside showEntrance unchanged and all existing actions retained; palette text contrast exceeds 4.5:1 against all entrance gradient stops. Signed build and physical-device validation pending.
+Owner screenshot confirms the existing entrance shows clock, date, weather, next event, notification-app count and six quick apps. Retheme only `HomeActivity.showEntrance()` using independent `EntranceTheme`: dark plum vertical gradient, cream clock, lavender secondary text, copper-bordered weather/calendar/notification card, purple shortcut icon tiles, amber settings/Search/All apps controls with breathing room. No artwork, new settings, dependencies, permissions, preference migration, global theme change, room/layout change, or new entry hint. Existing swipe-up gesture, scrolling/insets, room navigation, quick apps and long-press picker, data/notification permission behavior, drawer and unified search actions remain unchanged. Static comparison verifies every line outside showEntrance unchanged and all existing actions retained; palette text contrast exceeds 4.5:1 against all entrance gradient stops. [Build 127](https://github.com/capnolithyl/AI-Desktop-Companion/actions/runs/53032512667) CI, signing verification and release publication passed. Physical-device entrance/room/gesture validation pending.
 
 ## v1.23.1 — Quick search edge spacing
 
@@ -217,7 +217,7 @@ Optional Artwork-aligned Oracle uses the approved blank 9:20 fortune-teller art 
 
 | Feature | Introduced | Current implementation / use | Evidence |
 | --- | --- | --- | --- |
-| Entrance Warm Twilight | 1.23.2 | Independent plum gradient, cream/lavender/amber text, bordered info card and app tiles, accent footer buttons. Only entrance view uses EntranceTheme; rooms/settings/drawer retain existing palette. | Implemented; compile/phone verification pending. |
+| Entrance Warm Twilight | 1.23.2 | Independent plum gradient, cream/lavender/amber text, bordered info card and app tiles, accent footer buttons. Only entrance view uses EntranceTheme; rooms/settings/drawer retain existing palette. | CI and signed release passed; phone verification pending. |
 | Mikan OS theme | 0.1–0.6 | Espresso/amber/peach palette; gradients, subtle borders/shadows, rounded panels, cat/paw/spark drawings, handwriting-style character heading. | v0.6 screenshot observed. |
 | Wallpaper | 0.1–0.2 | Bundled Reading nook and Study nook plus imported local wallpaper (up to 2048 px); choose in Appearance settings. | Both backgrounds seen in owner screenshots across releases. |
 | Icon styles | 0.2–0.8 | Amber or Original. Amber uses peach-to-amber gradient glyphs, custom common-app glyphs, normalized adaptive monochrome and warm luminance fallback. Pocket Mikan uses drawn paw. Per-app global/amber/original/custom image override available. | v0.8 gradient/custom icons observed; original toggle and full coverage pending. |
@@ -309,7 +309,7 @@ Weather card also exposes refresh, city, units and clear location. No full-scree
 
 ## 6. Release history
 
-- v1.23.2 (127): Warm Twilight entrance only; CI and device verification pending.
+- v1.23.2 (127): Warm Twilight entrance only; CI and signed release passed; device verification pending.
 - v1.23.1 (126): Quick search inset; signed APK CI/publish passed; corrected device fit pending.
 - v1.23.0 (125): Unified Apps/Google search, owner confirmed.
 

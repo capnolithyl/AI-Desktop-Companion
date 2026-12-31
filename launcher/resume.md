@@ -4,7 +4,7 @@
 
 ## Entrance Warm Twilight v1.23.2 (127)
 
-Owner requested purple/amber entrance only, screenshot confirmed existing data and shortcuts. Local `EntranceTheme` gradient, info card, purple shortcut tiles and amber footer/settings; only showEntrance changed. No room/drawer/search/gesture/settings, permission, data or dependency changes. Static source comparison unchanged outside entrance; text contrast ≥5.22:1. Signed CI/publish and phone visual/interaction validation pending. [Feature inventory](FEATURES.md) · [Trello](https://trello.com/c/VEk6xVz6).
+Owner requested purple/amber entrance only, screenshot confirmed existing data and shortcuts. Local `EntranceTheme` gradient, info card, purple shortcut tiles and amber footer/settings; only showEntrance changed. No room/drawer/search/gesture/settings, permission, data or dependency changes. Static source comparison unchanged outside entrance; text contrast ≥5.22:1. [CI 53032512667](https://github.com/capnolithyl/AI-Desktop-Companion/actions/runs/53032512667) passed signed build/publish; released APK 25,992,453 bytes. Phone verification pending. [Feature inventory](FEATURES.md) · [Trello](https://trello.com/c/VEk6xVz6).
 
 ## Quick search edge spacing v1.23.1 (126)
 
