@@ -12,15 +12,13 @@ Radiance 2.14.0; GPU reseat restored Gen4 x2→x16. Qwen direct castle benchmark
 
 ## Coding Lab
 
-[#207](https://github.com/capnolithyl/AI-Desktop-Companion/pull/207) verified budget/resume digest. Fibonacci arithmetic correct, tests incomplete; 12-step retry wasted on docs. [#208](https://github.com/capnolithyl/AI-Desktop-Companion/pull/208) 0.9.111 published; language-neutral instructions; live replay pending. 0.9.112 candidate groups projects/checkpoints, inherits project identity on resume, permits legacy reassignment. 376 NAS tests, build, mobile Chromium fixture passed; live update pending. No worker change. `nas/CODING.md` · [Trello](https://trello.com/c/9xoZX4LV).
+[#207](https://github.com/capnolithyl/AI-Desktop-Companion/pull/207) verified budget/resume digest. Fibonacci arithmetic correct, tests incomplete; 12-step retry wasted on docs. [#208](https://github.com/capnolithyl/AI-Desktop-Companion/pull/208) 0.9.111 published; language-neutral instructions; live replay pending. [#209](https://github.com/capnolithyl/AI-Desktop-Companion/pull/209) 0.9.112 live, matching hashes (8e43236); groups projects/checkpoints with resume lineage and legacy reassignment. 376 tests, build, mobile fixture passed. No worker change. `nas/CODING.md` · [Trello](https://trello.com/c/9xoZX4LV).
 
 ## Creative writing / local agent
 
 Directed sync #188 verified: 145 active, 262 paused retained; all-workspace sync exceeded the block guard. 
 
-0.9.97–98 (#190–191) live: ordered complete chapter retrieval succeeded; inconsistent scene labels caused false completeness, then invalid ID/scope and serialized tool syntax caused failed prose recovery. 
-
-#192 merged: turn-local references, bounded corrective calls, strict read-only tool recovery through ordinary validation. 256 synthetic tests passed; live replay pending. [Tracking](https://trello.com/c/N6GxkJoj).
+#190–192 ordered retrieval and bounded corrective tool recovery merged. 0.9.112 owner log: three successful reads, then unsupported reply without retrieval; correction retrieved document. 0.9.113 candidate exposes backend receipts per reply (Notion coverage, Dungeon notes/excerpts, web previews/pages/prior evidence, no-result state). No prompt changes. 380 tests, NAS build and mobile Chromium fixture passed; live verification pending. [Tracking](https://trello.com/c/N6GxkJoj).
 
 ## Obsidian first
 
