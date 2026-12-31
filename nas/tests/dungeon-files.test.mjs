@@ -64,6 +64,8 @@ test("same private conversation uses current model and whole-note tool, never ex
       calls++;assert.match(p.system,/Model-A/);assert.deepEqual(p.agentTools.map(t=>t.function.name),["read_dungeon"]);
       if(calls===1)return {toolCalls:[{id:"1",type:"function",function:{name:"read_dungeon",arguments:JSON.stringify({query:"Beholder architecture",scope:"relevant"})}}],content:""};
       assert.equal(p.agentToolChoice,"none");assert.match(JSON.stringify(p.history),/FULL_PRIVATE_MARKDOWN/);
+      assert.match(JSON.parse(p.history.at(-1).content).hostConversationReminder,/Stay in character/);
+      assert.match(JSON.parse(p.history.at(-1).content).hostConversationReminder,/invent evidence/);
       return {toolCalls:[],content:"Beholder answer."};
     }});
     assert.equal(result.researched.foundationUsed,true);assert.equal(result.researched.dungeonUsed,true);assert.equal(reads,1);assert.equal(calls,2);

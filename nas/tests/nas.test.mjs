@@ -1340,7 +1340,13 @@ test("direct native research keeps persona and dialogue through search and read 
     assert.ok(!args.agentTools.some(t=>t.function.name==="request_public_research"));
     if(calls===1)return call("search_web",{query:"Lantern album tracks"},"search");
     if(calls===2){assert.match(args.history.at(-1).content,/Lantern has four tracks/);assert.doesNotMatch(args.history.at(-1).content,/private-token/);return call("read_webpage",{source:1},"read");}
-    assert.match(args.history.at(-1).content,/Blue Light/);return {content:"Lantern has four tracks.",toolCalls:[]};
+    assert.match(args.history.at(-1).content,/Blue Light/);
+    const receipt=JSON.parse(args.history.at(-1).content);
+    assert.match(receipt.hostConversationReminder,/entire latest message/);
+    assert.match(receipt.hostConversationReminder,/jokes, teasing, reactions or asides/);
+    assert.match(receipt.hostConversationReminder,/chosen communication style and address mode/);
+    assert.match(receipt.hostConversationReminder,/Never force jokes, nicknames or agreement/);
+    return {content:"Lantern has four tracks.",toolCalls:[]};
    }});
   assert.equal(calls,3);assert.deepEqual(searches,["Lantern album tracks"]);assert.deepEqual(reads,["https://example.org/lantern?v=public"]);
   assert.equal(result.answer,"Lantern has four tracks.");assert.equal(result.researched.sources.length,1);
@@ -1396,6 +1402,7 @@ test("model-led companion uses original dialogue and calls recall and private kn
    if(calls.length===2){assert.match(args.history.at(-1).content,/The lantern was blue/);return call("find_knowledge",{query:"Lantern notes"},"f");}
    if(calls.length===3)return call("read_knowledge",{id:"doc1",scope:"full"},"d");
    assert.match(args.history.at(-1).content,/Original document text/);
+   assert.match(JSON.parse(args.history.at(-1).content).hostConversationReminder,/not just the lookup/);
    return {content:"The lantern was blue, and I found the original notes.",toolCalls:[]};
   }});
   assert.equal(calls.length,4);assert.deepEqual(lookup,["Lantern notes"]);
