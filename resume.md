@@ -1,13 +1,13 @@
 # Mikan master checkpoint · 2026-12-31
 
-Read [AGENTS.md](AGENTS.md) and the checkpoint for the component you are continuing. Component checkpoints hold detailed verified state.
+Read [AGENTS.md](AGENTS.md) and the relevant component checkpoint first.
 
 | Component | Checkpoint |
 | --- | --- |
 | Beholder, Pocket Mikan, Brain Lab and Hindsight | [nas/resume.md](https://github.com/capnolithyl/AI-Desktop-Companion/blob/preview/nas/resume.md) |
 | Android launcher | [launcher/resume.md](https://github.com/capnolithyl/AI-Desktop-Companion/blob/feature/mikan-launcher-v01/launcher/resume.md) |
 | Windows desktop companion | [desktop-resume.md](desktop-resume.md) |
-| Mikan OS and KDE widgets | Private assets repo checkpoint linked in Trello |
+| Mikan OS, KDE widgets and avatar | Private assets repo checkpoint linked in Trello |
 | Chronomancer | Private scheduler repo checkpoint linked in Trello |
 | Bloodorange (planning) | Private component checkpoint linked in Trello |
 
@@ -23,8 +23,9 @@ Read [AGENTS.md](AGENTS.md) and the checkpoint for the component you are continu
 - Obsidian-first baseline/directory replay complete. Keep Foundations, approved Markdown, conversation, paused long-term learning. Compare identical Brain Lab pack; preserve recall, no keyword routing. [NAS checkpoint](https://github.com/capnolithyl/AI-Desktop-Companion/blob/preview/nas/resume.md).
 - Launcher: v1.23.1 on PR #117; owner confirmed unified All / Apps / Google search works, overlay edge spacing corrected. Build 125 CI passed; build 126 CI and corrected layout validation pending. [Launcher checkpoint](https://github.com/capnolithyl/AI-Desktop-Companion/blob/feature/mikan-launcher-v01/launcher/resume.md).
 - Workshop Ideas needs both the matching Launcher build and the Beholder API. Verify installation and phone sync using the two component checkpoints.
-- Mikan OS: Twilight purple scheme owner-approved; Aurorae 0.1.0 packaged in private assets repo at `linux/kde/aurorae/`, static SVG/render/archive checks passed, live KWin/corners check pending. Web Tile 0.1.0 reboot, 0.3.1 profiles, 0.4.0 assignment, 0.5.0 workspaces, 0.5.1 new-tab owner-confirmed. DM startup displacement unresolved; 0.5.2 fix in draft #8 live restart pending. Jukebox 0.3.6 layout owner-approved; 0.3.7 #6 removes themed popup frame via native dialog; live check pending. Messenger pending; private checkpoint.
+- Mikan OS Twilight approved. Aurorae 0.1.0 static checks passed, live corners pending. Web Tile #8 0.5.4 workspaces and Jukebox #6 0.3.7 dialog approved. DM displacement and Messenger pending. See private assets checkpoint.
+- [Standalone avatar](https://trello.com/c/6tkp9xur) 0.1.0 saved privately. VRM 1.0, offline three-vrm and Blender tests passed. Device verification pending. Iki unchanged, integration deferred.
 - Operation Sentinel: [#9](https://github.com/capnolithyl/mikan-os-assets/pull/9) Fedora timer/reboot verified. [#205](https://github.com/capnolithyl/AI-Desktop-Companion/pull/205) live 0.9.108-nas 089c6fd matching hashes; authenticated reporting, `read_pc_health` (6.84s), local 32 GT/s ×16 at 100% owner-verified. Receiver 5/5, Chromium 12/12 passed (isolated, no inference). [Test](https://github.com/capnolithyl/AI-Desktop-Companion/blob/test/operation-sentinel-browser/nas/test-sentinel-browser.mjs) · [Trello](https://trello.com/c/MXBElHBe).
 - Keep Phylactery backup and recovery work independent. Use the Trello roadmap for current priorities.
 
-Update the component you worked on. Refresh this index when shared priorities, links or dependencies change.
+Update the component checkpoint and refresh shared dependencies here.
