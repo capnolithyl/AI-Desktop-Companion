@@ -3,10 +3,11 @@ import {performance} from "node:perf_hooks";
 import {assistantTurnInstructionParts,joinAssistantInstructionParts} from "../src/assistant-instructions.ts";
 import {roleplayActive} from "../src/narration-filter.ts";
 import {reviewResearchCompletion,groundedResearchFallback} from "../src/evidence-verification.ts";
+import {prepareCompactedHistory} from "./context-compaction.mjs";
 import {boundedHistory,inferenceHistory} from "./provider-settings.mjs";
 import {nativeResearchAvailable,structuredResearchPrompt,structuredResearchTool,reviewNativeResearch} from "./native-research.mjs";
 import {researchTurn,researchInstructions} from "./research.mjs";
-import {companionTurn,companionSystem,conversationGrounding} from "./companion-agent.mjs";
+import {companionTurn,companionSystem,conversationGrounding,checkpointContext} from "./companion-agent.mjs";
 import {foundationPlan,markFoundationChat} from "./foundation.mjs";
 import {runtimeAwareness} from "./runtime-awareness.mjs";
 import {retrieveNasMemory} from "./memory-library.mjs";
@@ -33,7 +34,7 @@ export function systemPrompt(promptFile,store,memory,{question="",history=[],mod
 export function turnTrace(mode){
   const start=performance.now(),stages=[];
   const elapsed=()=>Math.round(performance.now()-start);
-  let firstTextMs=null,actualModel=null;const inference=[];
+  let firstTextMs=null,actualModel=null,contextCompaction=null,promptBudget=null;const inference=[];
   async function measure(stage,fn,details={}){
     const began=elapsed();
     let success=false;
@@ -42,8 +43,8 @@ export function turnTrace(mode){
     catch(e){errorCode=typeof e?.code==="string"&&/^[a-zA-Z0-9_-]{1,64}$/.test(e.code)?e.code:undefined;throw e;}
     finally{stages.push({stage,startMs:began,elapsedMs:elapsed()-began,success,...details,...(errorCode?{errorCode}:{})});}
   }
-  return {measure,firstText(){if(firstTextMs===null)firstTextMs=elapsed();},resetFirstText(){firstTextMs=null;},model(value){actualModel=value;},actualModel:()=>actualModel,usage:(stage,value)=>inference.push({stage,...value}),
-    snapshot:()=>({mode,totalMs:elapsed(),firstTextMs,stages:[...stages],...(inference.length?{inference:[...inference]}:{}),modelCalls:stages.filter(s=>["planner","knowledge-planner","answer","manuscript-repair","research-repair","research-recovery","agent","agent-answer"].includes(s.stage)).length})};
+  return {measure,firstText(){if(firstTextMs===null)firstTextMs=elapsed();},resetFirstText(){firstTextMs=null;},model(value){actualModel=value;},actualModel:()=>actualModel,contextCompaction:value=>{contextCompaction=value;},promptBudget:value=>{promptBudget=value;},usage:(stage,value)=>inference.push({stage,...value}),
+    snapshot:()=>({mode,totalMs:elapsed(),firstTextMs,stages:[...stages],...(inference.length?{inference:[...inference]}:{}),...(contextCompaction?{contextCompaction}:{}),...(promptBudget?{promptBudget}:{}),modelCalls:stages.filter(s=>["context-compaction","planner","knowledge-planner","answer","manuscript-repair","research-repair","research-recovery","agent","agent-answer"].includes(s.stage)).length})};
 }
 // Shared executor: caller owns authentication, admission, persistence and quota.
 export async function executeNasTurn({store,conversationId,question,selected,mode,promptFile="",requestModel,reserve,canRequest,search,read,trace=turnTrace(mode),onDelta=()=>{},activity=()=>{},signal,knowledge,publicAgent=process.env.MIKAN_PUBLIC_AGENT==="1",agentDiagnostics=false,now=new Date(),memoryEngine,dungeonSearch,retrievalStrategy="automatic",onPreview,streamNative=false,foundationLoader,privateMemoryEngine,dungeonFiles,dungeonPropose,privateSearch,runtime={}}){
@@ -55,7 +56,7 @@ export async function executeNasTurn({store,conversationId,question,selected,mod
     // generated queries, private note contents or prior assistant messages.
     markFoundationChat(store.db,conversationId);
     const rawHistory=inferenceHistory(store.messages(conversationId,80));
-    const history=boundedHistory(rawHistory,selected.historyChars);
+    const {history,checkpoint}=await prepareCompactedHistory({store,conversationId,selected,rawHistory,requestModel,reserve,canRequest,trace,signal});
     const profile=currentProfile(promptFile,store);
     const memory={text:"",ids:[],auditLines:[],engine:runtime.memoryMode==="obsidian"?"obsidian":"foundation-only"};
     const ownerQuery=question.trim().slice(0,400);
@@ -66,10 +67,10 @@ export async function executeNasTurn({store,conversationId,question,selected,mod
     const privateTools=!!(writing||localMemory||localDungeon||dungeonFiles||dungeonPropose||privateSearch||(selected.localInference===true&&typeof runtime.sentinel==="function"));
     activity({title:"Private Foundation",detail:"2 approved notes; "+foundation.bytes+" body bytes; "+(selected.localInference?"local inference only":"Arli only")+"; "+(privateTools?"local read-only recall available":"tools disabled")+(dungeonPropose?"; private draft review available":""),lines:[]});
     if(privateTools){
-      return companionTurn({store,conversationId,question,history,rawHistory,memory,profile,selected,mode:"off",foundation,knowledge:writing,
+      return companionTurn({store,conversationId,question,history,rawHistory,checkpoint,memory,profile,selected,mode:"off",foundation,knowledge:writing,
         memoryEngine:localMemory,dungeonSearch:localDungeon,dungeonFiles,dungeonPropose,privateSearch,requestModel,reserve,canRequest,trace,onDelta,activity,signal,now,onPreview,streamNative,runtime});
     }
-    const system=companionSystem(profile,memory,"off",now,foundation)+"\n\n"+runtimeAwareness({...runtime,selected,mode:"off",foundation:true});
+    const system=companionSystem(profile,memory,"off",now,foundation)+"\n\n"+runtimeAwareness({...runtime,selected,mode:"off",foundation:true})+checkpointContext(checkpoint);
     const answer=await trace.measure("answer",()=>{
       signal?.throwIfAborted();reserve();
       return requestModel({config:selected,metricStage:"answer",system,history,signal,maxTokens:selected.arliCompletionTokens??16384,onModel:v=>trace.model(v),onUsage:v=>trace.usage("answer",v),onDelta:part=>{if(part)trace.firstText();onDelta(part);}});
@@ -77,16 +78,17 @@ export async function executeNasTurn({store,conversationId,question,selected,mod
     return {answer,memory,researched:{sources:[],local:true,foundationUsed:true,note:"",evidence:""}};
   }
   const modelLed=publicAgent&&(["nvidia","groq","cerebras","arli"].includes(selected.provider)||selected.provider==="custom"&&selected.customNativeTools!==false);
-  const {history,rawHistory}=await trace.measure("context",async()=>{
+  const {history,rawHistory,checkpoint}=await trace.measure("context",async()=>{
     const rawHistory=inferenceHistory(store.messages(conversationId,80));
-    return {history:boundedHistory(rawHistory,selected.historyChars),rawHistory};
+    const compacted=modelLed?await prepareCompactedHistory({store,conversationId,selected,rawHistory,requestModel,reserve,canRequest,trace,signal}):{history:boundedHistory(rawHistory,selected.historyChars),checkpoint:""};
+    return {...compacted,rawHistory};
   });
   const dungeonUsed=rawHistory.some(m=>m.inference?.dungeonUsed===true);
   if(dungeonUsed)mode="off";
   const onDemand=modelLed&&!!memoryEngine&&retrievalStrategy==="on-demand";
   const initialMemory=onDemand?{text:"",ids:[],auditLines:[],engine:"on-demand"}:await retrieveNasMemory({store,conversationId,question,history,modelLed,memoryEngine,signal,activity,trace});
   if(onDemand)activity({title:"Memory engine",detail:"on-demand · no automatic recall",lines:[]});
-  if(modelLed)return companionTurn({store,conversationId,question,history,rawHistory,memory:initialMemory,memoryEngine,dungeonSearch,profile:currentProfile(promptFile,store),selected,mode,requestModel,reserve,canRequest,search,read,knowledge,trace,onDelta,activity,signal,now,onPreview,streamNative,runtime});
+  if(modelLed)return companionTurn({store,conversationId,question,history,rawHistory,checkpoint,memory:initialMemory,memoryEngine,dungeonSearch,profile:currentProfile(promptFile,store),selected,mode,requestModel,reserve,canRequest,search,read,knowledge,trace,onDelta,activity,signal,now,onPreview,streamNative,runtime});
   // Explicit compatibility engine for providers without native tool support.
   const recentSources=rawHistory.filter(m=>m.role==="assistant").reverse().flatMap(m=>(m.inference?.sources??[]).filter(s=>s.kind==="notion"||s.kind==="cached-web"));
   const previous=recentSources.filter((s,i)=>recentSources.findIndex(other=>other.id===s.id)===i).slice(0,12);

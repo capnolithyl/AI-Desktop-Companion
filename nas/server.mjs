@@ -440,7 +440,9 @@ export function makeServer({store,config,key,musicCatalogFile="/data/music-libra
         const id=exportMatch[1];
         if(!store.exists(id))return json(res,404,{error:"Conversation not found"});
         const live=models.view();
-        const payload={service:"nas",configuredProvider:live.provider,configuredModel:live.model,serverBuild:BUILD,conversation:id,messages:store.messages(id,-1),memoryEvents:store.learning.diagnostics(id,-1)};
+        // Derived, conversation-local data is visible only in this owner-authorized export.
+        const checkpoint=store.db.prepare("SELECT through_id AS throughMessageId,summary,updated_at AS updatedAt FROM nas_context_checkpoints WHERE conversation_id=?").get(id);
+        const payload={service:"nas",configuredProvider:live.provider,configuredModel:live.model,serverBuild:BUILD,conversation:id,messages:store.messages(id,-1),memoryEvents:store.learning.diagnostics(id,-1),...(checkpoint?{contextCheckpoint:{...checkpoint,enabled:live.inferenceProviderLock==="custom"&&live.autoCompaction===true}}:{})};
         if(Buffer.byteLength(JSON.stringify(payload),"utf8")>8*1024*1024)return json(res,413,{error:"Conversation export exceeds 8 MB. No messages were truncated."});
         return json(res,200,payload);
       }

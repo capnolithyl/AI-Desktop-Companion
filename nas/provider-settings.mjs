@@ -43,7 +43,7 @@ export function providerSettings({initial,env={},file="",db,now=Date.now,fetchIm
   if(!PROVIDERS.includes(initialProvider))throw Error("Unsupported MIKAN_PROVIDER");
   const defaults={...DEFAULT_MODELS,[initialProvider]:initial?.model??env.MIKAN_MODEL??DEFAULT_MODELS[initialProvider]};
   const inherited=Object.fromEntries(PROVIDERS.map(p=>[p,p==="custom"?"":initial?.provider===p?initial.key:env[KEY_NAMES[p]]||""]));
-  let saved={provider:initialProvider,models:defaults,keys:{},efforts:{groq:"medium",cerebras:"medium",nvidia:"auto"},cerebrasTier:"trial",historyChars:32000,nativeStreaming:true,arliCompletionTokens:16384,arliTimeoutSeconds:300,arliFirstOutputSeconds:90,arliStreamIdleSeconds:60,customBaseUrl:"",customNativeTools:true,customCatalog:[],radianceEffort:"none"};
+  let saved={provider:initialProvider,models:defaults,keys:{},efforts:{groq:"medium",cerebras:"medium",nvidia:"auto"},cerebrasTier:"trial",historyChars:32000,autoCompaction:false,compactionThresholdChars:24000,compactionTargetTokens:2000,nativeStreaming:true,arliCompletionTokens:16384,arliTimeoutSeconds:300,arliFirstOutputSeconds:90,arliStreamIdleSeconds:60,customBaseUrl:"",customNativeTools:true,customCatalog:[],radianceEffort:"none"};
   if(file){
     try{
       const disk=JSON.parse(readFileSync(file,"utf8"));
@@ -62,6 +62,9 @@ export function providerSettings({initial,env={},file="",db,now=Date.now,fetchIm
       if(saved.customBaseUrl&&saved.keys.custom&&Array.isArray(disk.customCatalog))saved.customCatalog=[...new Set(disk.customCatalog.filter(m=>modelValid("custom",m)&&!m.includes(saved.keys.custom)))].slice(0,1000);
       if(["trial","paid"].includes(disk.cerebrasTier))saved.cerebrasTier=disk.cerebrasTier;
       if([16000,32000,64000].includes(disk.historyChars))saved.historyChars=disk.historyChars;
+      if(typeof disk.autoCompaction==="boolean")saved.autoCompaction=disk.autoCompaction;
+      if([16000,24000,32000,48000].includes(disk.compactionThresholdChars))saved.compactionThresholdChars=disk.compactionThresholdChars;
+      if([1000,1500,2000,2500,3000].includes(disk.compactionTargetTokens))saved.compactionTargetTokens=disk.compactionTargetTokens;
       if(typeof disk.nativeStreaming==="boolean")saved.nativeStreaming=disk.nativeStreaming;
       if(ARLI_COMPLETION_OPTIONS.includes(disk.arliCompletionTokens))saved.arliCompletionTokens=disk.arliCompletionTokens;
       if(ARLI_TIMEOUT_OPTIONS.includes(disk.arliTimeoutSeconds))saved.arliTimeoutSeconds=disk.arliTimeoutSeconds;
@@ -125,7 +128,7 @@ export function providerSettings({initial,env={},file="",db,now=Date.now,fetchIm
   const effectiveProvider=()=>inferenceProviderLock??saved.provider;
   function view(){
     const provider=effectiveProvider();
-    return {inferenceProviderLock,...(localInference?{localEngine}:{}),provider,model:modelFor(provider),historyChars:saved.historyChars,nativeStreaming:saved.nativeStreaming,arliCompletionTokens:saved.arliCompletionTokens,arliTimeoutSeconds:saved.arliTimeoutSeconds,arliFirstOutputSeconds:saved.arliFirstOutputSeconds,arliStreamIdleSeconds:saved.arliStreamIdleSeconds,cerebrasTier:saved.cerebrasTier,reasoningEffort:radiance?saved.radianceEffort:effortOptions(provider,saved.models[provider]).includes(saved.efforts[provider])?saved.efforts[provider]:null,reasoningOptions:radiance?radianceEfforts:effortOptions(provider,saved.models[provider]),
+    return {inferenceProviderLock,...(localInference?{localEngine}:{}),provider,model:modelFor(provider),historyChars:saved.historyChars,autoCompaction:saved.autoCompaction,compactionThresholdChars:saved.compactionThresholdChars,compactionTargetTokens:saved.compactionTargetTokens,nativeStreaming:saved.nativeStreaming,arliCompletionTokens:saved.arliCompletionTokens,arliTimeoutSeconds:saved.arliTimeoutSeconds,arliFirstOutputSeconds:saved.arliFirstOutputSeconds,arliStreamIdleSeconds:saved.arliStreamIdleSeconds,cerebrasTier:saved.cerebrasTier,reasoningEffort:radiance?saved.radianceEffort:effortOptions(provider,saved.models[provider]).includes(saved.efforts[provider])?saved.efforts[provider]:null,reasoningOptions:radiance?radianceEfforts:effortOptions(provider,saved.models[provider]),
       providers:PROVIDERS.map(provider=>({provider,model:modelFor(provider),models:models(provider),configured:configured(provider),credentialSource:localInference&&provider==="custom"?"environment":saved.keys[provider]?"nas":configured(provider)?"environment":"missing",imageInput:"unsupported",nativeTools:"unverified",...(provider==="custom"?{baseUrl:localInference?localBase:saved.customBaseUrl,customNativeTools:localInference?true:saved.customNativeTools}:{})}))};
   }
   function active(){const p=effectiveProvider();return configFor(p,modelFor(p));}
@@ -133,7 +136,7 @@ export function providerSettings({initial,env={},file="",db,now=Date.now,fetchIm
     if(!PROVIDERS.includes(p)||!models(p).includes(model))throw invalid("Select an approved configured model");
     if(!configured(p))throw invalid("Configure the selected provider API key in Models & providers.",503);
     if(!modelValid(p,model))throw invalid("Select an approved cloud model.",400);
-    return {provider:p,model,key:credential(p),historyChars:saved.historyChars,nativeStreaming:saved.nativeStreaming,...(p==="arli"?{arliCompletionTokens:saved.arliCompletionTokens,arliTimeoutSeconds:saved.arliTimeoutSeconds,arliFirstOutputSeconds:saved.arliFirstOutputSeconds,arliStreamIdleSeconds:saved.arliStreamIdleSeconds}:{}),...(p==="custom"?{baseUrl:localInference?localBase:saved.customBaseUrl,customNativeTools:localInference?true:saved.customNativeTools,...(localInference?{localInference:true,localEngine,contextWindow:localContextWindow,...(radiance?{reasoningEffort:saved.radianceEffort}:{})}:{})}:{}),...(effortOptions(p,model).includes(saved.efforts[p])?{reasoningEffort:saved.efforts[p]}:{})};
+    return {provider:p,model,key:credential(p),historyChars:saved.historyChars,autoCompaction:saved.autoCompaction,compactionThresholdChars:saved.compactionThresholdChars,compactionTargetTokens:saved.compactionTargetTokens,nativeStreaming:saved.nativeStreaming,...(p==="arli"?{arliCompletionTokens:saved.arliCompletionTokens,arliTimeoutSeconds:saved.arliTimeoutSeconds,arliFirstOutputSeconds:saved.arliFirstOutputSeconds,arliStreamIdleSeconds:saved.arliStreamIdleSeconds}:{}),...(p==="custom"?{baseUrl:localInference?localBase:saved.customBaseUrl,customNativeTools:localInference?true:saved.customNativeTools,...(localInference?{localInference:true,localEngine,contextWindow:localContextWindow,...(radiance?{reasoningEffort:saved.radianceEffort}:{})}:{})}:{}),...(effortOptions(p,model).includes(saved.efforts[p])?{reasoningEffort:saved.efforts[p]}:{})};
   }
   // Read-only fleet observation. Share short-lived, sanitized snapshots across clients.
   // Never load a model, expose upstream errors, or query a browser-configured URL.
@@ -230,6 +233,18 @@ export function providerSettings({initial,env={},file="",db,now=Date.now,fetchIm
     if(patch.historyChars!==undefined){
       if(![16000,32000,64000].includes(patch.historyChars))throw invalid("Invalid history budget");
       next.historyChars=patch.historyChars;
+    }
+    if(patch.autoCompaction!==undefined){
+      if(!hostLocal||typeof patch.autoCompaction!=="boolean")throw invalid("Auto-compaction requires host-pinned local inference");
+      next.autoCompaction=patch.autoCompaction;
+    }
+    if(patch.compactionThresholdChars!==undefined){
+      if(!hostLocal||![16000,24000,32000,48000].includes(patch.compactionThresholdChars))throw invalid("Invalid compaction threshold");
+      next.compactionThresholdChars=patch.compactionThresholdChars;
+    }
+    if(patch.compactionTargetTokens!==undefined){
+      if(!hostLocal||![1000,1500,2000,2500,3000].includes(patch.compactionTargetTokens))throw invalid("Invalid checkpoint target");
+      next.compactionTargetTokens=patch.compactionTargetTokens;
     }
     if(patch.select===true){
       if(inferenceProviderLock&&p!==inferenceProviderLock)throw invalid("NAS inference is locked to "+(localInference?"local "+localLabel:"Arli"),409);
