@@ -30,14 +30,19 @@ export function normalizePocketWav(input){
   return buf;
 }
 export function validateReferenceUpdate(body){
-  if(!body||typeof body!=="object"||Array.isArray(body)||body.confirm!==true||typeof body.expectedRevision!=="string"||body.expectedRevision.length>128||!["save","restore","engine"].includes(body.action))throw problem(400,"Invalid reference request");
+  if(!body||typeof body!=="object"||Array.isArray(body)||body.confirm!==true||typeof body.expectedRevision!=="string"||body.expectedRevision.length>128||!["save","restore","engine","preset-activate","preset-delete"].includes(body.action))throw problem(400,"Invalid reference request");
   const fields=["action","expectedRevision","confirm"];
   if(body.action==="engine"){
     fields.push("engine","steps");
     if(!["pocket","omnivoice"].includes(body.engine)||!Number.isInteger(body.steps)||body.steps<8||body.steps>32)throw problem(400,"Invalid voice engine or synthesis steps (8–32)");
   }
+  if(["preset-activate","preset-delete"].includes(body.action)){
+    fields.push("presetId");
+    if(typeof body.presetId!=="string"||!/^[0-9a-f]{32}$/.test(body.presetId))throw problem(400,"Invalid voice preset");
+  }
   if(body.action==="save"){
-    fields.push("transcript","filename","audioBase64");
+    fields.push("transcript","filename","audioBase64","presetName");
+    if(body.presetName!==undefined&&(typeof body.presetName!=="string"||body.presetName.trim().length<1||body.presetName.trim().length>64||/[\x00-\x1f]/.test(body.presetName)))throw problem(400,"Enter a voice preset name (1–64 characters)");
     if(typeof body.transcript!=="string"||body.transcript.length>MAX_TRANSCRIPT)throw problem(400,"Reference transcript must be at most 4000 characters");
     if(body.audioBase64!==undefined){
       if(typeof body.filename!=="string"||body.filename.length>128||!body.filename.toLowerCase().endsWith(".wav")||/[\\/\x00-\x1f]/.test(body.filename)||typeof body.audioBase64!=="string"||!body.audioBase64.length||body.audioBase64.length>8*1024*1024)throw problem(400,"Select a WAV file at most 6 MiB");
@@ -52,6 +57,12 @@ function referenceMetadata(data){
   if(data.engine!==undefined){
     if(!["pocket","omnivoice"].includes(data.engine)||typeof data.omniAvailable!=="boolean"||!Number.isInteger(data.steps)||data.steps<8||data.steps>32||![null,"pocket","omnivoice","pocket-fallback"].includes(data.lastEngine))throw problem(502,"Invalid voice engine metadata");
     Object.assign(result,{engine:data.engine,omniAvailable:data.omniAvailable,steps:data.steps,lastEngine:data.lastEngine});
+  }
+  if(data.presets!==undefined){
+    const validId=id=>typeof id==="string"&&/^[0-9a-f]{32}$/.test(id);
+    if(!Array.isArray(data.presets)||data.presets.length>20||data.presets.some(p=>!p||!validId(p.id)||typeof p.name!=="string"||!p.name.trim()||p.name.length>64||/[\x00-\x1f]/.test(p.name)||typeof p.filename!=="string"||p.filename.length>128)||new Set(data.presets.map(p=>p.id)).size!==data.presets.length||!(data.activePresetId===null||data.presets.some(p=>p.id===data.activePresetId)))throw problem(502,"Invalid voice preset metadata");
+    result.presets=data.presets.map(({id,name,filename})=>({id,name,filename}));
+    result.activePresetId=data.activePresetId;
   }
   return result;
 }
@@ -77,13 +88,14 @@ export function voiceMetricsFromHeader(raw, engine){
 export function createVoiceProxy({url,token,fetcher=fetch}={}){
   const configured=!!url&&!!token;
   let active=false;
-  async function referenceRequest(path,{body,signal,limit=32768,timeout=8000}={}){
+  async function referenceRequest(path,{body,signal,limit=98304,timeout=8000}={}){
     if(!configured)throw problem(503,"Local voice is not configured");
     let reader;
     try{
       const deadline=AbortSignal.timeout(timeout);
       const response=await fetcher(url+path,{method:body?"POST":"GET",headers:{Authorization:"Bearer "+token,...(body?{"Content-Type":"application/json"}:{})},body:body?JSON.stringify(body):undefined,redirect:"error",signal:signal?AbortSignal.any([signal,deadline]):deadline});
       if(response.status===404)throw problem(503,"Update the Mikan OS voice relay to manage references");
+      if(response.status===400&&(body?.presetName!==undefined||body?.action?.startsWith("preset-")))throw problem(400,"Check the preset name, library limit (20), and active voice.");
       if(response.status===400&&body?.action==="engine")throw problem(400,"Check OmniVoice installation, the reference transcript, and step range (8–32)");
       if(response.status===400)throw problem(400,"Use a 3–30 second 16-bit PCM WAV, at most 6 MiB, and a transcript under 4000 characters");
       if(response.status===409)throw problem(409,"Voice busy or reference changed. Refresh and retry");

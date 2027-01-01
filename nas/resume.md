@@ -4,7 +4,7 @@
 
 ## Voice output / reference
 
-[#214](https://github.com/capnolithyl/AI-Desktop-Companion/pull/214) Pocket live; #215 reference controls; #216 OmniVoice, owner prefers 24 steps. #217 0.9.120 live (96615d0 matching builds), 37/37 at 24 steps Vulkan0; 206.33s audio/94.87s synthesis, 146.12 t/s Qwen final-only. Candidate 0.9.121 progressive voice on guarded Radiance Thinking Off, explicit opt-out; retractions cancel and final answer reconciles. Early diagnostic events link on save. 408 NAS/8 relay tests + mobile playback before mock model completion passed. Live overlap test pending; relay unchanged. Isolated RX9070 overlap 103.84 t/s; spare GPU/iGPU later. [Setup/results](VOICE.md) · [Tracking](https://trello.com/c/stRjK4fW).
+[#214](https://github.com/capnolithyl/AI-Desktop-Companion/pull/214) Pocket live; #215 reference controls; #216 OmniVoice, owner prefers 24 steps. #217 diagnostics. #218 0.9.121 live 820acd8: 110.91 t/s Qwen, first audio ready 5.249s, reply saved 13.678s; 4/22 requests during generation, all successful (285.68s audio/85.56s synthesis). Owner pleased. 0.9.122 named presets preserve current voice as Mikan, save/activate paired WAV+script, retain referenced files, keep engine/24 steps; both NAS and relay update required. [Setup/results](VOICE.md) · [Tracking](https://trello.com/c/stRjK4fW).
 
 ## Experimental local Radiance
 
