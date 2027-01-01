@@ -4,7 +4,7 @@
 
 ## Voice output / reference
 
-[#214](https://github.com/capnolithyl/AI-Desktop-Companion/pull/214) 0.9.117 live; [#215](https://github.com/capnolithyl/AI-Desktop-Companion/pull/215) 0.9.118 installed per owner, private reference controls. 0.9.119 candidate adds selectable on-demand OmniVoice Vulkan (8–32 steps/default16), Pocket fallback, actual engine receipt. Owner prefers OmniVoice; RX9070 concurrent Radiance test succeeded (146.46→103.84 t/s; 20.08s WAV/4.03s). CosyVoice rejected. Live integration pending. [Setup/results](VOICE.md) · [Tracking](https://trello.com/c/stRjK4fW).
+[#214](https://github.com/capnolithyl/AI-Desktop-Companion/pull/214) Pocket live; #215 reference controls. [#216](https://github.com/capnolithyl/AI-Desktop-Companion/pull/216) 0.9.119 live, owner prefers 24 steps (16 breathless). RX9070 concurrent Qwen 146.46→103.84 t/s, 20.08s WAV/4.03s; CosyVoice rejected. 0.9.120 candidate stores engine/steps, synthesis, audio duration/RTF, fallback and errors in exported chat diagnostics; optional Vulkan device override for spare GPU/iGPU. [Setup/results](VOICE.md) · [Tracking](https://trello.com/c/stRjK4fW).
 
 ## Experimental local Radiance
 

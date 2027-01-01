@@ -9,7 +9,9 @@ export function voicePhrases(markdown:string):string[]{
   // Bound on-screen spoken output; transcript remains unmodified.
   return [...segmenter.push(text.slice(0,8000)),...segmenter.flush()].filter(Boolean).flatMap(p=>splitSpeechText(p,400,400));
 }
-type Synthesize=(text:string,signal:AbortSignal)=>Promise<ArrayBuffer>;
+export type VoiceChatContext={conversationId:string;messageId:string};
+export type VoiceChunkContext=VoiceChatContext&{chunkIndex:number;chunkCount:number};
+type Synthesize=(text:string,signal:AbortSignal,context?:VoiceChunkContext)=>Promise<ArrayBuffer>;
 type Play=(audio:ArrayBuffer,signal:AbortSignal)=>Promise<void>;
 
 /** Uvi-inspired phrase queue. Synthesize one phrase ahead of playback, cancel
@@ -20,21 +22,21 @@ export class NasSpeechQueue{
   private readonly play:Play;
   constructor(synthesize:Synthesize,play:Play){this.synthesize=synthesize;this.play=play;}
   stop(){this.current?.abort();this.current=null;}
-  async speak(markdown:string){
+  async speak(markdown:string,context?:VoiceChatContext){
     this.stop();
     const phrases=voicePhrases(markdown);
     if(!phrases.length)return;
     const controller=new AbortController();this.current=controller;
     const signal=controller.signal;
-    const next=(p:string)=>this.synthesize(p,signal).then(audio=>({audio}),error=>({error}));
+    const next=(p:string,i:number)=>this.synthesize(p,signal,context?{...context,chunkIndex:i,chunkCount:phrases.length}:undefined).then(audio=>({audio}),error=>({error}));
     try{
-      let pending=next(phrases[0]);
+      let pending=next(phrases[0],0);
       for(let i=0;i<phrases.length;i++){
         const result=await pending;
         signal.throwIfAborted();
         if("error" in result)throw result.error;
         // Attach a rejection handler immediately, including cancellation.
-        if(i+1<phrases.length)pending=next(phrases[i+1]);
+        if(i+1<phrases.length)pending=next(phrases[i+1],i+1);
         await this.play(result.audio,signal);
       }
     }catch(error){if(!signal.aborted){controller.abort();throw error;}}

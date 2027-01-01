@@ -1,3 +1,4 @@
+import type {VoiceChatContext} from "./nas-voice";
 import {NasVoiceReferenceSettings} from "./NasVoiceReference";
 import {NasAudioOutput,NasSpeechQueue,VOICE_ENABLED_KEY} from "./nas-voice";
 import {modelChoiceKey} from "./nas-model-catalog";
@@ -17,7 +18,7 @@ import {AVATAR_BACKGROUNDS} from "../avatar-background";
 import {PortraitContextMenu,type PortraitMenuItem} from "../PortraitContextMenu";
 import {reactionFromReply,type AvatarReaction,type AvatarReactionKind} from "../avatar-reactions";
 import {DEFAULT_COMPANION_PROFILE,importCompanionProfile,exportCompanionProfile,type CompanionProfile} from "../companion-profile";
-import {NasClient,type NasMessage,type NasChat,type LibrarySnapshot,type NasStatus,type PrivateSearchApproval,type LearningStatus,type LearningSettings,type LearningEvent} from "./nas-client";
+import {NasClient,type NasMessage,type NasTtsEvent,type NasChat,type LibrarySnapshot,type NasStatus,type PrivateSearchApproval,type LearningStatus,type LearningSettings,type LearningEvent} from "./nas-client";
 import {MemoryPanel} from "../MemoryPanel";
 import {NasLearningReviews} from "./NasLearningReviews";
 import {NasUpdates} from "./NasUpdates";
@@ -101,6 +102,23 @@ function Bubble({message,latest,busy,onCopyError}:{message:NasMessage;latest:boo
   </article>;
 }
 
+function TtsDetails({events}:{events:NasTtsEvent[]}){
+  if(!events.length)return null;
+  const ms=(value?:number)=>value==null?"Not reported":(value/1000).toFixed(2)+"s";
+  const label=(e:NasTtsEvent)=>e.actualEngine==="omnivoice"?"OmniVoice":e.actualEngine==="pocket-fallback"?"Pocket fallback":e.actualEngine==="pocket"?"Pocket TTS":"Engine not reported";
+  const audioMs=events.reduce((n,e)=>n+(e.audioDurationMs??0),0);
+  return <MemoryDisclosure title="TTS details" description={events.length+" of "+events[0].chunkCount+" chunks · "+ms(audioMs)+" synthesized audio"} icon={<Volume2 size={16}/>}>
+    {events.map(e=><div key={e.chunkIndex} className="nas-mem-card">
+      <strong>Chunk {e.chunkIndex+1} / {e.chunkCount} · {e.status}</strong>
+      {e.status==="synthesized"?<>
+        <p>{label(e)}{e.actualSteps!=null?" · "+e.actualSteps+" steps":""}{e.backend?" · "+(e.actualEngine==="pocket-fallback"?"attempted ":"")+e.backend:""}</p>
+        <small>Generation: {ms(e.synthesisMs)} · Audio: {ms(e.audioDurationMs)} · NAS: {ms(e.nasElapsedMs)}</small>
+        {e.realTimeFactor!=null&&<small>RTF {e.realTimeFactor.toFixed(3)} · Relay: {ms(e.relayElapsedMs)}</small>}
+        {e.fallbackReason&&<small>Fallback: {e.fallbackReason} · Failed attempt: {ms(e.failedAttemptMs)}{e.selectedSteps!=null?" · Requested "+e.selectedSteps+" steps":""}</small>}
+      </>:<small>{e.errorCode??e.status} · NAS: {ms(e.nasElapsedMs)}</small>}
+    </div>)}
+  </MemoryDisclosure>;
+}
 export function NasApp(){
   const mobile=useNasMobile();
   const Shell=mobile?NasMobileShell:DefaultCompanionShell;
@@ -150,15 +168,26 @@ export function NasApp(){
   const voiceEnabled=useRef(voiceOn);
   const [speaking,setSpeaking]=useState(false);
   const [voiceNotice,setVoiceNotice]=useState("");
+  const [voiceLog,setVoiceLog]=useState<{conversationId:string;events:NasTtsEvent[]}|null>(null);
+  const [voiceLogError,setVoiceLogError]=useState("");
+  useEffect(()=>{
+    if(page!=="log"||!active)return;
+    const controller=new AbortController();
+    const id=active;setVoiceLogError("");
+    void client.voiceDiagnostics(id,controller.signal).then(result=>{
+      if(!controller.signal.aborted)setVoiceLog({conversationId:id,events:result.ttsEvents});
+    }).catch(()=>{if(!controller.signal.aborted)setVoiceLogError("Voice diagnostics unavailable. Try reopening the log.");});
+    return()=>controller.abort();
+  },[client,page,active,speaking,busy]);
   const audio=useMemo(()=>new NasAudioOutput(),[]);
-  const speech=useMemo(()=>new NasSpeechQueue((text,signal)=>client.speak(text,signal,engine=>{if(!signal.aborted&&engine==="pocket-fallback")setVoiceNotice("OmniVoice unavailable; using Pocket TTS for this reply.");}),(wav,signal)=>audio.play(wav,signal)),[client,audio]);
+  const speech=useMemo(()=>new NasSpeechQueue((text,signal,context)=>client.speak(text,signal,engine=>{if(!signal.aborted&&engine==="pocket-fallback")setVoiceNotice("OmniVoice unavailable; using Pocket TTS for this reply.");},context),(wav,signal)=>audio.play(wav,signal)),[client,audio]);
   const voiceGeneration=useRef(0);
   const referenceAbort=useRef<AbortController|null>(null);
   const stopSpeech=()=>{voiceGeneration.current++;referenceAbort.current?.abort();referenceAbort.current=null;speech.stop();setSpeaking(false);};
-  const playSpeech=async(text:string)=>{
+  const playSpeech=async(text:string,context?:VoiceChatContext)=>{
     const generation=++voiceGeneration.current;
     setVoiceNotice("");setSpeaking(true);
-    try{await speech.speak(text);}
+    try{await speech.speak(text,context);}
     catch(error){if(generation===voiceGeneration.current)setVoiceNotice(error instanceof Error?error.message:"Mikan's local voice is unavailable.");}
     finally{if(generation===voiceGeneration.current)setSpeaking(false);}
   };
@@ -424,7 +453,7 @@ export function NasApp(){
       // Native previews can be replaced or cleared after tool/evidence checks.
       // Only speak the authoritative completed reply, never thought/tool text,
       // aborted turns, recovered history, or background-tab replies.
-      if(voiceAttempt===voiceGeneration.current&&voiceEnabled.current&&status?.voiceAvailable&&reply.inference?.errorCode!=="cancelled"&&document.visibilityState==="visible")void playSpeech(reply.content);
+      if(voiceAttempt===voiceGeneration.current&&voiceEnabled.current&&status?.voiceAvailable&&reply.inference?.errorCode!=="cancelled"&&document.visibilityState==="visible")void playSpeech(reply.content,{conversationId:id,messageId:reply.id});
       setMessages(previous=>previous.map(m=>m.id===pending?reply:m));
       const kind=reply.inference?.errorCode==="cancelled"?null:reactionFromReply(reply.content);if(kind)setReaction({kind,serial:++serial.current,source:"reply"});
     }catch(error){
@@ -591,7 +620,7 @@ export function NasApp(){
           onImportFacts={items=>mutate<{inserted:number;duplicates:number}>("importFacts",{items})} onExportFacts={exportFacts}
           onRefresh={refreshLibrary} onAddCharacter={(category,label,value)=>changeMemory("addCanon",{item:{category,label,value}})}
           onEditCharacter={(id,category,label,value)=>changeMemory("editCanon",{id,item:{category,label,value}})} onDeleteCharacter={id=>changeMemory("deleteCanon",{id})}/>}
-        {page==="log"&&<div className="nas-mem-workspace nas-control-stack"><MemorySection title="Conversation log" icon={<History size={18}/>} description="Review messages and private diagnostics."><button type="button" className="secondary-action" disabled={!active||exporting} onClick={()=>{if(active)void downloadChat(active);}}>{exporting?<LoaderCircle className="spin" size={16}/>:<Download size={16}/>} Download chat JSON</button><p className="nas-mem-help">Export includes all saved messages and private diagnostics. Review before sharing.</p><small>Selected model: {status?.provider} · {status?.model}</small></MemorySection>{messages.map(message=><article key={message.id} className="nas-mem-card nas-control-log"><header className="nas-control-log-author"><span className="nas-mem-icon">{message.role==="assistant"?<Cat size={17}/>:<UserRound size={17}/>}</span><strong>{message.role==="assistant"?"Mikan":"You"}</strong></header><ChatMarkdown text={message.content} onOpenLink={openLink}/>{message.inference&&<MemoryDisclosure title="Inference details" description={message.inference.outcome}><p>{message.inference.provider} · {message.inference.actualModel||message.inference.requestedModel}{!message.inference.actualModel?" (actual model not reported)":""}</p>{message.inference.timing&&<NasTiming timing={message.inference.timing}/>}{message.inference.requestTimeoutMs!=null&&<small>Request timeout: {message.inference.requestTimeoutMs/1000}s</small>}{message.inference.truncated&&<small>Partial answer retained after completion limit.</small>}{message.inference.previousAttempts?.map((attempt,i)=><MemoryDisclosure key={i} title={"Previous failed attempt "+(i+1)} description={attempt.errorCode??"Unknown failure"}><p>{attempt.provider} · {attempt.actualModel??attempt.requestedModel}</p>{attempt.timing&&<NasTiming timing={attempt.timing}/>}</MemoryDisclosure>)}</MemoryDisclosure>}</article>)}</div>}
+        {page==="log"&&<div className="nas-mem-workspace nas-control-stack"><MemorySection title="Conversation log" icon={<History size={18}/>} description="Review messages and private diagnostics."><button type="button" className="secondary-action" disabled={!active||exporting} onClick={()=>{if(active)void downloadChat(active);}}>{exporting?<LoaderCircle className="spin" size={16}/>:<Download size={16}/>} Download chat JSON</button><p className="nas-mem-help">Export includes all saved messages and private diagnostics. Review before sharing.</p><small>Selected model: {status?.provider} · {status?.model}</small>{voiceLogError&&<p role="alert">{voiceLogError}</p>}</MemorySection>{messages.map(message=><article key={message.id} className="nas-mem-card nas-control-log"><header className="nas-control-log-author"><span className="nas-mem-icon">{message.role==="assistant"?<Cat size={17}/>:<UserRound size={17}/>}</span><strong>{message.role==="assistant"?"Mikan":"You"}</strong></header><ChatMarkdown text={message.content} onOpenLink={openLink}/>{message.inference&&<MemoryDisclosure title="Inference details" description={message.inference.outcome}><p>{message.inference.provider} · {message.inference.actualModel||message.inference.requestedModel}{!message.inference.actualModel?" (actual model not reported)":""}</p>{message.inference.timing&&<NasTiming timing={message.inference.timing}/>}{message.inference.requestTimeoutMs!=null&&<small>Request timeout: {message.inference.requestTimeoutMs/1000}s</small>}{message.inference.truncated&&<small>Partial answer retained after completion limit.</small>}{message.inference.previousAttempts?.map((attempt,i)=><MemoryDisclosure key={i} title={"Previous failed attempt "+(i+1)} description={attempt.errorCode??"Unknown failure"}><p>{attempt.provider} · {attempt.actualModel??attempt.requestedModel}</p>{attempt.timing&&<NasTiming timing={attempt.timing}/>}</MemoryDisclosure>)}</MemoryDisclosure>}<TtsDetails events={voiceLog?.conversationId===active?voiceLog.events.filter(event=>event.messageId===message.id):[]}/></article>)}</div>}
         {page==="models"&&canStop&&stopButton}
         {page==="models"&&status?.providers&&<NasModels models={status} client={client} onChanged={applyModels} busy={busy||switching||status.busy}/>}
         {page==="performance"&&status?.providers&&<NasPerformance models={status} client={client} onChanged={applyModels} busy={busy||switching||status.busy}/>}

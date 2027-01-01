@@ -55,6 +55,25 @@ function referenceMetadata(data){
   }
   return result;
 }
+// Relay diagnostics are a narrowly typed header, never arbitrary logs, text,
+ // local paths or credentials. A legacy or invalid header does not break audio.
+export function voiceMetricsFromHeader(raw, engine){
+  if(typeof raw!=="string"||raw.length>1024)return null;
+  try{
+    const m=JSON.parse(raw);
+    const duration=v=>Number.isInteger(v)&&v>=0&&v<=90000;
+    const steps=v=>Number.isInteger(v)&&v>=8&&v<=32;
+    if(!m||m.actualEngine!==engine||!["pocket","omnivoice"].includes(m.requestedEngine)||
+       !duration(m.synthesisMs)||!duration(m.relayElapsedMs)||m.synthesisMs>m.relayElapsedMs)return null;
+    if(m.requestedEngine==="omnivoice"&&(!steps(m.selectedSteps)||!(m.backend===null||/^Vulkan(?:[0-9]|1[0-5])$/.test(m.backend))))return null;
+    if(engine==="omnivoice"&&(m.requestedEngine!=="omnivoice"||m.actualSteps!==m.selectedSteps))return null;
+    if(engine==="pocket-fallback"&&(m.requestedEngine!=="omnivoice"||!duration(m.failedAttemptMs)||!["runtime-unavailable","missing-transcript","timeout","process-failed","invalid-audio","synthesis-failed"].includes(m.fallbackReason)))return null;
+    if(engine==="pocket"&&m.requestedEngine!=="pocket")return null;
+    return {requestedEngine:m.requestedEngine,selectedSteps:m.requestedEngine==="omnivoice"?m.selectedSteps:null,
+      actualEngine:engine,actualSteps:engine==="omnivoice"?m.actualSteps:null,backend:m.requestedEngine==="omnivoice"?m.backend:null,
+      synthesisMs:m.synthesisMs,relayElapsedMs:m.relayElapsedMs,...(engine==="pocket-fallback"?{fallbackReason:m.fallbackReason,failedAttemptMs:m.failedAttemptMs}:{})};
+  }catch{return null;}
+}
 export function createVoiceProxy({url,token,fetcher=fetch}={}){
   const configured=!!url&&!!token;
   let active=false;
@@ -106,7 +125,11 @@ export function createVoiceProxy({url,token,fetcher=fetch}={}){
       while(true){const {done,value}=await reader.read();if(done)break;bytes+=value.byteLength;if(bytes>MAX_VOICE_BYTES)throw problem(502,"Voice audio exceeded limit");chunks.push(Buffer.from(value));}
       const audio=normalizePocketWav(Buffer.concat(chunks,bytes));
       const engine=response.headers.get("x-mikan-voice-engine");
-      if(["pocket","omnivoice","pocket-fallback"].includes(engine))Object.defineProperty(audio,"voiceEngine",{value:engine});
+      if(["pocket","omnivoice","pocket-fallback"].includes(engine)){
+        Object.defineProperty(audio,"voiceEngine",{value:engine});
+        const metrics=voiceMetricsFromHeader(response.headers.get("x-mikan-voice-metrics"),engine);
+        if(metrics)Object.defineProperty(audio,"voiceMetrics",{value:metrics});
+      }
       return audio;
     }catch(e){if(e?.status)throw e;throw problem(502,"Local voice service interrupted or unavailable");}
     finally{await reader?.cancel().catch(()=>{});active=false;}

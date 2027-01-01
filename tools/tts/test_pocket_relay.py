@@ -100,6 +100,13 @@ class ReferenceTests(unittest.TestCase):
             res=conn.getresponse();self.assertEqual(res.status,200);self.assertEqual(res.read(),self.original.read_bytes())
             conn.request("POST","/reference",json.dumps(self.payload()),headers)
             res=conn.getresponse();self.assertEqual(res.status,200);self.assertEqual(json.loads(res.read())["transcript"],"New words")
+            conn.request("POST","/speak",json.dumps({"text":"Hello"}),headers)
+            res=conn.getresponse();self.assertEqual(res.status,200)
+            self.assertEqual(res.getheader("X-Mikan-Voice-Engine"),"pocket")
+            diagnostics=json.loads(res.getheader("X-Mikan-Voice-Metrics"))
+            self.assertEqual(diagnostics["actualEngine"],"pocket")
+            self.assertIn("relayElapsedMs",diagnostics)
+            res.read()
         finally:
             conn.close();server.shutdown();server.server_close();thread.join()
     def test_engine_selection_steps_fallback_and_persistence(self):
@@ -125,8 +132,15 @@ class ReferenceTests(unittest.TestCase):
         self.assertEqual(meta["steps"],24)
         self.assertEqual(omni.last[3],24)
         self.assertEqual(self.voice.speak("test"),(sample(9),"omnivoice"))
+        self.assertEqual(self.voice.last_metrics["actualEngine"],"omnivoice")
+        self.assertEqual(self.voice.last_metrics["actualSteps"],24)
+        self.assertGreaterEqual(self.voice.last_metrics["synthesisMs"],0)
         omni.fail=True
         self.assertEqual(self.voice.speak("fallback"),(sample(),"pocket-fallback"))
+        self.assertEqual(self.voice.last_metrics["fallbackReason"],"synthesis-failed")
+        self.assertEqual(self.voice.last_metrics["selectedSteps"],24)
+        self.assertIsNone(self.voice.last_metrics["actualSteps"])
+        self.assertIn("failedAttemptMs",self.voice.last_metrics)
         self.assertEqual(self.voice.metadata()["engine"],"omnivoice")
         resumed=VoiceReference(self.original,Path("fixture"),8766,omni=omni)
         self.assertEqual(resumed.metadata()["steps"],24)
@@ -146,7 +160,7 @@ class ReferenceTests(unittest.TestCase):
 import os, sys, wave
 from pathlib import Path
 a=sys.argv
-assert os.environ['GGML_BACKEND']=='Vulkan0'
+assert os.environ['GGML_BACKEND']=='Vulkan1'
 assert a[a.index('--steps')+1]=='20'
 assert Path(a[a.index('--ref-text')+1]).read_text()=='Original transcript.'
 assert sys.stdin.read()=='Hello.'
@@ -154,8 +168,9 @@ with wave.open(a[a.index('-o')+1], 'wb') as w:
     w.setnchannels(1); w.setsampwidth(2); w.setframerate(24000); w.writeframes(b'\\x01\\x00'*2400)
 """)
         exe.chmod(0o700)
-        engine=OmniVoice(root)
+        engine=OmniVoice(root,"Vulkan1")
         self.assertTrue(engine.available())
+        with self.assertRaises(ValueError): OmniVoice(root,"CPU")
         output=engine.render(self.original,"Original transcript.","Hello.",20)
         with wave.open(io.BytesIO(output),"rb") as wav:
             self.assertEqual(wav.getframerate(),24000)

@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import {createVoiceProxy,normalizePocketWav,voiceOptions,validateReferenceUpdate} from "../voice.mjs";
+import {createVoiceProxy,normalizePocketWav,voiceOptions,validateReferenceUpdate,voiceMetricsFromHeader} from "../voice.mjs";
 import {NasSpeechQueue,voicePhrases} from "../../src/web/nas-voice.ts";
 import {openStore} from "../storage.mjs";
 import {makeServer} from "../server.mjs";
@@ -120,5 +120,66 @@ test("actual engine receipt survives NAS relay; unknown engine is never forwarde
   const request=()=>fetch("http://127.0.0.1:"+server.address().port+"/api/voice/speak",{method:"POST",headers:{Authorization:"Bearer "+key,"Content-Type":"application/json"},body:JSON.stringify({text:"test"})});
   let response=await request();assert.equal(response.headers.get("x-mikan-voice-engine"),"pocket-fallback");await response.arrayBuffer();
   engine="private/unexpected";response=await request();assert.equal(response.headers.get("x-mikan-voice-engine"),null);await response.arrayBuffer();
+ }finally{await new Promise(r=>server.close(r));store.db.close();}
+});
+
+test("relay metrics accept explicit bounded data, never arbitrary paths or private text",()=>{
+ const m={actualEngine:"omnivoice",requestedEngine:"omnivoice",selectedSteps:24,actualSteps:24,backend:"Vulkan1",synthesisMs:900,relayElapsedMs:1000,privatePath:"secret",text:"private"};
+ const valid=voiceMetricsFromHeader(JSON.stringify(m),"omnivoice");
+ assert.equal(valid.actualSteps,24);assert.equal(valid.backend,"Vulkan1");assert.equal(valid.privatePath,undefined);assert.equal(valid.text,undefined);
+ for(const bad of [{...m,actualSteps:8},{...m,synthesisMs:-1},{...m,backend:"/etc/private"},{...m,relayElapsedMs:1}]){
+  assert.equal(voiceMetricsFromHeader(JSON.stringify(bad),"omnivoice"),null);
+ }
+ assert.equal(voiceMetricsFromHeader(JSON.stringify(m),"pocket"),null);
+});
+test("speech queue links ordered chunks to saved assistant message; test speech stays unlinked",async()=>{
+ const received=[];
+ const queue=new NasSpeechQueue(async(text,signal,context)=>{received.push(context);return new ArrayBuffer(2);},async()=>{});
+ await queue.speak("Hello, sunshine. This is another sentence.",{conversationId:"conversation",messageId:"assistant"});
+ assert.ok(received.length>=2);assert.ok(received.every((c,i)=>c.conversationId==="conversation"&&c.messageId==="assistant"&&c.chunkIndex===i&&c.chunkCount===received.length));
+ await queue.speak("Test voice.");
+ assert.equal(received.at(-1),undefined);
+});
+test("authenticated chat export records scoped actual TTS timings, fallback and errors, not voice text",async()=>{
+ const store=openStore(":memory:"),key="b".repeat(48),chat=store.newConversation(),other=store.newConversation();
+ const user=store.append(chat.id,"user","User question"),reply=store.append(chat.id,"assistant","Assistant reply");
+ const pcm=Buffer.alloc(48044);wav().copy(pcm);pcm.writeUInt32LE(48000,40);
+ let result="omnivoice";
+ let metrics={actualEngine:"omnivoice",requestedEngine:"omnivoice",selectedSteps:24,actualSteps:24,backend:"Vulkan0",synthesisMs:500,relayElapsedMs:550,privatePath:"never log"};
+ const server=makeServer({store,key,config:{provider:"nvidia",model:"test",key:"fake"},voiceConfig:{url,token:secret,fetcher:async(u,o)=>{
+  assert.deepEqual(Object.keys(JSON.parse(o.body)),["text"]);
+  if(result==="failed")return new Response("ULTRA PRIVATE ERROR",{status:502});
+  return new Response(pcm,{headers:{"Content-Type":"audio/wav","x-mikan-voice-engine":result,"x-mikan-voice-metrics":JSON.stringify(metrics)}});
+ }}});
+ await new Promise(r=>server.listen(0,"127.0.0.1",r));const base="http://127.0.0.1:"+server.address().port;
+ const headers={Authorization:"Bearer "+key,"Content-Type":"application/json"};
+ const speak=(body,h=headers)=>fetch(base+"/api/voice/speak",{method:"POST",headers:h,body:JSON.stringify(body)});
+ const context={text:"TTS text not separately stored",conversationId:chat.id,messageId:reply.id,chunkIndex:0,chunkCount:3};
+ try{
+  assert.equal((await speak(context,{})).status,401);
+  assert.equal((await speak({...context,conversationId:other.id})).status,404);
+  assert.equal((await speak({...context,messageId:user.id})).status,404);
+  assert.equal((await speak({...context,chunkIndex:3})).status,400);
+  const response=await speak(context);assert.equal(response.status,200);await response.arrayBuffer();
+  result="pocket-fallback";metrics={...metrics,actualEngine:result,actualSteps:null,fallbackReason:"timeout",failedAttemptMs:800,synthesisMs:400,relayElapsedMs:1200};
+  await (await speak({...context,chunkIndex:1})).arrayBuffer();
+  result="failed";assert.equal((await speak({...context,chunkIndex:2})).status,502);
+  result="pocket-fallback";await (await speak({text:"Unlinked test"})).arrayBuffer();
+  const exp=await (await fetch(base+"/api/conversations/"+chat.id+"/export",{headers})).json();
+  assert.equal(exp.ttsEvents.length,3);
+  const logPath=base+"/api/conversations/"+chat.id+"/voice-diagnostics";
+  assert.equal((await fetch(logPath)).status,401);
+  assert.deepEqual((await (await fetch(logPath,{headers})).json()).ttsEvents,exp.ttsEvents);
+  assert.deepEqual((await (await fetch(base+"/api/conversations/"+other.id+"/voice-diagnostics",{headers})).json()).ttsEvents,[]);
+  const [a,b,c]=exp.ttsEvents;
+  assert.equal(a.messageId,reply.id);assert.equal(a.chunkIndex,0);assert.equal(a.actualSteps,24);
+  assert.equal(a.audioDurationMs,1000);assert.equal(a.realTimeFactor,0.5);assert.ok(a.nasElapsedMs>=0);
+  assert.equal(b.fallbackReason,"timeout");assert.equal(b.failedAttemptMs,800);assert.equal(b.actualSteps,null);
+  assert.equal(c.status,"failed");assert.equal(c.errorCode,"relay-unavailable");
+  assert.doesNotMatch(JSON.stringify(exp.ttsEvents),/TTS text not separately stored|never log|ULTRA PRIVATE ERROR|Unlinked test/);
+  assert.deepEqual((await (await fetch(base+"/api/conversations/"+other.id+"/export",{headers})).json()).ttsEvents,[]);
+  assert.ok(!("ttsEvents" in (await (await fetch(base+"/api/conversations/"+chat.id+"/messages",{headers})).json())));
+  store.db.prepare("DELETE FROM conversations WHERE id=?").run(chat.id);
+  assert.equal(store.db.prepare("SELECT count(*) AS n FROM nas_voice_events").get().n,0);
  }finally{await new Promise(r=>server.close(r));store.db.close();}
 });
