@@ -30,8 +30,12 @@ export function normalizePocketWav(input){
   return buf;
 }
 export function validateReferenceUpdate(body){
-  if(!body||typeof body!=="object"||Array.isArray(body)||body.confirm!==true||typeof body.expectedRevision!=="string"||body.expectedRevision.length>128||!["save","restore"].includes(body.action))throw problem(400,"Invalid reference request");
+  if(!body||typeof body!=="object"||Array.isArray(body)||body.confirm!==true||typeof body.expectedRevision!=="string"||body.expectedRevision.length>128||!["save","restore","engine"].includes(body.action))throw problem(400,"Invalid reference request");
   const fields=["action","expectedRevision","confirm"];
+  if(body.action==="engine"){
+    fields.push("engine","steps");
+    if(!["pocket","omnivoice"].includes(body.engine)||!Number.isInteger(body.steps)||body.steps<8||body.steps>32)throw problem(400,"Invalid voice engine or synthesis steps (8–32)");
+  }
   if(body.action==="save"){
     fields.push("transcript","filename","audioBase64");
     if(typeof body.transcript!=="string"||body.transcript.length>MAX_TRANSCRIPT)throw problem(400,"Reference transcript must be at most 4000 characters");
@@ -44,7 +48,12 @@ export function validateReferenceUpdate(body){
 }
 function referenceMetadata(data){
   if(!data||typeof data.revision!=="string"||data.revision.length>128||typeof data.filename!=="string"||data.filename.length>128||typeof data.transcript!=="string"||data.transcript.length>MAX_TRANSCRIPT||typeof data.original!=="boolean"||!Number.isSafeInteger(data.sizeBytes)||data.sizeBytes<44||data.sizeBytes>MAX_REFERENCE_BYTES)throw problem(502,"Invalid local reference metadata");
-  return {revision:data.revision,filename:data.filename,transcript:data.transcript,sizeBytes:data.sizeBytes,original:data.original};
+  const result={revision:data.revision,filename:data.filename,transcript:data.transcript,sizeBytes:data.sizeBytes,original:data.original};
+  if(data.engine!==undefined){
+    if(!["pocket","omnivoice"].includes(data.engine)||typeof data.omniAvailable!=="boolean"||!Number.isInteger(data.steps)||data.steps<8||data.steps>32||![null,"pocket","omnivoice","pocket-fallback"].includes(data.lastEngine))throw problem(502,"Invalid voice engine metadata");
+    Object.assign(result,{engine:data.engine,omniAvailable:data.omniAvailable,steps:data.steps,lastEngine:data.lastEngine});
+  }
+  return result;
 }
 export function createVoiceProxy({url,token,fetcher=fetch}={}){
   const configured=!!url&&!!token;
@@ -56,9 +65,10 @@ export function createVoiceProxy({url,token,fetcher=fetch}={}){
       const deadline=AbortSignal.timeout(timeout);
       const response=await fetcher(url+path,{method:body?"POST":"GET",headers:{Authorization:"Bearer "+token,...(body?{"Content-Type":"application/json"}:{})},body:body?JSON.stringify(body):undefined,redirect:"error",signal:signal?AbortSignal.any([signal,deadline]):deadline});
       if(response.status===404)throw problem(503,"Update the Mikan OS voice relay to manage references");
+      if(response.status===400&&body?.action==="engine")throw problem(400,"Check OmniVoice installation, the reference transcript, and step range (8–32)");
       if(response.status===400)throw problem(400,"Use a 3–30 second 16-bit PCM WAV, at most 6 MiB, and a transcript under 4000 characters");
       if(response.status===409)throw problem(409,"Voice busy or reference changed. Refresh and retry");
-      if(!response.ok||!response.body)throw problem(502,body?"Reference activation failed. Refresh to check the active voice":"Local reference unavailable");
+      if(!response.ok||!response.body)throw problem(502,body?.action==="engine"?"Voice engine test failed. Refresh to verify the previous selection.":body?"Reference activation failed. Refresh to check the active voice":"Local reference unavailable");
       const expected=path==="/reference/audio"?"audio/wav":"application/json";
       if(!(response.headers.get("content-type")||"").toLowerCase().startsWith(expected))throw problem(502,"Invalid reference response");
       if(Number(response.headers.get("content-length")||0)>limit)throw problem(502,"Reference response exceeded limit");
@@ -94,7 +104,10 @@ export function createVoiceProxy({url,token,fetcher=fetch}={}){
       const size=Number(response.headers.get("content-length")||0);if(size>MAX_VOICE_BYTES)throw problem(502,"Voice audio exceeded limit");
       reader=response.body.getReader();const chunks=[];let bytes=0;
       while(true){const {done,value}=await reader.read();if(done)break;bytes+=value.byteLength;if(bytes>MAX_VOICE_BYTES)throw problem(502,"Voice audio exceeded limit");chunks.push(Buffer.from(value));}
-      return normalizePocketWav(Buffer.concat(chunks,bytes));
+      const audio=normalizePocketWav(Buffer.concat(chunks,bytes));
+      const engine=response.headers.get("x-mikan-voice-engine");
+      if(["pocket","omnivoice","pocket-fallback"].includes(engine))Object.defineProperty(audio,"voiceEngine",{value:engine});
+      return audio;
     }catch(e){if(e?.status)throw e;throw problem(502,"Local voice service interrupted or unavailable");}
     finally{await reader?.cancel().catch(()=>{});active=false;}
   }};
