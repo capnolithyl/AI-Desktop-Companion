@@ -1,10 +1,14 @@
-# Beholder and Pocket Mikan checkpoint · 2026-12-30
+# Beholder and Pocket Mikan checkpoint · 2026-12-31
 
 [Master checkpoint](https://github.com/capnolithyl/AI-Desktop-Companion/blob/main/resume.md)
 
+## Voice output (candidate)
+
+Owner requested text-only input with Mikan’s recognizable voice. Local Pocket TTS CPU relay + Uvi MIT phrase segmentation, opt-in per-device playback from verified replies; no microphone, cloud fallback or persona changes. 397 tests/build; CPU stock voice and mobile Chromium playback verified; Mikan’s reference/live owner audition pending. [Setup](VOICE.md) · [Tracking](https://trello.com/c/stRjK4fW).
+
 ## Experimental local Radiance
 
-Radiance 2.14.0; reseat restored Gen4 x16. Qwen ~95 tok/s (uncontrolled), 32K; authenticated 20 GiB host pool/2 GiB GPU headroom/4 GiB expert flex floor succeeds. Reboot pending. #203 0.9.107-nas live, 00d8158 matching hashes; actual Qwen Lab verified. Gemma previously verified on 0.9.106; switch round-trip pending. [#204](https://github.com/capnolithyl/AI-Desktop-Companion/pull/204) 0.9.108 adds read-only selected-model residency from authenticated `/admin/fleet`, sanitized status, 4s visible polling, no load/unload. 22 focused tests and 357 NAS CI tests passed; initial TS visibility error fixed. Indicator live 089c6fd. No fallback/Hindsight migration.
+Radiance 2.14.0; reseat restored Gen4 x16. Qwen ~95 tok/s (uncontrolled), 32K; authenticated 20 GiB host pool/2 GiB GPU headroom/4 GiB expert flex floor succeeds. Reboot pending. #203 0.9.107-nas live, 00d8158 matching hashes; actual Qwen Lab verified. Gemma previously verified on 0.9.106; switch round-trip pending. [#204](https://github.com/capnolithyl/AI-Desktop-Companion/pull/204) 0.9.108 adds read-only selected-model residency from authenticated `/admin/fleet`, sanitized status, 4s visible polling, no load/unload. Indicator live 089c6fd; CI 357 passed. No fallback/Hindsight migration.
 
 ## Operation Sentinel
 
@@ -12,19 +16,19 @@ Radiance 2.14.0; reseat restored Gen4 x16. Qwen ~95 tok/s (uncontrolled), 32K; a
 
 ## Coding Lab
 
-[#207](https://github.com/capnolithyl/AI-Desktop-Companion/pull/207) verified budget/resume digest. Fibonacci arithmetic correct, tests incomplete; 12-step retry wasted on docs. [#208](https://github.com/capnolithyl/AI-Desktop-Companion/pull/208) 0.9.111 published; language-neutral instructions; live replay pending. [#209](https://github.com/capnolithyl/AI-Desktop-Companion/pull/209) 0.9.112 live, matching hashes (8e43236); groups projects/checkpoints with resume lineage and legacy reassignment. 376 tests, build, mobile fixture passed. No worker change. `nas/CODING.md` · [Trello](https://trello.com/c/9xoZX4LV).
+[#207](https://github.com/capnolithyl/AI-Desktop-Companion/pull/207) verified budget/resume digest. Fibonacci tests incomplete. [#208](https://github.com/capnolithyl/AI-Desktop-Companion/pull/208) 0.9.111 published; language-neutral instructions; live replay pending. [#209](https://github.com/capnolithyl/AI-Desktop-Companion/pull/209) 0.9.112 live, matching hashes (8e43236); groups projects/checkpoints with resume lineage and legacy reassignment. 376 tests passed; no worker change. `nas/CODING.md` · [Trello](https://trello.com/c/9xoZX4LV).
 
 ## Creative writing / local agent
 
-Directed sync #188 verified: 145 active, 262 paused retained; all-workspace sync exceeded the block guard. 
+Directed sync #188 verified; all-workspace sync exceeded guard.
 
 #190–192 ordered retrieval and bounded corrective tool recovery merged. 0.9.112 log: skipped one read; correction succeeded. [#210](https://github.com/capnolithyl/AI-Desktop-Companion/pull/210) 0.9.113 live (5190f0c matching hashes), per-reply source receipts; 380 tests/build/mobile fixture passed. Owner reports better reading reliability; banter/voice fade after retrieval. [#211](https://github.com/capnolithyl/AI-Desktop-Companion/pull/211) 0.9.114 published; post-tool conversation/voice reminder; 381 tests passed, live comparison pending. [Tracking](https://trello.com/c/N6GxkJoj).
 
-0.9.116 candidate: opt-in local-only rolling checkpoints, default 24k character threshold/2k-token target, retain latest two exchanges; original transcript unchanged, receipts remain authoritative. Brain Lab prompt breakdown and owner chat export. 390 tests, build, deployment hash, mobile settings verified. Persona unchanged pending measurement. Long-chat live replay pending.
+0.9.116 candidate: opt-in local-only rolling checkpoints, default 24k character threshold/2k-token target, retain latest two exchanges; original transcript unchanged, receipts remain authoritative. Brain Lab prompt breakdown and owner chat export. 390 tests, build and mobile settings verified. Persona unchanged pending measurement. Long-chat live replay pending.
 
 ## Obsidian first
 
-Dec 29 #198 baseline 192.63s/16 calls; #199 252.38s/22 calls; #200 isolated 254.17s/23 calls vs shared 161.97s/16 calls (shared missed reads and falsely claimed capture). Preserve directory, full notes and both modes; park model-specific tuning. #201–202 live 0.9.106: reasoning selector and native select. Qwen 0.9.107 Low isolated 12/12, 23 calls, 87.95s, 66.95% input cached, 141.4 weighted tok/s. Notion, correction, proposals and recall worked; one VRAM offload error. Public search disabled; no memory commits. [Lab](https://trello.com/c/YPCt3BuU), [Dungeon](https://trello.com/c/reHTeOm2).
+Dec 29 #198–200 benchmarked isolated/shared retrieval; shared missed reads/false capture claims. Preserve both modes, park model-specific tuning. #201–202 live 0.9.106: reasoning selector and native select. Qwen 0.9.107 Low isolated 12/12, 23 calls, 87.95s, 66.95% input cached, 141.4 weighted tok/s. Notion, correction, proposals and recall worked; one VRAM offload error. Public search disabled; no memory commits. [Lab](https://trello.com/c/YPCt3BuU), [Dungeon](https://trello.com/c/reHTeOm2).
 
 ## Parked Hindsight work
 

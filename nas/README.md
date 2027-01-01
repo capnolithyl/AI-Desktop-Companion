@@ -1,5 +1,7 @@
 # Mikan on Beholder
 
+Optional [local Pocket Mikan voice output](VOICE.md) is off by default; PC-hosted CPU TTS uses your authorized voice reference. No microphone or cloud voice.
+
 **Current status (2026-11-24):** NAS migration merged into main. Managed Beholder deployments use the tested registry image; the existing experimental tag remains the compatibility update channel, now published only from main. Do not copy an old source bundle over a managed installation.
 
 Working standalone NAS features: private remote browser access, cloud provider selection, persistent SQLite chat, shared React workspace/Iki, persona and outfit settings, structured memory library, optional memory learning, SearXNG, read-only Notion and cached webpage library, Brain Lab diagnostics, and guarded automatic updates. Research quality is an ongoing separate project.
