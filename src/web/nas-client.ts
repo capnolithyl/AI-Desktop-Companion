@@ -44,7 +44,7 @@ export type CodingStatus={enabled:boolean;publishRepository:string|null;activeId
 export type NasOperations={busy:boolean;memoryEngine?:"sqlite"|"hindsight"|"obsidian";hindsightBackend?:"legacy"|"local";memoryBusy?:boolean;activeChat?:{id:string;conversationId?:string;messageId?:string|null;stopping:boolean}|null};
 export type ModelResidencyState="loaded"|"loading"|"unloaded"|"failed"|"unreachable"|"unknown";
 export type NasModelResidency={provider:CloudProvider;model:string;state:ModelResidencyState};
-export type NasStatus=NasModels&NasOperations&{build?:NasBuild;privateSearchAvailable?:boolean};
+export type NasStatus=NasModels&NasOperations&{build?:NasBuild;privateSearchAvailable?:boolean;voiceAvailable?:boolean};
 export type PrivateSearchApproval={id:string;digest:string;query:string;destination:string;expiresAt:number};
 export type FailureDiagnostic={kind:string;httpStatus?:number|null;code?:string|null;elapsedMs?:number;timeoutMs?:number;headersMs?:number;firstOutputMs?:number;inputChars?:number|null;attempt?:number;quotaHeaders?:Record<string,string>};
 export type LearningEvent={id:number;conversationId:string|null;assistantId:string|null;kind:"outcome"|"failed"|"queued"|"skipped"|"recall"|"search"|"deferred";createdAt:number;payload:{saved?:number;reviewQueued?:number;entries?:{description:string;status:string;kind:string}[];stage?:string;diagnostic?:FailureDiagnostic;provider?:string;requestedModel?:string;validated?:number;proposed?:number;reason?:string;lines?:string[];title?:string;detail?:string}};
@@ -122,6 +122,7 @@ export class NasClient {
   refreshCustomModels(){return this.json<NasModels>("models/custom",{method:"POST",signal:AbortSignal.timeout(20000)});}
   refreshArliModels(){return this.json<NasModels>("models/arli",{signal:AbortSignal.timeout(20000)});}
   saveModels(patch:NasModelPatch){return this.json<NasModels>("models",{method:"PUT",body:JSON.stringify(patch)});}
+  async speak(text:string,signal:AbortSignal){const response=await this.request("voice/speak",{method:"POST",body:JSON.stringify({text}),signal});return response.arrayBuffer();}
   status(){return this.json<NasStatus>("status",{signal:AbortSignal.timeout(8000)});}
   modelResidency(signal:AbortSignal){return this.json<NasModelResidency>("model-residency",{signal});}
   codingStatus(signal?:AbortSignal){return this.json<CodingStatus>("coding",{signal});}

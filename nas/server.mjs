@@ -1,3 +1,4 @@
+import {createVoiceProxy,voiceOptions} from "./voice.mjs";
 import {createMemoryAuditor} from "./memory-auditor.mjs";
 import {eligibleTurn} from "./learning.mjs";
 import {performanceReport} from "./performance.mjs";
@@ -75,8 +76,9 @@ function workspaceFile(path) {
 function sse(res,kind,value) {
   if (!res.destroyed) res.write("event: "+kind+"\ndata: "+JSON.stringify(value)+"\n\n");
 }
-export function makeServer({store,config,key,musicCatalogFile="/data/music-library/catalog.json",promptFile="",maintenanceFile="/data/.mikan-update-maintenance",updates=updateControl(),models=providerSettings({initial:config,db:store.db}),generate=generateReply,research=researchSettings(store.db,{defaultEngine:"legacy"}),search=searchWeb,read=readWeb,knowledge=createKnowledge({db:store.db,read}),memoryIdleMs=90000,memoryPollMs=15000,hindsight=createHindsight({db:store.db}),dungeonSearch,foundationLoader,dungeonFiles,dungeonProposals,foundationOwnerCapture=false,briefingProviders=[],briefingFetch=fetch,workshopOptions,sentinelTokenFile=null,codingConfig={}}) {
+export function makeServer({store,config,key,musicCatalogFile="/data/music-library/catalog.json",promptFile="",maintenanceFile="/data/.mikan-update-maintenance",updates=updateControl(),models=providerSettings({initial:config,db:store.db}),generate=generateReply,research=researchSettings(store.db,{defaultEngine:"legacy"}),search=searchWeb,read=readWeb,knowledge=createKnowledge({db:store.db,read}),memoryIdleMs=90000,memoryPollMs=15000,hindsight=createHindsight({db:store.db}),dungeonSearch,foundationLoader,dungeonFiles,dungeonProposals,foundationOwnerCapture=false,briefingProviders=[],briefingFetch=fetch,workshopOptions,sentinelTokenFile=null,codingConfig={},voiceConfig={}}) {
   if (typeof key!=="string" || key.length<32) throw new Error("MIKAN_REMOTE_KEY must be at least 32 characters");
+  const voice=createVoiceProxy(voiceConfig);
   let busy=false,lastInteractionAt=Date.now(),activeWrites=0,memoryTask=null,memoryAbort=null,memoryProvider=null,activeChat=null;
   const maintenance=()=>existsSync(maintenanceFile);
   const foregroundUnavailable=()=>busy||knowledge.isRunning()||!!hindsight.isSwitching?.();
@@ -191,6 +193,22 @@ export function makeServer({store,config,key,musicCatalogFile="/data/music-libra
       }
       if (!safeEqual(req.headers.authorization?.replace(/^Bearer /i,""),key))
         return json(res,401,{error:"Enter your Mikan NAS access key"});
+      if(path==="/api/voice/speak"){
+        if(req.method!=="POST")return json(res,405,{error:"Voice requests are POST only"});
+        if(maintenance())return json(res,503,{error:"Mikan is installing an update"});
+        const body=await readJson(req,3000);
+        if(!body||Object.keys(body).length!==1||typeof body.text!=="string")return json(res,400,{error:"Invalid voice request"});
+        const controller=new AbortController();
+        const stop=()=>controller.abort();
+        res.once("close",stop);
+        try{
+          const audio=await voice.speak(body.text,controller.signal);
+          if(res.destroyed)return;
+          res.writeHead(200,{"Content-Type":"audio/wav","Content-Length":audio.length,"Cache-Control":"no-store","X-Content-Type-Options":"nosniff"});
+          return res.end(audio);
+        }catch(error){if(!res.destroyed)return json(res,error.status||502,{error:error.status?error.message:"Local voice unavailable"});return;}
+        finally{res.off("close",stop);}
+      }
       if(path==="/api/sentinel"){
         if(req.method!=="GET")return json(res,405,{error:"Sentinel status is read-only"});
         return json(res,200,sentinel.view());
@@ -347,7 +365,7 @@ export function makeServer({store,config,key,musicCatalogFile="/data/music-libra
         return json(res,202,updates.queue(body?.action));
       }
       if (req.method==="GET" && path==="/api/status")
-        return json(res,200,{...models.view(),...operations(),build:BUILD,privateSearchAvailable:!!foundationLoader&&!!models.inferenceProviderLock&&research.get()==="off"});
+        return json(res,200,{...models.view(),...operations(),build:BUILD,voiceAvailable:voice.configured,privateSearchAvailable:!!foundationLoader&&!!models.inferenceProviderLock&&research.get()==="off"});
       if(path==="/api/coding"){
         if(req.method==="GET")return json(res,200,coding.status());
         if(req.method==="POST"){
@@ -727,7 +745,7 @@ export function startServer(env=process.env) {
   if(dungeonEnabled&&!models.inferenceProviderLock)throw Error("Dungeon requires approved locked inference");
   const localClient=createHindsightClient({url:env.MIKAN_HINDSIGHT_LOCAL_URL||"http://hindsight-local:8888",key:env.MIKAN_HINDSIGHT_LOCAL_KEY||""});
   const hindsight=createHindsightRouter({db:store.db,localOnly:!!models.inferenceProviderLock,personalMemory,foundationOwnerCapture,secretCheck,legacyClient:createHindsightClient({url:env.MIKAN_HINDSIGHT_URL||"http://hindsight-test:8888",key:env.MIKAN_HINDSIGHT_KEY||""}),localClient});
-  const server=makeServer({store,models,knowledge,hindsight,codingConfig:codingOptions(env),sentinelTokenFile:join(dirname(env.MIKAN_DB_PATH||"/data/mikan-memory.sqlite3"),".sentinel-token"),workshopOptions:{repository:env.MIKAN_WORKSHOP_REPOSITORY,branch:env.MIKAN_WORKSHOP_BRANCH,token:env.MIKAN_WORKSHOP_GITHUB_TOKEN},briefingProviders:freeProviders(env.MIKAN_BRIEFING_FREE_PROVIDERS??"openrouter"),foundationOwnerCapture,dungeonProposals,dungeonFiles:dungeonFilesEnabled?createDungeonFileSearch({maxBytes:dungeonByteBudget(env.MIKAN_DUNGEON_MAX_BYTES),secretCheck}):undefined,foundationLoader:foundationEnabled?createFoundationLoader({secretCheck:value=>containsCredential(value)||secretCheck(value)}):undefined,dungeonSearch:dungeonEnabled?createDungeonSearch({client:localClient,secretCheck}):undefined,research:researchSettings(store.db),key:env.MIKAN_REMOTE_KEY,
+  const server=makeServer({store,models,knowledge,hindsight,codingConfig:codingOptions(env),voiceConfig:voiceOptions(env),sentinelTokenFile:join(dirname(env.MIKAN_DB_PATH||"/data/mikan-memory.sqlite3"),".sentinel-token"),workshopOptions:{repository:env.MIKAN_WORKSHOP_REPOSITORY,branch:env.MIKAN_WORKSHOP_BRANCH,token:env.MIKAN_WORKSHOP_GITHUB_TOKEN},briefingProviders:freeProviders(env.MIKAN_BRIEFING_FREE_PROVIDERS??"openrouter"),foundationOwnerCapture,dungeonProposals,dungeonFiles:dungeonFilesEnabled?createDungeonFileSearch({maxBytes:dungeonByteBudget(env.MIKAN_DUNGEON_MAX_BYTES),secretCheck}):undefined,foundationLoader:foundationEnabled?createFoundationLoader({secretCheck:value=>containsCredential(value)||secretCheck(value)}):undefined,dungeonSearch:dungeonEnabled?createDungeonSearch({client:localClient,secretCheck}):undefined,research:researchSettings(store.db),key:env.MIKAN_REMOTE_KEY,
     promptFile:env.MIKAN_SYSTEM_PROMPT_FILE||"/data/persona.txt"});
   const port=Number(env.PORT||3847);
   server.listen(port,"0.0.0.0",()=>console.log("Mikan NAS ready on port "+port+" ("+models.view().provider+")"));
