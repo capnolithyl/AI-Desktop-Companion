@@ -49,6 +49,7 @@ jobs:
           node --check nas/server.mjs
           node --check nas/voice.mjs
           python3 -m py_compile tools/tts/pocket_relay.py
+          python3 -m unittest discover -s tools/tts -p test_pocket_relay.py
           bash -n tools/tts/install-pocket-linux.sh
           node --check nas/dungeon-proposals.mjs
           node --check nas/music-library.mjs

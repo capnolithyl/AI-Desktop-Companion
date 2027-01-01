@@ -1,7 +1,9 @@
-// An operator-configured private speech relay. No model/tool prompts, owner
-// files, voice IDs or arbitrary destinations accepted from the browser.
+// An operator-configured private speech relay. Only bounded speech and
+// owner-approved reference edits; no arbitrary destinations or voice paths.
 import {isIP} from "node:net";
 export const MAX_VOICE_TEXT=420,MAX_VOICE_BYTES=2*1024*1024;
+export const MAX_REFERENCE_BYTES=6*1024*1024,MAX_REFERENCE_BODY=8*1024*1024+32768;
+const MAX_TRANSCRIPT=4000;
 const problem=(status,message)=>Object.assign(Error(message),{status});
 function privateAddress(host){
   if(isIP(host)!==4)return false;
@@ -27,10 +29,60 @@ export function normalizePocketWav(input){
   buf.writeUInt32LE(buf.length-8,4);buf.writeUInt32LE(buf.length-44,40);
   return buf;
 }
+export function validateReferenceUpdate(body){
+  if(!body||typeof body!=="object"||Array.isArray(body)||body.confirm!==true||typeof body.expectedRevision!=="string"||body.expectedRevision.length>128||!["save","restore"].includes(body.action))throw problem(400,"Invalid reference request");
+  const fields=["action","expectedRevision","confirm"];
+  if(body.action==="save"){
+    fields.push("transcript","filename","audioBase64");
+    if(typeof body.transcript!=="string"||body.transcript.length>MAX_TRANSCRIPT)throw problem(400,"Reference transcript must be at most 4000 characters");
+    if(body.audioBase64!==undefined){
+      if(typeof body.filename!=="string"||body.filename.length>128||!body.filename.toLowerCase().endsWith(".wav")||/[\\/\x00-\x1f]/.test(body.filename)||typeof body.audioBase64!=="string"||!body.audioBase64.length||body.audioBase64.length>8*1024*1024)throw problem(400,"Select a WAV file at most 6 MiB");
+    }else if(body.filename!==undefined)throw problem(400,"A filename requires a WAV upload");
+  }
+  if(Object.keys(body).some(k=>!fields.includes(k)))throw problem(400,"Invalid reference request");
+  return body;
+}
+function referenceMetadata(data){
+  if(!data||typeof data.revision!=="string"||data.revision.length>128||typeof data.filename!=="string"||data.filename.length>128||typeof data.transcript!=="string"||data.transcript.length>MAX_TRANSCRIPT||typeof data.original!=="boolean"||!Number.isSafeInteger(data.sizeBytes)||data.sizeBytes<44||data.sizeBytes>MAX_REFERENCE_BYTES)throw problem(502,"Invalid local reference metadata");
+  return {revision:data.revision,filename:data.filename,transcript:data.transcript,sizeBytes:data.sizeBytes,original:data.original};
+}
 export function createVoiceProxy({url,token,fetcher=fetch}={}){
   const configured=!!url&&!!token;
   let active=false;
-  return {configured,async speak(text,signal){
+  async function referenceRequest(path,{body,signal,limit=32768,timeout=8000}={}){
+    if(!configured)throw problem(503,"Local voice is not configured");
+    let reader;
+    try{
+      const deadline=AbortSignal.timeout(timeout);
+      const response=await fetcher(url+path,{method:body?"POST":"GET",headers:{Authorization:"Bearer "+token,...(body?{"Content-Type":"application/json"}:{})},body:body?JSON.stringify(body):undefined,redirect:"error",signal:signal?AbortSignal.any([signal,deadline]):deadline});
+      if(response.status===404)throw problem(503,"Update the Mikan OS voice relay to manage references");
+      if(response.status===400)throw problem(400,"Use a 3–30 second 16-bit PCM WAV, at most 6 MiB, and a transcript under 4000 characters");
+      if(response.status===409)throw problem(409,"Voice busy or reference changed. Refresh and retry");
+      if(!response.ok||!response.body)throw problem(502,body?"Reference activation failed. Refresh to check the active voice":"Local reference unavailable");
+      const expected=path==="/reference/audio"?"audio/wav":"application/json";
+      if(!(response.headers.get("content-type")||"").toLowerCase().startsWith(expected))throw problem(502,"Invalid reference response");
+      if(Number(response.headers.get("content-length")||0)>limit)throw problem(502,"Reference response exceeded limit");
+      reader=response.body.getReader();const chunks=[];let bytes=0;
+      while(true){const {done,value}=await reader.read();if(done)break;bytes+=value.byteLength;if(bytes>limit)throw problem(502,"Reference response exceeded limit");chunks.push(Buffer.from(value));}
+      return Buffer.concat(chunks,bytes);
+    }catch(error){if(error?.status)throw error;throw problem(502,body?"Reference update interrupted. Refresh to check the active voice":"Local reference unavailable");}
+    finally{await reader?.cancel().catch(()=>{});}
+  }
+  return {configured,
+    async reference(signal){return referenceMetadata(JSON.parse((await referenceRequest("/reference",{signal})).toString("utf8")));},
+    async referenceAudio(signal){
+      const audio=await referenceRequest("/reference/audio",{signal,limit:MAX_REFERENCE_BYTES});
+      if(audio.length<44||audio.toString("ascii",0,4)!=="RIFF"||audio.toString("ascii",8,12)!=="WAVE")throw problem(502,"Invalid reference WAV");
+      return audio;
+    },
+    async saveReference(body,signal){
+      validateReferenceUpdate(body);
+      if(active)throw problem(409,"Local voice is busy");
+      active=true;
+      try{return referenceMetadata(JSON.parse((await referenceRequest("/reference",{body,signal,timeout:85000})).toString("utf8")));}
+      finally{active=false;}
+    },
+    async speak(text,signal){
     if(!configured)throw problem(503,"Local voice is not configured");
     if(typeof text!=="string"||!text.trim()||text.length>MAX_VOICE_TEXT)throw problem(400,"Voice text must contain 1–420 characters");
     if(active)throw problem(409,"Local voice is busy");

@@ -2,9 +2,9 @@
 
 [Master checkpoint](https://github.com/capnolithyl/AI-Desktop-Companion/blob/main/resume.md)
 
-## Voice output (candidate)
+## Voice output / reference
 
-Owner requested text-only input with Mikan’s recognizable voice. Local Pocket TTS CPU relay + Uvi MIT phrase segmentation, opt-in per-device playback from verified replies; no microphone, cloud fallback or persona changes. 397 tests/build; CPU stock voice and mobile Chromium playback verified; Mikan’s reference/live owner audition pending. [Setup](VOICE.md) · [Tracking](https://trello.com/c/stRjK4fW).
+[#214](https://github.com/capnolithyl/AI-Desktop-Companion/pull/214) 0.9.117 live: owner's original WAV restored; Fedora user service, authenticated CPU relay, Android automatic replies 1–2s after final text. Pocket preferred over five tested alternatives. 0.9.118 candidate restores playback/upload/transcript editing and transactional activation with original restore; requires PC relay upgrade. [Setup](VOICE.md) · [Tracking](https://trello.com/c/stRjK4fW).
 
 ## Experimental local Radiance
 

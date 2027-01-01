@@ -1,4 +1,4 @@
-import {createVoiceProxy,voiceOptions} from "./voice.mjs";
+import {createVoiceProxy,voiceOptions,MAX_REFERENCE_BODY} from "./voice.mjs";
 import {createMemoryAuditor} from "./memory-auditor.mjs";
 import {eligibleTurn} from "./learning.mjs";
 import {performanceReport} from "./performance.mjs";
@@ -193,6 +193,24 @@ export function makeServer({store,config,key,musicCatalogFile="/data/music-libra
       }
       if (!safeEqual(req.headers.authorization?.replace(/^Bearer /i,""),key))
         return json(res,401,{error:"Enter your Mikan NAS access key"});
+      if(path==="/api/voice/reference"||path==="/api/voice/reference/audio"){
+        const audio=path.endsWith("/audio");
+        if((audio&&req.method!=="GET")||(!audio&&!["GET","POST"].includes(req.method)))return json(res,405,{error:"Unsupported reference operation"});
+        if(maintenance())return json(res,503,{error:"Mikan is installing an update"});
+        const controller=new AbortController();const stop=()=>controller.abort();res.once("close",stop);
+        try{
+          if(audio){
+            const data=await voice.referenceAudio(controller.signal);if(res.destroyed)return;
+            res.writeHead(200,{"Content-Type":"audio/wav","Content-Length":data.length,"Cache-Control":"no-store","X-Content-Type-Options":"nosniff"});return res.end(data);
+          }
+          if(req.method==="GET")return json(res,200,await voice.reference(controller.signal));
+          if(!req.headers["content-type"]?.toLowerCase().startsWith("application/json"))return json(res,415,{error:"Reference updates require JSON"});
+          writing=true;activeWrites++;
+          const body=await readJson(req,MAX_REFERENCE_BODY);
+          return json(res,200,await voice.saveReference(body,controller.signal));
+        }catch(error){if(!res.destroyed)return json(res,error.status||502,{error:error.status?error.message:"Local reference unavailable"});return;}
+        finally{res.off("close",stop);}
+      }
       if(path==="/api/voice/speak"){
         if(req.method!=="POST")return json(res,405,{error:"Voice requests are POST only"});
         if(maintenance())return json(res,503,{error:"Mikan is installing an update"});
