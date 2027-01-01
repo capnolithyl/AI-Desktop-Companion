@@ -1,3 +1,4 @@
+import type {VoiceChunkContext} from "./nas-voice";
 import {importCompanionProfile,exportCompanionProfile,type CompanionProfile} from "../companion-profile";
 import type {UserFact,CharacterFact,InterestItem,MemoryConversation} from "../memory-client";
 import type {SessionSummary} from "../memory-budget";
@@ -46,6 +47,7 @@ export type ModelResidencyState="loaded"|"loading"|"unloaded"|"failed"|"unreacha
 export type NasModelResidency={provider:CloudProvider;model:string;state:ModelResidencyState};
 export type NasVoiceReference={revision:string;filename:string;transcript:string;sizeBytes:number;original:boolean;engine?:"pocket"|"omnivoice";omniAvailable?:boolean;steps?:number;lastEngine?:"pocket"|"omnivoice"|"pocket-fallback"|null};
 export type NasVoiceReferenceUpdate={action:"save"|"restore"|"engine";engine?:"pocket"|"omnivoice";steps?:number;expectedRevision:string;confirm:true;transcript?:string;filename?:string;audioBase64?:string};
+export type NasTtsEvent={messageId:string;chunkIndex:number;chunkCount:number;timestamp:number;textChars:number;nasElapsedMs:number;status:"synthesized"|"cancelled"|"failed";actualEngine?:"omnivoice"|"pocket"|"pocket-fallback"|null;requestedEngine?:"omnivoice"|"pocket";selectedSteps?:number|null;actualSteps?:number|null;backend?:string|null;audioDurationMs?:number;synthesisMs?:number;relayElapsedMs?:number;realTimeFactor?:number;fallbackReason?:string;failedAttemptMs?:number;errorCode?:string};
 export type NasStatus=NasModels&NasOperations&{build?:NasBuild;privateSearchAvailable?:boolean;voiceAvailable?:boolean};
 export type PrivateSearchApproval={id:string;digest:string;query:string;destination:string;expiresAt:number};
 export type FailureDiagnostic={kind:string;httpStatus?:number|null;code?:string|null;elapsedMs?:number;timeoutMs?:number;headersMs?:number;firstOutputMs?:number;inputChars?:number|null;attempt?:number;quotaHeaders?:Record<string,string>};
@@ -127,7 +129,7 @@ export class NasClient {
   voiceReference(signal?:AbortSignal){return this.json<NasVoiceReference>("voice/reference",{signal});}
   async voiceReferenceAudio(signal?:AbortSignal){return (await this.request("voice/reference/audio",{signal})).arrayBuffer();}
   saveVoiceReference(update:NasVoiceReferenceUpdate,signal?:AbortSignal){return this.json<NasVoiceReference>("voice/reference",{method:"POST",body:JSON.stringify(update),signal});}
-  async speak(text:string,signal:AbortSignal,onEngine?:(engine:string|null)=>void){const response=await this.request("voice/speak",{method:"POST",body:JSON.stringify({text}),signal});onEngine?.(response.headers.get("x-mikan-voice-engine"));return response.arrayBuffer();}
+  async speak(text:string,signal:AbortSignal,onEngine?:(engine:string|null)=>void,context?:VoiceChunkContext){const response=await this.request("voice/speak",{method:"POST",body:JSON.stringify({text,...context}),signal});onEngine?.(response.headers.get("x-mikan-voice-engine"));return response.arrayBuffer();}
   status(){return this.json<NasStatus>("status",{signal:AbortSignal.timeout(8000)});}
   modelResidency(signal:AbortSignal){return this.json<NasModelResidency>("model-residency",{signal});}
   codingStatus(signal?:AbortSignal){return this.json<CodingStatus>("coding",{signal});}
@@ -139,7 +141,8 @@ export class NasClient {
   async saveProfile(profile:CompanionProfile){return importCompanionProfile(await this.json<unknown>("profile",{method:"PUT",body:JSON.stringify(exportCompanionProfile(profile))}));}
   async chats(signal?:AbortSignal){return (await this.json<{conversations:NasChat[]}>("conversations",{signal})).conversations;}
   createChat(){return this.json<NasChat>("conversations",{method:"POST",body:"{}"});}
-  chatExport(id:string){return this.json<{service:"nas";configuredProvider:CloudProvider;configuredModel:string;serverBuild:NasStatus["build"];conversation:string;messages:NasMessage[];memoryEvents:LearningEvent[]}>("conversations/"+encodeURIComponent(id)+"/export");}
+  voiceDiagnostics(id:string,signal?:AbortSignal){return this.json<{ttsEvents:NasTtsEvent[]}>("conversations/"+encodeURIComponent(id)+"/voice-diagnostics",{signal});}
+  chatExport(id:string){return this.json<{service:"nas";configuredProvider:CloudProvider;configuredModel:string;serverBuild:NasStatus["build"];conversation:string;messages:NasMessage[];memoryEvents:LearningEvent[];ttsEvents?:NasTtsEvent[]}>("conversations/"+encodeURIComponent(id)+"/export");}
   async messages(id:string,signal?:AbortSignal){return (await this.json<{messages:NasMessage[]}>("conversations/"+encodeURIComponent(id)+"/messages",{signal})).messages;}
   async facts(){return (await this.json<{memories:NasFact[]}>("memories")).memories;}
   addFact(fact:string){return this.json("memories",{method:"POST",body:JSON.stringify({fact})});}

@@ -37,6 +37,26 @@ export function openStore(path) {
   db.exec(`CREATE TABLE IF NOT EXISTS nas_context_checkpoints (
     conversation_id TEXT PRIMARY KEY REFERENCES conversations(id) ON DELETE CASCADE,
     through_id TEXT NOT NULL, summary TEXT NOT NULL, updated_at INTEGER NOT NULL)`);
+  db.exec(`CREATE TABLE IF NOT EXISTS nas_voice_events (
+    message_id TEXT NOT NULL REFERENCES messages(id) ON DELETE CASCADE,
+    chunk_index INTEGER NOT NULL CHECK(chunk_index>=0 AND chunk_index<1000),
+    event_json TEXT NOT NULL, PRIMARY KEY(message_id,chunk_index))`);
+  function voiceMessage(conversationId,messageId){
+    return !!db.prepare("SELECT 1 FROM messages WHERE id=? AND conversation_id=? AND role='assistant'").get(messageId,conversationId);
+  }
+  function recordVoiceEvent(conversationId,messageId,chunkIndex,event){
+    // Recheck the conversation at commit: deletion during synthesis is normal.
+    db.prepare(`INSERT INTO nas_voice_events(message_id,chunk_index,event_json)
+      SELECT id,?,? FROM messages WHERE id=? AND conversation_id=? AND role='assistant'
+      ON CONFLICT(message_id,chunk_index) DO UPDATE SET event_json=excluded.event_json`)
+      .run(chunkIndex,JSON.stringify(event),messageId,conversationId);
+  }
+  function voiceDiagnostics(id,limit=-1){
+    return db.prepare(`SELECT v.message_id AS messageId,v.chunk_index AS chunkIndex,v.event_json
+      FROM nas_voice_events v JOIN messages m ON m.id=v.message_id
+      WHERE m.conversation_id=? AND m.id IN (SELECT id FROM messages WHERE conversation_id=? ORDER BY created_at DESC,rowid DESC LIMIT ?) ORDER BY m.created_at,m.rowid,v.chunk_index`).all(id,id,limit)
+      .map(({event_json,...row})=>({...row,...JSON.parse(event_json)}));
+  }
   // Dedicated table; never changes the desktop-owned memory schema.
   db.exec("CREATE TABLE IF NOT EXISTS nas_companion_profile (id INTEGER PRIMARY KEY CHECK(id=1), profile_json TEXT NOT NULL)");
   function getProfile(fallback) {
@@ -101,7 +121,7 @@ export function openStore(path) {
   }
   const library=createMemoryLibrary(db);
   const learning=createLearning(db,library);
-  return { db, library, learning, getProfile, saveProfile, hasTable, conversations, newConversation, exists, messages, append, recordInference, listMemories, addMemory, removeMemory };
+  return { db, library, learning, getProfile, saveProfile, hasTable, conversations, newConversation, exists, messages, append, recordInference, voiceMessage, recordVoiceEvent, voiceDiagnostics, listMemories, addMemory, removeMemory };
 }
 
 // Lexical recall first. Existing FTS5 and optional Qdrant remain intact for a later integration.

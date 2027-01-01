@@ -215,17 +215,38 @@ export function makeServer({store,config,key,musicCatalogFile="/data/music-libra
         if(req.method!=="POST")return json(res,405,{error:"Voice requests are POST only"});
         if(maintenance())return json(res,503,{error:"Mikan is installing an update"});
         const body=await readJson(req,3000);
-        if(!body||Object.keys(body).length!==1||typeof body.text!=="string")return json(res,400,{error:"Invalid voice request"});
+        if(!body||typeof body!=="object"||Array.isArray(body)||typeof body.text!=="string"||Object.keys(body).some(k=>!["text","conversationId","messageId","chunkIndex","chunkCount"].includes(k)))return json(res,400,{error:"Invalid voice request"});
+        const linked=Object.keys(body).length!==1;
+        if(linked){
+          if(typeof body.conversationId!=="string"||body.conversationId.length>100||typeof body.messageId!=="string"||body.messageId.length>100||
+            !Number.isInteger(body.chunkIndex)||!Number.isInteger(body.chunkCount)||body.chunkCount<1||body.chunkCount>1000||body.chunkIndex<0||body.chunkIndex>=body.chunkCount)
+            return json(res,400,{error:"Invalid voice diagnostic context"});
+          if(!store.voiceMessage(body.conversationId,body.messageId))return json(res,404,{error:"Assistant message not found"});
+          writing=true;activeWrites++;
+        }
         const controller=new AbortController();
         const stop=()=>controller.abort();
         res.once("close",stop);
+        const timestamp=Date.now(),started=performance.now();
+        const record=(event)=>{
+          if(!linked)return;
+          try{store.recordVoiceEvent(body.conversationId,body.messageId,body.chunkIndex,{timestamp,chunkCount:body.chunkCount,
+            textChars:body.text.length,nasElapsedMs:Math.round(performance.now()-started),...event});}
+          catch{/* Diagnostic persistence must never prevent speech. */}
+        };
         try{
           const audio=await voice.speak(body.text,controller.signal);
+          const audioDurationMs=Math.round((audio.length-44)/48);
+          const metrics=audio.voiceMetrics;
+          record({status:"synthesized",actualEngine:audio.voiceEngine??null,audioDurationMs,...(metrics??{}),
+            ...(metrics&&audioDurationMs>0?{realTimeFactor:Math.round(metrics.synthesisMs/audioDurationMs*1000)/1000}:{})});
           if(res.destroyed)return;
           res.writeHead(200,{"Content-Type":"audio/wav","Content-Length":audio.length,"Cache-Control":"no-store","X-Content-Type-Options":"nosniff",...(audio.voiceEngine?{"X-Mikan-Voice-Engine":audio.voiceEngine}:{})});
           return res.end(audio);
-        }catch(error){if(!res.destroyed)return json(res,error.status||502,{error:error.status?error.message:"Local voice unavailable"});return;}
-        finally{res.off("close",stop);}
+        }catch(error){
+          record({status:controller.signal.aborted?"cancelled":"failed",errorCode:controller.signal.aborted?"cancelled":error.status===409?"voice-busy":error.status===400?"invalid-text":"relay-unavailable"});
+          if(!res.destroyed)return json(res,error.status||502,{error:error.status?error.message:"Local voice unavailable"});return;
+        }finally{res.off("close",stop);}
       }
       if(path==="/api/sentinel"){
         if(req.method!=="GET")return json(res,405,{error:"Sentinel status is read-only"});
@@ -478,9 +499,15 @@ export function makeServer({store,config,key,musicCatalogFile="/data/music-libra
         const live=models.view();
         // Derived, conversation-local data is visible only in this owner-authorized export.
         const checkpoint=store.db.prepare("SELECT through_id AS throughMessageId,summary,updated_at AS updatedAt FROM nas_context_checkpoints WHERE conversation_id=?").get(id);
-        const payload={service:"nas",configuredProvider:live.provider,configuredModel:live.model,serverBuild:BUILD,conversation:id,messages:store.messages(id,-1),memoryEvents:store.learning.diagnostics(id,-1),...(checkpoint?{contextCheckpoint:{...checkpoint,enabled:live.inferenceProviderLock==="custom"&&live.autoCompaction===true}}:{})};
+        const payload={service:"nas",configuredProvider:live.provider,configuredModel:live.model,serverBuild:BUILD,conversation:id,messages:store.messages(id,-1),memoryEvents:store.learning.diagnostics(id,-1),ttsEvents:store.voiceDiagnostics(id),...(checkpoint?{contextCheckpoint:{...checkpoint,enabled:live.inferenceProviderLock==="custom"&&live.autoCompaction===true}}:{})};
         if(Buffer.byteLength(JSON.stringify(payload),"utf8")>8*1024*1024)return json(res,413,{error:"Conversation export exceeds 8 MB. No messages were truncated."});
         return json(res,200,payload);
+      }
+      const voiceLogMatch=path.match(/^\/api\/conversations\/([\w-]+)\/voice-diagnostics$/);
+      if(req.method==="GET"&&voiceLogMatch){
+        const id=voiceLogMatch[1];
+        if(!store.exists(id))return json(res,404,{error:"Conversation not found"});
+        return json(res,200,{ttsEvents:store.voiceDiagnostics(id,80)});
       }
       const match=path.match(/^\/api\/conversations\/([\w-]+)\/messages$/);
       if (req.method==="GET" && match) {

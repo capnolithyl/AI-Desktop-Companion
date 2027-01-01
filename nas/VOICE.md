@@ -181,3 +181,41 @@ fallback, and persistence), TypeScript/NAS build, and mobile 390px Chromium
 engine selection, 24-step persistence, invalid-step rejection, fallback receipt
 and actual Web Audio playback against a simulated relay all passed. Production
 GPU integration on Mikan OS and the updated NAS are still to be tested.
+
+
+### Live 0.9.119 and 0.9.120 diagnostics
+Owner confirmed 0.9.119 audio and selected 24 steps after 16 sounded breathless
+in ordinary conversation. The isolated 16-step samples were not representative
+of every reply. A future second GPU audition should preserve this setting;
+owner has GTX 1650 Super and GTX 1070 and an i7-12700's currently disabled
+UHD 770 iGPU. No BIOS, GPU or driver change has been made.
+
+0.9.120 candidate: Current conversation log displays a per-reply TTS details disclosure, and the owner-authorized chat JSON export contains `ttsEvents`,
+one bounded NAS-observed synthesis event per saved assistant reply and
+zero-based speech chunk. Includes selected/reported engine, requested and
+actual step count, configured backend ID, synthesis wall time (including CLI
+startup/reference load), relay elapsed, NAS roundtrip elapsed, output PCM
+audio duration, real-time factor (synthesis wall time / audio duration),
+fallback reason and failed-attempt duration when provided, or bounded failure/
+cancellation code. Older relays return audio and any actual engine receipt,
+but detailed local timing is unavailable until upgraded. No inferred GPU or
+playback success: synthesized means the NAS obtained the audio, not that the
+browser played it. Test Voice is not tied to a chat, and restored messages
+are not automatically spoken. Logs contain no audio, transcript, repeated
+speech text, raw stderr, model paths or tokens; they are kept out of normal
+chat history and model context. Deleting the conversation cascades to its
+diagnostics.
+
+The operator can select another explicit Vulkan device via
+`MIKAN_OMNIVOICE_BACKEND=Vulkan1` in the existing relay user-service drop-in
+(or `--omnivoice-backend Vulkan1`); default remains Vulkan0. Device numbering
+must be confirmed on the actual hardware before changing it; it is a requested
+backend ID, not a dynamically proven GPU model. This does not change Qwen's
+device or start a resident TTS process.
+
+
+0.9.120 candidate checks: 404 NAS tests, eight Python relay tests, TypeScript
+and deployment build. Isolated 390px Chromium sent a completed real saved
+fixture reply, started two simulated speech buffers, verified per-reply TTS
+details (OmniVoice and Pocket fallback) and exported the matching two events.
+The simulated relay validates diagnostic plumbing, not production GPU timing.
