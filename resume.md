@@ -1,4 +1,4 @@
-# Mikan master checkpoint · 2026-12-31
+# Mikan master checkpoint · 2027-01-01
 
 Read [AGENTS.md](AGENTS.md) and the relevant component checkpoint first.
 
@@ -24,7 +24,7 @@ Read [AGENTS.md](AGENTS.md) and the relevant component checkpoint first.
 - Launcher: v1.23.1 on PR #117; owner confirmed unified All / Apps / Google search works, overlay edge spacing corrected. Build 125 CI passed; build 126 CI and corrected layout validation pending. [Launcher checkpoint](https://github.com/capnolithyl/AI-Desktop-Companion/blob/feature/mikan-launcher-v01/launcher/resume.md).
 - Workshop Ideas needs both the matching Launcher build and the Beholder API. Verify installation and phone sync using the two component checkpoints.
 - Mikan OS Twilight approved. Aurorae 0.1.0 static checks passed, live corners pending. Web Tile #8 0.5.4 workspaces and Jukebox #6 0.3.7 dialog approved. DM displacement and Messenger pending. See private assets checkpoint.
-- [Standalone avatar](https://trello.com/c/6tkp9xur) 0.1.0 saved privately. VRM 1.0, offline three-vrm and Blender tests passed. Device verification pending. Iki unchanged, integration deferred.
+- [Standalone avatar](https://trello.com/c/6tkp9xur) 0.2.0 saved privately alongside 0.1.0. Layered hair and revised proportions passed VRM, offline viewer and Blender checks. Verify motion and speed on device. Iki unchanged, integration deferred.
 - Operation Sentinel: [#9](https://github.com/capnolithyl/mikan-os-assets/pull/9) Fedora timer/reboot verified. [#205](https://github.com/capnolithyl/AI-Desktop-Companion/pull/205) live 0.9.108-nas 089c6fd matching hashes; authenticated reporting, `read_pc_health` (6.84s), local 32 GT/s ×16 at 100% owner-verified. Receiver 5/5, Chromium 12/12 passed (isolated, no inference). [Test](https://github.com/capnolithyl/AI-Desktop-Companion/blob/test/operation-sentinel-browser/nas/test-sentinel-browser.mjs) · [Trello](https://trello.com/c/MXBElHBe).
 - Keep Phylactery backup and recovery work independent. Use the Trello roadmap for current priorities.
 
