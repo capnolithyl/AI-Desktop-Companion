@@ -47,7 +47,7 @@ export type ModelResidencyState="loaded"|"loading"|"unloaded"|"failed"|"unreacha
 export type NasModelResidency={provider:CloudProvider;model:string;state:ModelResidencyState};
 export type NasVoiceReference={revision:string;filename:string;transcript:string;sizeBytes:number;original:boolean;engine?:"pocket"|"omnivoice";omniAvailable?:boolean;steps?:number;lastEngine?:"pocket"|"omnivoice"|"pocket-fallback"|null};
 export type NasVoiceReferenceUpdate={action:"save"|"restore"|"engine";engine?:"pocket"|"omnivoice";steps?:number;expectedRevision:string;confirm:true;transcript?:string;filename?:string;audioBase64?:string};
-export type NasTtsEvent={messageId:string;chunkIndex:number;chunkCount:number;timestamp:number;textChars:number;nasElapsedMs:number;status:"synthesized"|"cancelled"|"failed";actualEngine?:"omnivoice"|"pocket"|"pocket-fallback"|null;requestedEngine?:"omnivoice"|"pocket";selectedSteps?:number|null;actualSteps?:number|null;backend?:string|null;audioDurationMs?:number;synthesisMs?:number;relayElapsedMs?:number;realTimeFactor?:number;fallbackReason?:string;failedAttemptMs?:number;errorCode?:string};
+export type NasTtsEvent={messageId:string;chunkIndex:number;chunkCount:number|null;duringGeneration?:boolean;timestamp:number;textChars:number;nasElapsedMs:number;status:"synthesized"|"cancelled"|"failed";actualEngine?:"omnivoice"|"pocket"|"pocket-fallback"|null;requestedEngine?:"omnivoice"|"pocket";selectedSteps?:number|null;actualSteps?:number|null;backend?:string|null;audioDurationMs?:number;synthesisMs?:number;relayElapsedMs?:number;realTimeFactor?:number;fallbackReason?:string;failedAttemptMs?:number;errorCode?:string};
 export type NasStatus=NasModels&NasOperations&{build?:NasBuild;privateSearchAvailable?:boolean;voiceAvailable?:boolean};
 export type PrivateSearchApproval={id:string;digest:string;query:string;destination:string;expiresAt:number};
 export type FailureDiagnostic={kind:string;httpStatus?:number|null;code?:string|null;elapsedMs?:number;timeoutMs?:number;headersMs?:number;firstOutputMs?:number;inputChars?:number|null;attempt?:number;quotaHeaders?:Record<string,string>};
@@ -156,7 +156,7 @@ export class NasClient {
   library(){return this.json<LibrarySnapshot>("library");}
   memoryAction<T=unknown>(action:string,args:object){return this.json<T>("library",{method:"POST",body:JSON.stringify({action,args})});}
   decidePrivateSearch(request:PrivateSearchApproval,approve:boolean){return this.json<{ok:boolean}>("chat/private-search/decision",{method:"POST",body:JSON.stringify({id:request.id,digest:request.digest,approve}),signal:AbortSignal.timeout(8000)});}
-  async chat(id:string,text:string,onDelta:(text:string)=>void,attempt?:{messageId:string;expectedLastMessageId?:string|null;privateSearch?:boolean;labReasoningEffort?:ReasoningEffort},onPreview?:(text:string)=>void,signal?:AbortSignal,onPrivateSearch?:(request:PrivateSearchApproval|null)=>void,lab?:{started:(id:string)=>void;report:(value:unknown)=>void}):Promise<NasMessage>{
+  async chat(id:string,text:string,onDelta:(text:string)=>void,attempt?:{messageId:string;expectedLastMessageId?:string|null;privateSearch?:boolean;labReasoningEffort?:ReasoningEffort;streamSpeech?:boolean},onPreview?:(text:string,speechMessageId?:string)=>void,signal?:AbortSignal,onPrivateSearch?:(request:PrivateSearchApproval|null)=>void,lab?:{started:(id:string)=>void;report:(value:unknown)=>void}):Promise<NasMessage>{
     const response=await this.request("chat",{method:"POST",body:JSON.stringify({conversationId:id,text,...attempt,streamNative:!!onPreview}),signal});
     if(!response.body)throw new Error("No response stream");
     const reader=response.body.getReader(),decoder=new TextDecoder();
@@ -167,7 +167,7 @@ export class NasClient {
       if(!payload)return;
       const data=JSON.parse(payload);
       if(kind==="delta"&&typeof data.text==="string")onDelta(data.text);
-      if(kind==="preview"&&typeof data.text==="string")onPreview?.(data.text);
+      if(kind==="preview"&&typeof data.text==="string")onPreview?.(data.text,typeof data.speechMessageId==="string"?data.speechMessageId:undefined);
       if(kind==="lab-start")lab?.started(data.id);
       if(kind==="lab-report")lab?.report(data);
       if(kind==="private-search")onPrivateSearch?.(data.request as PrivateSearchApproval|null);

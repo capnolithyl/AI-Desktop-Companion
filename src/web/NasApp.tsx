@@ -1,6 +1,6 @@
 import type {VoiceChatContext} from "./nas-voice";
 import {NasVoiceReferenceSettings} from "./NasVoiceReference";
-import {NasAudioOutput,NasSpeechQueue,VOICE_ENABLED_KEY} from "./nas-voice";
+import {NasAudioOutput,NasSpeechQueue,NasLiveSpeechFeed,VOICE_ENABLED_KEY} from "./nas-voice";
 import {modelChoiceKey} from "./nas-model-catalog";
 import {chatRecoveryPhase,retryChatAttempt,type ChatAttempt,type ChatRecoveryPhase} from "./nas-chat-attempt";
 import {NasModelPicker} from "./NasModelPicker";
@@ -107,9 +107,11 @@ function TtsDetails({events}:{events:NasTtsEvent[]}){
   const ms=(value?:number)=>value==null?"Not reported":(value/1000).toFixed(2)+"s";
   const label=(e:NasTtsEvent)=>e.actualEngine==="omnivoice"?"OmniVoice":e.actualEngine==="pocket-fallback"?"Pocket fallback":e.actualEngine==="pocket"?"Pocket TTS":"Engine not reported";
   const audioMs=events.reduce((n,e)=>n+(e.audioDurationMs??0),0);
-  return <MemoryDisclosure title="TTS details" description={events.length+" of "+events[0].chunkCount+" chunks · "+ms(audioMs)+" synthesized audio"} icon={<Volume2 size={16}/>}>
+  const count=events.at(-1)?.chunkCount;
+  return <MemoryDisclosure title="TTS details" description={events.length+(count!=null?" of "+count:"")+" chunks · "+ms(audioMs)+" synthesized audio"} icon={<Volume2 size={16}/>}>
     {events.map(e=><div key={e.chunkIndex} className="nas-mem-card">
-      <strong>Chunk {e.chunkIndex+1} / {e.chunkCount} · {e.status}</strong>
+      <strong>Chunk {e.chunkIndex+1}{e.chunkCount!=null?" / "+e.chunkCount:""} · {e.status}</strong>
+      {e.duringGeneration&&<small>Synthesis started while Qwen was generating (provisional text)</small>}
       {e.status==="synthesized"?<>
         <p>{label(e)}{e.actualSteps!=null?" · "+e.actualSteps+" steps":""}{e.backend?" · "+(e.actualEngine==="pocket-fallback"?"attempted ":"")+e.backend:""}</p>
         <small>Generation: {ms(e.synthesisMs)} · Audio: {ms(e.audioDurationMs)} · NAS: {ms(e.nasElapsedMs)}</small>
@@ -166,6 +168,7 @@ export function NasApp(){
   const client=useMemo(()=>new NasClient(key),[key]);
   const [voiceOn,setVoiceOn]=useState(()=>{try{return localStorage.getItem(VOICE_ENABLED_KEY)==="1";}catch{return false;}});
   const voiceEnabled=useRef(voiceOn);
+  const [liveVoice,setLiveVoice]=useState(()=>{try{return localStorage.getItem("mikan-nas-live-voice")!=="off";}catch{return true;}});
   const [speaking,setSpeaking]=useState(false);
   const [voiceNotice,setVoiceNotice]=useState("");
   const [voiceLog,setVoiceLog]=useState<{conversationId:string;events:NasTtsEvent[]}|null>(null);
@@ -184,10 +187,10 @@ export function NasApp(){
   const voiceGeneration=useRef(0);
   const referenceAbort=useRef<AbortController|null>(null);
   const stopSpeech=()=>{voiceGeneration.current++;referenceAbort.current?.abort();referenceAbort.current=null;speech.stop();setSpeaking(false);};
-  const playSpeech=async(text:string,context?:VoiceChatContext)=>{
+  const playSpeech=async(text:string,context?:VoiceChatContext,offset=0)=>{
     const generation=++voiceGeneration.current;
     setVoiceNotice("");setSpeaking(true);
-    try{await speech.speak(text,context);}
+    try{await speech.speak(text,context,offset);}
     catch(error){if(generation===voiceGeneration.current)setVoiceNotice(error instanceof Error?error.message:"Mikan's local voice is unavailable.");}
     finally{if(generation===voiceGeneration.current)setSpeaking(false);}
   };
@@ -447,16 +450,50 @@ export function NasApp(){
       return [...history,{id:pending,role:"assistant",content:"",createdAt:stamp+1}];
     });
     let full="",saved:NasMessage|undefined;
+    let live:{id:string;feed:NasLiveSpeechFeed;done:Promise<void>;chunks:number;failed:boolean}|undefined;
+    let revoked=false;
+    const canSpeak=()=>voiceAttempt===voiceGeneration.current&&voiceEnabled.current&&status?.voiceAvailable&&document.visibilityState==="visible";
+    const revoke=()=>{
+      revoked=true;
+      if(live){live.feed.abort();speech.discard();}
+    };
+    const previewSpeech=(preview:string,speechMessageId?:string)=>{
+      if(!canSpeak()||revoked)return;
+      if(!preview){if(live)revoke();return;}
+      if(!speechMessageId||!liveVoice)return; // untrusted/legacy/final-only preview
+      if(live&&live.id!==speechMessageId){revoke();return;}
+      if(!live){
+        const feed=new NasLiveSpeechFeed(),session={id:speechMessageId,feed,done:Promise.resolve(),chunks:0,failed:false};
+        live=session;
+        setVoiceNotice("");setSpeaking(true);
+        session.done=speech.speakLive(feed,{conversationId:id,messageId:speechMessageId},()=>session.chunks++).catch(error=>{
+          session.failed=true;
+          if(canSpeak()&&!revoked)setVoiceNotice(error instanceof Error?error.message:"Mikan's local voice is unavailable.");
+        }).finally(()=>{if(canSpeak()&&!revoked)setSpeaking(false);});
+      }
+      if(!live.feed.update(preview))revoke();
+    };
     try{
-      saved=await client.chat(id,text,delta=>{full+=delta;setMessages(previous=>previous.map(m=>m.id===pending?{...m,content:full}:m));},{messageId,expectedLastMessageId,privateSearch},preview=>{full=preview;setMessages(previous=>previous.map(m=>m.id===pending?{...m,content:full}:m));},controller.signal,setPrivateSearchApproval);
+      saved=await client.chat(id,text,delta=>{full+=delta;setMessages(previous=>previous.map(m=>m.id===pending?{...m,content:full}:m));},{messageId,expectedLastMessageId,privateSearch,streamSpeech:!!(canSpeak()&&liveVoice)},(preview,speechMessageId)=>{full=preview;setMessages(previous=>previous.map(m=>m.id===pending?{...m,content:full}:m));previewSpeech(preview,speechMessageId);},controller.signal,setPrivateSearchApproval);
       const reply=saved;
-      // Native previews can be replaced or cleared after tool/evidence checks.
-      // Only speak the authoritative completed reply, never thought/tool text,
-      // aborted turns, recovered history, or background-tab replies.
-      if(voiceAttempt===voiceGeneration.current&&voiceEnabled.current&&status?.voiceAvailable&&reply.inference?.errorCode!=="cancelled"&&document.visibilityState==="visible")void playSpeech(reply.content,{conversationId:id,messageId:reply.id});
+      if(canSpeak()&&reply.inference?.errorCode!=="cancelled"){
+        if(live&&!revoked&&!live.failed&&live.id===reply.id&&live.feed.finish(reply.content)){
+          // The saved answer agrees with every dispatched phrase. The same
+          // live queue reads the remainder; never replay the finished prefix.
+        }else if(live){
+          if(!live.failed||revoked){
+            revoke();const previous=live;
+            // Drain the obsolete synthesis without delaying chat completion.
+            void previous.done.then(()=>{
+              if(canSpeak())void playSpeech(reply.content,{conversationId:id,messageId:reply.id},previous.id===reply.id?previous.chunks:0);
+            });
+          }
+        }else void playSpeech(reply.content,{conversationId:id,messageId:reply.id});
+      }else if(live&&voiceAttempt===voiceGeneration.current)stopSpeech();
       setMessages(previous=>previous.map(m=>m.id===pending?reply:m));
       const kind=reply.inference?.errorCode==="cancelled"?null:reactionFromReply(reply.content);if(kind)setReaction({kind,serial:++serial.current,source:"reply"});
     }catch(error){
+      if(live&&voiceAttempt===voiceGeneration.current)stopSpeech();
       // Never leave a blank or uncommitted assistant bubble after a failed stream.
       setMessages(previous=>previous.filter(m=>m.id!==pending));
       setRecovery({conversationId:id,messageId,phase:"checking"});
@@ -590,7 +627,7 @@ export function NasApp(){
           <div className="settings-section-title">Fine-tune her personality</div><PersonalitySliders value={draft.personality} onChange={personality=>setDraft(current=>({...current,personality}))}/>
           <PersonaCommunicationFields value={draft} onChange={patch=>setDraft(current=>({...current,...patch}))}/>
         </>}
-        {page==="voice"&&<section className="control-form-section"><div className="settings-section-title">Mikan’s voice</div><p>Optional local speech using your configured voice reference. No microphone or cloud speech provider.</p><p role="status">{status?.voiceAvailable?"Local voice configured on Beholder.":"Local voice relay is not configured. See the NAS voice setup guide."}</p><button type="button" className="secondary-action" disabled={!status?.voiceAvailable} aria-pressed={voiceOn} onClick={toggleVoice}>{voiceOn?<Volume2 size={16}/>:<VolumeX size={16}/>} Voice {voiceOn?"on":"off"}</button> <button type="button" className="secondary-action" disabled={!status?.voiceAvailable||busy} onClick={()=>void testVoice()}>Test voice</button>{speaking&&<button type="button" className="secondary-action" onClick={stopSpeech}>Stop speaking</button>}{voiceNotice&&<p role="status">{voiceNotice}</p>}<small>Only newly completed replies are spoken. Tool previews and restored history stay quiet.</small></section>}
+        {page==="voice"&&<section className="control-form-section"><div className="settings-section-title">Mikan’s voice</div><p>Optional local speech using your configured voice reference. No microphone or cloud speech provider.</p><p role="status">{status?.voiceAvailable?"Local voice configured on Beholder.":"Local voice relay is not configured. See the NAS voice setup guide."}</p><button type="button" className="secondary-action" disabled={!status?.voiceAvailable} aria-pressed={voiceOn} onClick={toggleVoice}>{voiceOn?<Volume2 size={16}/>:<VolumeX size={16}/>} Voice {voiceOn?"on":"off"}</button> <button type="button" className="secondary-action" disabled={!status?.voiceAvailable||busy} onClick={()=>void testVoice()}>Test voice</button>{speaking&&<button type="button" className="secondary-action" onClick={stopSpeech}>Stop speaking</button>}{voiceNotice&&<p role="status">{voiceNotice}</p>}<label className="nas-thinking-select"><input type="checkbox" checked={liveVoice} onChange={e=>{setLiveVoice(e.target.checked);try{localStorage.setItem("mikan-nas-live-voice",e.target.checked?"on":"off");}catch{/* session only */}if(!e.target.checked)stopSpeech();}}/><span>Start speaking while writing (Radiance, Thinking Off)</span></label><small>Guarded prose can be spoken before the reply finishes. If a tool call replaces a preview, playback stops; reasoning modes and other providers wait for the saved reply. Restored history stays quiet.</small></section>}
         {page==="voice"&&<NasVoiceReferenceSettings client={client} available={!!status?.voiceAvailable} busy={busy} playing={speaking} onPlay={file=>void playReference(file)} onStop={stopSpeech}/>}
         {page==="appearance"&&<><div className="settings-section-title">Chat appearance</div><section className="control-form-section"><label className="setting-field">Chat font size<select value={chatFontSize} onChange={event=>changeChatFontSize(Number(event.target.value))}>{CHAT_FONT_SIZES.map(size=><option key={size} value={size}>{size} px{size===16?" (default)":""}</option>)}</select></label><p style={{fontSize:chatFontSize,lineHeight:1.5}}>A little more room for our conversations. ♡</p><small>Applies immediately to chat and the message box on this device.</small></section><div className="settings-section-title">Mikan's wardrobe</div>
           <section className="control-form-section"><label className="setting-field">Outfit<select value={draft.outfitId??""} onChange={event=>setDraft(current=>({...current,outfitId:event.target.value||null}))}><option value="">{defaultOutfitName}</option>{shippedOutfits.map(item=><option key={item.id} value={item.id}>{item.name}</option>)}</select></label>

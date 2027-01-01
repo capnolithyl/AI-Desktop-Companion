@@ -2,17 +2,18 @@
 
 First milestone is **typed messages → local character voice**, with no
 microphone, speech recognition, avatar changes, cloud TTS, or persona changes.
-The browser opt-in is per-device (off by default); new completed replies are
-spoken only while the tab is visible. Tool previews may be replaced and never
-enter speech. History/reconnect never auto-replays. Mute, new turns, lock,
+The browser voice opt-in is per-device (off by default); new replies are
+spoken only while the tab is visible. The original path (0.9.117–120) reads
+completed replies. 0.9.121 adds guarded progressive speech (below).
+History/reconnect never auto-replays. Mute, new turns, lock,
 chat switches and hidden tabs stop queued speech.
 
 The phrase segmenter comes from [Uvi](https://github.com/uviapp/uvi/blob/main/src/main/agent/text-chunker.ts)
 (MIT; full copyright/license retained in the copied file). Existing Mikan speech
 sanitization removes markup/code/URLs. The browser synthesizes one phrase ahead
 of playback, with max 8,000 characters per reply; full chat text remains intact.
-This first version plays a bounded WAV phrase at a time after the verified reply,
-not waveform-level live streaming or speculative speech during tool calls.
+The original version plays a bounded WAV phrase at a time after the verified
+reply, not waveform-level streaming.
 Uvi's audio session/queue design informs cancellation; no Uvi avatars or voices
 are incorporated. No browser/system voice fallback.
 
@@ -219,3 +220,44 @@ and deployment build. Isolated 390px Chromium sent a completed real saved
 fixture reply, started two simulated speech buffers, verified per-reply TTS
 details (OmniVoice and Pocket fallback) and exported the matching two events.
 The simulated relay validates diagnostic plumbing, not production GPU timing.
+
+## Concurrent speech and inference (0.9.121 candidate)
+
+Owner's live 0.9.120 export confirmed matching frontend/NAS commit 96615d0.
+Qwen (Thinking Off) 743 output tokens at 146.12 t/s, 6.88s end-to-end; speech
+began after reply persistence (first request +804ms). OmniVoice Vulkan0,
+24 steps, 37/37 successful with no fallback, 206.33s audio / 94.87s synthesis
+(total RTF 0.460). Short chunks approached RTF 1; longer chunks 0.27–0.35.
+The isolated overlapping Qwen/OmniVoice benchmark was ~104 t/s. This is a
+useful hardware baseline, not a measurement of the new concurrent browser path.
+
+Voice output → Start speaking while writing is now enabled by default when
+automatic voice is enabled (device-local opt-out). It consumes only explicit
+server-authorized, guarded Radiance prose snapshots in Thinking Off. It can
+start TTS and playback before Qwen finishes, then synthesize one phrase ahead
+without repeating the prefix of the accepted answer. It never feeds provider
+reasoning fields, structured tool arguments or arbitrary raw deltas into
+speech; legacy, other models, Thinking On, private search approval, and Brain
+Lab remain final-only. Code/structural markup is buffered. A tool transition
+or changed preview discards its queued audio immediately, drains at most one
+in-flight synthesis on the single-flight relay, and speaks the saved answer
+instead. A provisional phrase that already played cannot be recalled.
+Mute, stop, cancel, hide, lock and new turns invalidate the session.
+
+The server reserves the final assistant ID without inserting a draft transcript;
+early synthesis events are held in a bounded in-memory map and linked on
+successful save (or retained stopped reply). Failed unsaved attempts are
+discarded. The export marks requests started before persistence with
+`duringGeneration: true`; dynamic chunk counts may be null rather than guessed.
+Metrics describe synthesis attempts, not guaranteed playback, and can include
+a retracted preview. No audio, preview prose or tool payload is stored there.
+The existing 0.9.120 relay, engine settings, reference, and GPU selection
+require no upgrade or change.
+
+Checks: 408 NAS tests, eight Python relay tests, TypeScript/NAS build, 390px
+Chromium mock-provider/relay fixture verified actual WebAudio start before the
+provider completed, no repeated final phrase, linked diagnostics, tool
+retraction and no page errors. Actual 24-step simultaneous Qwen throughput
+and audio continuity on Mikan OS still require a live owner test. Compare
+the same long prompt with the device-local progressive option off/on; later
+repeat against the second Vulkan GPU if installed.
