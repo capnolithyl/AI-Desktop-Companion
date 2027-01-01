@@ -57,3 +57,45 @@ test("authenticated NAS voice endpoint returns WAV, never private relay credenti
   const res=await fetch(base+"/api/voice/speak",{method:"POST",headers,body:JSON.stringify({text:"hello"})});assert.equal(res.status,200);assert.equal(res.headers.get("content-type"),"audio/wav");assert.equal(Buffer.from(await res.arrayBuffer()).readUInt32LE(40),4);
  }finally{await new Promise(r=>server.close(r));store.db.close();}
 });
+test("reference proxy sends only scoped authenticated requests, rejects arbitrary paths and old relays",async()=>{
+ const data={revision:"original",filename:"mikan.wav",transcript:"Hello",sizeBytes:48,original:true,privatePath:"never expose"};
+ const calls=[];
+ const proxy=createVoiceProxy({url,token:secret,fetcher:async(u,o)=>{
+  calls.push({u,o});
+  if(u.endsWith("/audio"))return new Response(wav(),{headers:{"Content-Type":"audio/wav"}});
+  return new Response(JSON.stringify(data),{headers:{"Content-Type":"application/json"}});
+ }});
+ assert.deepEqual(await proxy.reference(),{revision:"original",filename:"mikan.wav",transcript:"Hello",sizeBytes:48,original:true});
+ assert.equal((await proxy.referenceAudio()).length,48);
+ await proxy.saveReference({action:"save",expectedRevision:"original",confirm:true,transcript:"hello"});
+ assert.equal(calls[2].u,url+"/reference");
+ assert.equal(calls[2].o.headers.Authorization,"Bearer "+secret);
+ await assert.rejects(proxy.saveReference({action:"save",expectedRevision:"original",confirm:true,transcript:"hello",path:"/etc/passwd"}),/Invalid reference/);
+ await assert.rejects(proxy.saveReference({action:"save",expectedRevision:"original",confirm:true,transcript:"hello",filename:"../secret.wav",audioBase64:"AAAA"}),/Select a WAV/);
+ const old=createVoiceProxy({url,token:secret,fetcher:async()=>new Response("",{status:404})});
+ await assert.rejects(old.reference(),/Update the Mikan OS voice relay/);
+});
+test("NAS reference routes require owner auth; bounded metadata, audio and explicit edit",async()=>{
+ const store=openStore(":memory:"),key="b".repeat(48);
+ const data={revision:"original",filename:"mikan.wav",transcript:"Original",sizeBytes:48,original:true};
+ let changed=null;
+ const server=makeServer({store,key,config:{provider:"nvidia",model:"test",key:"fake"},voiceConfig:{url,token:secret,fetcher:async(u,o)=>{
+  if(u.endsWith("/audio"))return new Response(wav(),{headers:{"Content-Type":"audio/wav"}});
+  if(o.method==="POST")changed=JSON.parse(o.body);
+  return new Response(JSON.stringify(data),{headers:{"Content-Type":"application/json"}});
+ }}});
+ await new Promise(r=>server.listen(0,"127.0.0.1",r));const base="http://127.0.0.1:"+server.address().port+"/api/voice/reference";
+ const headers={Authorization:"Bearer "+key,"Content-Type":"application/json"};
+ try{
+  assert.equal((await fetch(base)).status,401);
+  assert.equal((await fetch(base+"/audio")).status,401);
+  assert.equal((await fetch(base,{method:"POST",body:"{}"})).status,401);
+  assert.deepEqual(await (await fetch(base,{headers})).json(),data);
+  assert.equal((await fetch(base+"/audio",{headers})).headers.get("content-type"),"audio/wav");
+  assert.equal((await fetch(base,{method:"POST",headers,body:JSON.stringify({action:"save",expectedRevision:"original",transcript:"No confirm"})})).status,400);
+  assert.equal(changed,null);
+  const body={action:"save",expectedRevision:"original",confirm:true,transcript:"New"};
+  assert.equal((await fetch(base,{method:"POST",headers,body:JSON.stringify(body)})).status,200);
+  assert.deepEqual(changed,body);
+ }finally{await new Promise(r=>server.close(r));store.db.close();}
+});

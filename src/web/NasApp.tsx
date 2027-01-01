@@ -1,3 +1,4 @@
+import {NasVoiceReferenceSettings} from "./NasVoiceReference";
 import {NasAudioOutput,NasSpeechQueue,VOICE_ENABLED_KEY} from "./nas-voice";
 import {modelChoiceKey} from "./nas-model-catalog";
 import {chatRecoveryPhase,retryChatAttempt,type ChatAttempt,type ChatRecoveryPhase} from "./nas-chat-attempt";
@@ -152,13 +153,25 @@ export function NasApp(){
   const audio=useMemo(()=>new NasAudioOutput(),[]);
   const speech=useMemo(()=>new NasSpeechQueue((text,signal)=>client.speak(text,signal),(wav,signal)=>audio.play(wav,signal)),[client,audio]);
   const voiceGeneration=useRef(0);
-  const stopSpeech=()=>{voiceGeneration.current++;speech.stop();setSpeaking(false);};
+  const referenceAbort=useRef<AbortController|null>(null);
+  const stopSpeech=()=>{voiceGeneration.current++;referenceAbort.current?.abort();referenceAbort.current=null;speech.stop();setSpeaking(false);};
   const playSpeech=async(text:string)=>{
     const generation=++voiceGeneration.current;
     setVoiceNotice("");setSpeaking(true);
     try{await speech.speak(text);}
     catch(error){if(generation===voiceGeneration.current)setVoiceNotice(error instanceof Error?error.message:"Mikan's local voice is unavailable.");}
     finally{if(generation===voiceGeneration.current)setSpeaking(false);}
+  };
+  const playReference=async(file?:File)=>{
+    stopSpeech();const generation=voiceGeneration.current;
+    const controller=new AbortController();referenceAbort.current=controller;
+    setSpeaking(true);setVoiceNotice("");
+    try{
+      await audio.unlock();
+      const wav=file?await file.arrayBuffer():await client.voiceReferenceAudio(controller.signal);
+      controller.signal.throwIfAborted();await audio.play(wav,controller.signal);
+    }catch(error){if(!controller.signal.aborted&&generation===voiceGeneration.current)setVoiceNotice(error instanceof Error?error.message:"Could not play reference.");}
+    finally{if(generation===voiceGeneration.current){referenceAbort.current=null;setSpeaking(false);}}
   };
   const toggleVoice=()=>{
     if(!status?.voiceAvailable)return;
@@ -173,9 +186,9 @@ export function NasApp(){
     catch{setVoiceNotice("Your browser couldn't start audio playback.");}
   };
   useEffect(()=>{
-    const hidden=()=>{if(document.visibilityState==="hidden"){voiceGeneration.current++;speech.stop();setSpeaking(false);}};
+    const hidden=()=>{if(document.visibilityState==="hidden"){voiceGeneration.current++;referenceAbort.current?.abort();referenceAbort.current=null;speech.stop();setSpeaking(false);}};
     document.addEventListener("visibilitychange",hidden);
-    return()=>{document.removeEventListener("visibilitychange",hidden);voiceGeneration.current++;speech.stop();};
+    return()=>{document.removeEventListener("visibilitychange",hidden);voiceGeneration.current++;referenceAbort.current?.abort();speech.stop();};
   },[speech]);
 
   const file=useRef<HTMLInputElement>(null);
@@ -300,6 +313,7 @@ export function NasApp(){
   const mutate=async<T,>(action:string,args:object):Promise<T>=>{const result=await client.memoryAction<T>(action,args);await refreshLibrary();return result;};
   const changeMemory=async(action:string,args:object)=>{await mutate(action,args);};
   const openPage=(next:Page)=>{
+    if(page==="voice"&&next!=="voice"&&referenceAbort.current)stopSpeech();
     if(saving)return false;
     if(page===next)return true;
     if((page==="personality"||page==="appearance")&&JSON.stringify(draft)!==JSON.stringify(profile)&&!window.confirm("Discard unsaved profile changes?"))return false;
@@ -548,6 +562,7 @@ export function NasApp(){
           <PersonaCommunicationFields value={draft} onChange={patch=>setDraft(current=>({...current,...patch}))}/>
         </>}
         {page==="voice"&&<section className="control-form-section"><div className="settings-section-title">Mikan’s voice</div><p>Optional local CPU speech using your configured voice reference. No microphone or cloud speech provider.</p><p role="status">{status?.voiceAvailable?"Local voice configured on Beholder.":"Local voice relay is not configured. See the NAS voice setup guide."}</p><button type="button" className="secondary-action" disabled={!status?.voiceAvailable} aria-pressed={voiceOn} onClick={toggleVoice}>{voiceOn?<Volume2 size={16}/>:<VolumeX size={16}/>} Voice {voiceOn?"on":"off"}</button> <button type="button" className="secondary-action" disabled={!status?.voiceAvailable||busy} onClick={()=>void testVoice()}>Test voice</button>{speaking&&<button type="button" className="secondary-action" onClick={stopSpeech}>Stop speaking</button>}{voiceNotice&&<p role="status">{voiceNotice}</p>}<small>Only newly completed replies are spoken. Tool previews and restored history stay quiet.</small></section>}
+        {page==="voice"&&<NasVoiceReferenceSettings client={client} available={!!status?.voiceAvailable} busy={busy} playing={speaking} onPlay={file=>void playReference(file)} onStop={stopSpeech}/>}
         {page==="appearance"&&<><div className="settings-section-title">Chat appearance</div><section className="control-form-section"><label className="setting-field">Chat font size<select value={chatFontSize} onChange={event=>changeChatFontSize(Number(event.target.value))}>{CHAT_FONT_SIZES.map(size=><option key={size} value={size}>{size} px{size===16?" (default)":""}</option>)}</select></label><p style={{fontSize:chatFontSize,lineHeight:1.5}}>A little more room for our conversations. ♡</p><small>Applies immediately to chat and the message box on this device.</small></section><div className="settings-section-title">Mikan's wardrobe</div>
           <section className="control-form-section"><label className="setting-field">Outfit<select value={draft.outfitId??""} onChange={event=>setDraft(current=>({...current,outfitId:event.target.value||null}))}><option value="">{defaultOutfitName}</option>{shippedOutfits.map(item=><option key={item.id} value={item.id}>{item.name}</option>)}</select></label>
           <label className="setting-field">Background<select value={draft.avatarBackground} onChange={event=>setDraft(current=>({...current,avatarBackground:event.target.value as CompanionProfile["avatarBackground"]}))}>{AVATAR_BACKGROUNDS.map(item=><option key={item.id} value={item.id}>{item.label}</option>)}</select></label>

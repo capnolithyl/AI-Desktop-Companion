@@ -44,6 +44,8 @@ export type CodingStatus={enabled:boolean;publishRepository:string|null;activeId
 export type NasOperations={busy:boolean;memoryEngine?:"sqlite"|"hindsight"|"obsidian";hindsightBackend?:"legacy"|"local";memoryBusy?:boolean;activeChat?:{id:string;conversationId?:string;messageId?:string|null;stopping:boolean}|null};
 export type ModelResidencyState="loaded"|"loading"|"unloaded"|"failed"|"unreachable"|"unknown";
 export type NasModelResidency={provider:CloudProvider;model:string;state:ModelResidencyState};
+export type NasVoiceReference={revision:string;filename:string;transcript:string;sizeBytes:number;original:boolean};
+export type NasVoiceReferenceUpdate={action:"save"|"restore";expectedRevision:string;confirm:true;transcript?:string;filename?:string;audioBase64?:string};
 export type NasStatus=NasModels&NasOperations&{build?:NasBuild;privateSearchAvailable?:boolean;voiceAvailable?:boolean};
 export type PrivateSearchApproval={id:string;digest:string;query:string;destination:string;expiresAt:number};
 export type FailureDiagnostic={kind:string;httpStatus?:number|null;code?:string|null;elapsedMs?:number;timeoutMs?:number;headersMs?:number;firstOutputMs?:number;inputChars?:number|null;attempt?:number;quotaHeaders?:Record<string,string>};
@@ -122,6 +124,9 @@ export class NasClient {
   refreshCustomModels(){return this.json<NasModels>("models/custom",{method:"POST",signal:AbortSignal.timeout(20000)});}
   refreshArliModels(){return this.json<NasModels>("models/arli",{signal:AbortSignal.timeout(20000)});}
   saveModels(patch:NasModelPatch){return this.json<NasModels>("models",{method:"PUT",body:JSON.stringify(patch)});}
+  voiceReference(signal?:AbortSignal){return this.json<NasVoiceReference>("voice/reference",{signal});}
+  async voiceReferenceAudio(signal?:AbortSignal){return (await this.request("voice/reference/audio",{signal})).arrayBuffer();}
+  saveVoiceReference(update:NasVoiceReferenceUpdate,signal?:AbortSignal){return this.json<NasVoiceReference>("voice/reference",{method:"POST",body:JSON.stringify(update),signal});}
   async speak(text:string,signal:AbortSignal){const response=await this.request("voice/speak",{method:"POST",body:JSON.stringify({text}),signal});return response.arrayBuffer();}
   status(){return this.json<NasStatus>("status",{signal:AbortSignal.timeout(8000)});}
   modelResidency(signal:AbortSignal){return this.json<NasModelResidency>("model-residency",{signal});}
