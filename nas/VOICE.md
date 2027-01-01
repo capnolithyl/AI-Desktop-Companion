@@ -124,3 +124,60 @@ NeuTTS Mini 1, Chatterbox Nano, KittenTTS2 (Python/native), MOSS-TTS-Nano and
 LuxTTS favored Pocket for the owner's voice identity and latency. NeuTTS Mini
 1 is worth reconsidering with a cleaner/shorter reference. Reasoning-on text
 streaming remains separate. The original recording is never published.
+
+
+## OmniVoice on-demand Vulkan engine (0.9.119 candidate)
+
+The PC relay can optionally use the native CLI from
+[omnivoice.cpp](https://github.com/ServeurpersoCom/omnivoice.cpp) and the
+[Q8_0 backbone / F32 tokenizer](https://huggingface.co/Serveurperso/OmniVoice-GGUF).
+Owner installed Fedora `glslc` and `spirv-headers-devel`, built with
+`cmake -S . -B build -DGGML_VULKAN=ON -DCMAKE_BUILD_TYPE=Release`
+and downloaded only the two model files. The model card's weights are
+CC-BY-NC; use them only within their terms. Do not publish the owner's reference.
+The sample tree is at `~/.local/share/mikan-voice-audition/omnivoice.cpp`;
+the operator may move the entire installation to a dedicated private directory.
+
+After updating NAS and the existing relay script, set the following in a user
+service drop-in, then run `systemctl --user daemon-reload` and
+`systemctl --user restart mikan-voice.service`. Keep the existing unit,
+original WAV, Pocket binary and token intact.
+
+```ini
+[Service]
+Environment=MIKAN_OMNIVOICE_DIR=%h/.local/share/mikan-voice-audition/omnivoice.cpp
+```
+
+Control Center → Voice output → Voice reference: select OmniVoice (Vulkan
+GPU), choose integer synthesis steps 8–32 (default 16), and save. The relay
+requires the exact reference transcript and tests synthesis before committing
+the global selection or step change. Both engines use the same approved
+reference; when OmniVoice is selected, an edited reference must pass its
+synthesis test before activation. Pocket stays available as the CPU fallback,
+and the browser displays a fallback receipt sourced from the actual relay.
+OmniVoice uses the fixed local CLI/model paths, Vulkan0, a private one-shot
+transcript file and bounded subprocess timeout. GPU allocations are released
+after each synthesis; no service is exposed publicly, and no new NAS token or
+external provider is needed. Legacy relay versions still support Pocket.
+No streaming changes; only completed assistant replies are spoken.
+
+### Owner hardware acceptance evidence (Dec 31 2026)
+Original approved reference and fixed short prompt, RX 9070 (RADV GFX1201);
+Vulkan0 confirmed for model and codec. 32 steps: 7.08s WAV / 3.206s synthesis /
+4.56s elapsed, owner best yet. 16 steps: 7.08s / 1.450s / 2.23s, no noticeable
+quality loss. 8 steps: 7.08s / 0.721s / 1.51s, rejected. Longer 16-step:
+19.75s / 3.148s / 3.94s, exceptional emotion, clearer than Pocket with one
+small glitch. Concurrent Radiance castle benchmark: baseline 400 tokens at
+146.46 tok/s, 76ms TTFT, 2.818s elapsed. Concurrent 390 tokens at 103.84 tok/s,
+40ms TTFT, 3.794s elapsed; OmniVoice 20.08s WAV in 4.03s. Difference in sampled
+outputs makes this an approximate 29% throughput reduction, not a controlled
+benchmark. Radiance was already running during auditions. Both succeeded.
+CosyVoice.cpp 67d45fe Q8_0 and full ONNX frontend: 2.056s voice extraction,
+7.038s cached-prompt elapsed, owner rejected the robotic voice.
+
+Candidate verification: 401 NAS tests, eight Python relay tests (including
+one-shot CLI fixture, validated step selection, synthesis failure rollback,
+fallback, and persistence), TypeScript/NAS build, and mobile 390px Chromium
+engine selection, 24-step persistence, invalid-step rejection, fallback receipt
+and actual Web Audio playback against a simulated relay all passed. Production
+GPU integration on Mikan OS and the updated NAS are still to be tested.

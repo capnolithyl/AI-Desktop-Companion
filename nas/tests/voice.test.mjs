@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import {createVoiceProxy,normalizePocketWav,voiceOptions} from "../voice.mjs";
+import {createVoiceProxy,normalizePocketWav,voiceOptions,validateReferenceUpdate} from "../voice.mjs";
 import {NasSpeechQueue,voicePhrases} from "../../src/web/nas-voice.ts";
 import {openStore} from "../storage.mjs";
 import {makeServer} from "../server.mjs";
@@ -97,5 +97,28 @@ test("NAS reference routes require owner auth; bounded metadata, audio and expli
   const body={action:"save",expectedRevision:"original",confirm:true,transcript:"New"};
   assert.equal((await fetch(base,{method:"POST",headers,body:JSON.stringify(body)})).status,200);
   assert.deepEqual(changed,body);
+ }finally{await new Promise(r=>server.close(r));store.db.close();}
+});
+
+test("voice engine setting is bounded, sanitized and backwards compatible",async()=>{
+ const metadata={revision:"original",filename:"mikan.wav",transcript:"Hello",sizeBytes:48,original:true,engine:"omnivoice",steps:16,omniAvailable:true,lastEngine:"pocket-fallback",privatePath:"do not expose"};
+ const input={action:"engine",expectedRevision:"original",confirm:true,engine:"omnivoice",steps:16};
+ assert.deepEqual(validateReferenceUpdate(input),input);
+ for(const steps of [7,33,16.5,true,"16"])assert.throws(()=>validateReferenceUpdate({...input,steps}),/Invalid voice engine/);
+ assert.throws(()=>validateReferenceUpdate({...input,engine:"other"}),/Invalid voice engine/);
+ assert.throws(()=>validateReferenceUpdate({...input,path:"/tmp/bad"}),/Invalid reference/);
+ const proxy=createVoiceProxy({url,token:secret,fetcher:async()=>new Response(JSON.stringify(metadata),{headers:{"Content-Type":"application/json"}})});
+ const result=await proxy.saveReference(input);
+ assert.equal(result.steps,16);assert.equal(result.engine,"omnivoice");assert.equal(result.lastEngine,"pocket-fallback");assert.equal(result.privatePath,undefined);
+});
+test("actual engine receipt survives NAS relay; unknown engine is never forwarded",async()=>{
+ const store=openStore(":memory:"),key="b".repeat(48);
+ let engine="pocket-fallback";
+ const server=makeServer({store,key,config:{provider:"nvidia",model:"fixture",key:"fake"},voiceConfig:{url,token:secret,fetcher:async()=>new Response(wav(),{headers:{"Content-Type":"audio/wav","x-mikan-voice-engine":engine}})}});
+ await new Promise(r=>server.listen(0,"127.0.0.1",r));
+ try{
+  const request=()=>fetch("http://127.0.0.1:"+server.address().port+"/api/voice/speak",{method:"POST",headers:{Authorization:"Bearer "+key,"Content-Type":"application/json"},body:JSON.stringify({text:"test"})});
+  let response=await request();assert.equal(response.headers.get("x-mikan-voice-engine"),"pocket-fallback");await response.arrayBuffer();
+  engine="private/unexpected";response=await request();assert.equal(response.headers.get("x-mikan-voice-engine"),null);await response.arrayBuffer();
  }finally{await new Promise(r=>server.close(r));store.db.close();}
 });

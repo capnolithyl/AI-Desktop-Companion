@@ -8,7 +8,7 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 import unittest
 import wave
-from pocket_relay import Relay, VoiceReference, VoiceError, validate_wave
+from pocket_relay import Relay, VoiceReference, VoiceError, validate_wave, OmniVoice
 
 def sample(value=0):
     out=io.BytesIO()
@@ -102,6 +102,67 @@ class ReferenceTests(unittest.TestCase):
             res=conn.getresponse();self.assertEqual(res.status,200);self.assertEqual(json.loads(res.read())["transcript"],"New words")
         finally:
             conn.close();server.shutdown();server.server_close();thread.join()
+    def test_engine_selection_steps_fallback_and_persistence(self):
+        class FakeOmni:
+            fail = False
+            def available(self): return True
+            def render(self, ref, transcript, text, steps):
+                self.last = (ref, transcript, text, steps)
+                if self.fail: raise VoiceError(502,"fixture error")
+                return sample(9)
+        omni=FakeOmni();self.voice.omni=omni
+        def selection(engine="omnivoice",steps=16):
+            return {"action":"engine","confirm":True,"expectedRevision":self.voice.metadata()["revision"],"engine":engine,"steps":steps}
+        self.assertEqual(self.voice.speak("before")[1],"pocket")
+        for bad in (7,33,True,16.5):
+            with self.assertRaises(VoiceError): self.voice.replace(selection(steps=bad))
+        omni.fail=True
+        with self.assertRaises(VoiceError): self.voice.replace(selection())
+        self.assertEqual(self.voice.metadata()["engine"],"pocket")
+        omni.fail=False
+        meta=self.voice.replace(selection(steps=24))
+        self.assertEqual(meta["engine"],"omnivoice")
+        self.assertEqual(meta["steps"],24)
+        self.assertEqual(omni.last[3],24)
+        self.assertEqual(self.voice.speak("test"),(sample(9),"omnivoice"))
+        omni.fail=True
+        self.assertEqual(self.voice.speak("fallback"),(sample(),"pocket-fallback"))
+        self.assertEqual(self.voice.metadata()["engine"],"omnivoice")
+        resumed=VoiceReference(self.original,Path("fixture"),8766,omni=omni)
+        self.assertEqual(resumed.metadata()["steps"],24)
+        # Failed reference change cannot damage the working reference.
+        with self.assertRaises(VoiceError): self.voice.replace(self.replacement())
+        self.assertEqual(self.voice.path(),self.original)
+        self.assertEqual(self.voice.metadata()["steps"],24)
+        self.voice.replace(selection("pocket",16))
+        self.assertEqual(self.voice.speak("back")[1],"pocket")
+
+    def test_omnivoice_cli_is_one_shot_canonical_pcm_and_private(self):
+        root=self.root/"omni";(root/"build").mkdir(parents=True);(root/"models").mkdir()
+        for name in ("omnivoice-base-Q8_0.gguf","omnivoice-tokenizer-F32.gguf"):
+            (root/"models"/name).write_bytes(b"fixture")
+        exe=root/"build/omnivoice-tts"
+        exe.write_text("""#!/usr/bin/env python3
+import os, sys, wave
+from pathlib import Path
+a=sys.argv
+assert os.environ['GGML_BACKEND']=='Vulkan0'
+assert a[a.index('--steps')+1]=='20'
+assert Path(a[a.index('--ref-text')+1]).read_text()=='Original transcript.'
+assert sys.stdin.read()=='Hello.'
+with wave.open(a[a.index('-o')+1], 'wb') as w:
+    w.setnchannels(1); w.setsampwidth(2); w.setframerate(24000); w.writeframes(b'\\x01\\x00'*2400)
+""")
+        exe.chmod(0o700)
+        engine=OmniVoice(root)
+        self.assertTrue(engine.available())
+        output=engine.render(self.original,"Original transcript.","Hello.",20)
+        with wave.open(io.BytesIO(output),"rb") as wav:
+            self.assertEqual(wav.getframerate(),24000)
+            self.assertEqual(wav.getnframes(),2400)
+        exe.write_text("#!/bin/sh\nexit 2\n");exe.chmod(0o700)
+        with self.assertRaises(VoiceError): engine.render(self.original,"Original transcript.","Hello.",20)
+
     def test_original_not_deleted_when_replaced_twice(self):
         self.voice.replace(self.replacement())
         first=self.voice.path()

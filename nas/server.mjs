@@ -222,7 +222,7 @@ export function makeServer({store,config,key,musicCatalogFile="/data/music-libra
         try{
           const audio=await voice.speak(body.text,controller.signal);
           if(res.destroyed)return;
-          res.writeHead(200,{"Content-Type":"audio/wav","Content-Length":audio.length,"Cache-Control":"no-store","X-Content-Type-Options":"nosniff"});
+          res.writeHead(200,{"Content-Type":"audio/wav","Content-Length":audio.length,"Cache-Control":"no-store","X-Content-Type-Options":"nosniff",...(audio.voiceEngine?{"X-Mikan-Voice-Engine":audio.voiceEngine}:{})});
           return res.end(audio);
         }catch(error){if(!res.destroyed)return json(res,error.status||502,{error:error.status?error.message:"Local voice unavailable"});return;}
         finally{res.off("close",stop);}

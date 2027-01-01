@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Private authenticated PC relay for the owner's locally cloned Pocket voice.
+"""Private authenticated PC relay for local Pocket and OmniVoice speech.
 
 Pocket's general-purpose HTTP API stays on loopback. The relay accepts bounded
 speech and owner-approved reference WAV/transcript updates, never arbitrary paths
@@ -106,14 +106,60 @@ def synthesize(port, text, timeout=40):
     finally:
         conn.close()
 
+class OmniVoice:
+    """One-shot Vulkan synthesis. No persistent GPU allocations or remote inputs."""
+    def __init__(self, directory):
+        self.directory = Path(directory).expanduser().resolve()
+        self.binary = self.directory / "build/omnivoice-tts"
+        self.model = self.directory / "models/omnivoice-base-Q8_0.gguf"
+        self.codec = self.directory / "models/omnivoice-tokenizer-F32.gguf"
+
+    def available(self):
+        return self.binary.is_file() and os.access(self.binary, os.X_OK) and self.model.is_file() and self.codec.is_file()
+
+    def render(self, reference, transcript, text, steps=16):
+        if not self.available() or not transcript.strip():
+            raise VoiceError(502, "OmniVoice requires its local runtime and reference transcript")
+        try:
+            with tempfile.TemporaryDirectory(prefix="mikan-omni-") as work:
+                work = Path(work)
+                transcript_path = work / "reference.txt"
+                private_write(transcript_path, transcript.encode("utf-8"))
+                output = work / "speech.wav"
+                subprocess.run([str(self.binary), "--model", str(self.model),
+                    "--codec", str(self.codec), "--ref-wav", str(reference),
+                    "--ref-text", str(transcript_path), "--lang", "English",
+                    "--steps", str(steps), "-o", str(output)], cwd=self.directory,
+                    input=text.encode("utf-8"), stdout=subprocess.DEVNULL,
+                    stderr=subprocess.DEVNULL, check=True, timeout=18,
+                    env={**os.environ,"GGML_BACKEND":"Vulkan0"})
+                if not 44 < output.stat().st_size <= MAX_BYTES:
+                    raise ValueError()
+                with wave.open(str(output), "rb") as audio:
+                    if (audio.getnchannels(), audio.getsampwidth(), audio.getframerate()) != (1,2,24000):
+                        raise ValueError()
+                    frames = audio.readframes(audio.getnframes())
+                    if not frames or len(frames) != audio.getnframes()*2:
+                        raise ValueError()
+                # Match Pocket's canonical mono 24 kHz PCM envelope.
+                result = io.BytesIO()
+                with wave.open(result, "wb") as wav:
+                    wav.setnchannels(1); wav.setsampwidth(2); wav.setframerate(24000)
+                    wav.writeframes(frames)
+                return result.getvalue()
+        except (OSError, ValueError, wave.Error, EOFError, subprocess.SubprocessError):
+            raise VoiceError(502, "OmniVoice synthesis unavailable") from None
+
 class VoiceReference:
     """Only server-generated filenames under the local reference directory."""
-    def __init__(self, reference, binary, port, *, launch=start_pocket, render=synthesize):
+    def __init__(self, reference, binary, port, *, launch=start_pocket, render=synthesize, omni=None):
         self.original = reference
         self.binary = binary
         self.port = port
         self.launch = launch
         self.render = render
+        self.omni = omni
+        self.last_engine = None
         self.proc = None
         self.directory = reference.parent / "managed-references"
         self.directory.mkdir(mode=0o700, exist_ok=True)
@@ -128,6 +174,8 @@ class VoiceReference:
                 raise RuntimeError("Invalid local voice reference state")
             if not isinstance(saved.get("revision"), str) or not isinstance(saved.get("filename"), str) or not isinstance(saved.get("transcript"), str):
                 raise RuntimeError("Invalid local voice reference state")
+            if saved.get("engine", "pocket") not in ("pocket", "omnivoice") or type(saved.get("steps",16)) is not int or not 8<=saved.get("steps",16)<=32:
+                raise RuntimeError("Invalid local voice engine")
             self.state = saved
         if not self.path().is_file():
             raise RuntimeError("Active voice reference is missing")
@@ -144,7 +192,7 @@ class VoiceReference:
         return self.directory / self.state["file"] if self.state["file"] else self.original
 
     def metadata(self):
-        return {"revision":self.state["revision"], "filename":self.state["filename"], "transcript":self.state["transcript"], "sizeBytes":self.path().stat().st_size, "original":self.state["file"] is None}
+        return {"revision":self.state["revision"], "filename":self.state["filename"], "transcript":self.state["transcript"], "sizeBytes":self.path().stat().st_size, "original":self.state["file"] is None, "engine":self.state.get("engine","pocket"), "omniAvailable":bool(self.omni and self.omni.available()), "steps":self.state.get("steps",16), "lastEngine":self.last_engine}
 
     def start(self):
         self.proc = self.launch(self.binary, self.path(), self.port)
@@ -152,15 +200,44 @@ class VoiceReference:
     def close(self):
         terminate(self.proc)
 
+    def speak(self, text):
+        if self.state.get("engine") == "omnivoice":
+            try:
+                if self.omni is None: raise VoiceError(502, "OmniVoice unavailable")
+                audio = self.omni.render(self.path(), self.state["transcript"], text, self.state.get("steps",16))
+                self.last_engine = "omnivoice"
+                return audio, self.last_engine
+            except VoiceError:
+                # At most 18s for GPU attempt, leaving time for the CPU fallback.
+                audio = self.render(self.port, text, timeout=24)
+                self.last_engine = "pocket-fallback"
+                return audio, self.last_engine
+        audio = self.render(self.port, text)
+        self.last_engine = "pocket"
+        return audio, self.last_engine
+
     def replace(self, body):
-        if not isinstance(body, dict) or body.get("confirm") is not True or body.get("action") not in ("save", "restore") or not isinstance(body.get("expectedRevision"), str):
+        if not isinstance(body, dict) or body.get("confirm") is not True or body.get("action") not in ("save", "restore", "engine") or not isinstance(body.get("expectedRevision"), str):
             raise VoiceError(400, "Invalid reference request")
         if body["expectedRevision"] != self.state["revision"]:
             raise VoiceError(409, "Reference changed. Refresh Voice settings before saving")
+        if body["action"] == "engine":
+            if set(body) != {"action","expectedRevision","confirm","engine","steps"} or body["engine"] not in ("pocket","omnivoice") or type(body["steps"]) is not int or not 8<=body["steps"]<=32:
+                raise VoiceError(400, "Invalid voice engine")
+            if body["engine"] == "omnivoice":
+                if not self.omni or not self.omni.available() or not self.state["transcript"].strip():
+                    raise VoiceError(400, "Install OmniVoice and save the exact reference transcript first")
+                try: self.omni.render(self.path(), self.state["transcript"], "Hello. This is a voice test.", body["steps"])
+                except VoiceError: raise VoiceError(502, "OmniVoice test failed. Previous engine kept") from None
+            candidate = {**self.state, "engine":body["engine"], "steps":body["steps"], "revision":uuid.uuid4().hex}
+            private_write(self.state_path, json.dumps(candidate, ensure_ascii=False).encode())
+            self.state = candidate
+            self.last_engine = None
+            return self.metadata()
         if body["action"] == "restore":
             if set(body) != {"action", "expectedRevision", "confirm"}:
                 raise VoiceError(400, "Invalid restore request")
-            candidate = self.original_state()
+            candidate = {**self.original_state(),"engine":self.state.get("engine","pocket"),"steps":self.state.get("steps",16)}
         else:
             if not set(body) <= {"action", "expectedRevision", "confirm", "transcript", "filename", "audioBase64"} or not isinstance(body.get("transcript"), str) or len(body["transcript"]) > MAX_TRANSCRIPT:
                 raise VoiceError(400, "Reference transcript must be at most 4000 characters")
@@ -194,8 +271,14 @@ class VoiceReference:
                 path = staged if staged else self.original
                 proc = self.launch(self.binary, path, port, wait_seconds=45)
                 self.render(port, "Hello. This is a voice test.", timeout=20)
+            if candidate.get("engine") == "omnivoice":
+                if not self.omni or not candidate["transcript"].strip():
+                    raise VoiceError(502, "OmniVoice reference test unavailable")
+                self.omni.render(staged if staged else (self.original if candidate["file"] is None else old_path),
+                                 candidate["transcript"], "Hello. This is a voice test.",candidate.get("steps",16))
             private_write(self.state_path, json.dumps(candidate, ensure_ascii=False).encode())
             self.state = candidate
+            self.last_engine = None
             if switched:
                 old = self.proc
                 self.proc = proc
@@ -220,12 +303,13 @@ class Relay(BaseHTTPRequestHandler):
     def setup(self):
         super().setup()
         self.connection.settimeout(90)
-    def reply(self, status, data, content_type="application/json"):
+    def reply(self, status, data, content_type="application/json", engine=None):
         self.send_response(status)
         self.send_header("Content-Type", content_type)
         self.send_header("Content-Length", str(len(data)))
         self.send_header("Cache-Control", "no-store")
         self.send_header("X-Content-Type-Options", "nosniff")
+        if engine: self.send_header("X-Mikan-Voice-Engine", engine)
         self.end_headers()
         self.wfile.write(data)
     def error(self, status, message):
@@ -239,7 +323,9 @@ class Relay(BaseHTTPRequestHandler):
             try:
                 if self.path == "/reference":
                     return self.reply(200, json.dumps(self.server.voice.metadata()).encode())
-                return self.reply(200, self.server.voice.path().read_bytes(), "audio/wav")
+                with self.server.voice.path().open("rb") as f: data = f.read(MAX_REFERENCE+1)
+                if len(data)>MAX_REFERENCE: return self.error(502, "Local voice reference exceeds limit")
+                return self.reply(200, data, "audio/wav")
             except OSError: return self.error(502, "Local voice reference unavailable")
     def do_POST(self):
         if not self.authorized(): return self.error(401, "Authorization required")
@@ -256,8 +342,10 @@ class Relay(BaseHTTPRequestHandler):
             if self.path == "/reference":
                 return self.reply(200, json.dumps(self.server.voice.replace(body)).encode())
             # Compatibility with isolated existing relay fixtures.
-            port = self.server.voice.port if hasattr(self.server, "voice") else self.server.pocket_port
-            return self.reply(200, synthesize(port, body["text"]), "audio/wav")
+            if hasattr(self.server, "voice"):
+                audio, engine = self.server.voice.speak(body["text"])
+                return self.reply(200, audio, "audio/wav", engine)
+            return self.reply(200, synthesize(self.server.pocket_port, body["text"]), "audio/wav")
         except VoiceError as e:
             try: self.error(e.status, str(e))
             except OSError: pass
@@ -275,6 +363,7 @@ def main():
     p.add_argument("--token-file", type=Path, required=True)
     p.add_argument("--pocket-bin", type=Path, required=True)
     p.add_argument("--reference", type=Path, required=True, help="Owner's existing authorized voice WAV")
+    p.add_argument("--omnivoice-dir", default=os.environ.get("MIKAN_OMNIVOICE_DIR"), help="Optional local OmniVoice runtime folder")
     args = p.parse_args()
     ip = ipaddress.IPv4Address(args.bind)
     if ip not in ipaddress.IPv4Network("100.64.0.0/10") and not ip.is_loopback: p.error("Bind only to a Tailscale IPv4 or local loopback address")
@@ -286,14 +375,14 @@ def main():
     binary = args.pocket_bin.expanduser().resolve(strict=True)
     if not reference.is_file() or reference.suffix.lower() != ".wav" or not 44 < reference.stat().st_size <= MAX_REFERENCE: p.error("Select your own Mikan voice reference WAV, <=6 MiB")
     if not binary.is_file() or not os.access(binary, os.X_OK): p.error("Select the installed Pocket TTS executable")
-    voice = VoiceReference(reference, binary, args.pocket_port)
+    voice = VoiceReference(reference, binary, args.pocket_port, omni=OmniVoice(args.omnivoice_dir) if args.omnivoice_dir else None)
     with ThreadingHTTPServer((args.bind,args.port),Relay) as server:
         server.token = token
         server.voice = voice
         server.speech_lock = threading.Lock()
         try:
             voice.start()
-            print(f"Private Mikan voice relay ready at http://{args.bind}:{args.port}; Pocket on loopback.",flush=True)
+            print(f"Private Mikan voice relay ready at http://{args.bind}:{args.port}; Pocket on loopback; optional OmniVoice runs on demand.",flush=True)
             server.serve_forever()
         except KeyboardInterrupt:
             pass
