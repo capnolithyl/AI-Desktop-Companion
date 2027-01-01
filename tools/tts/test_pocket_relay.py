@@ -79,6 +79,101 @@ class ReferenceTests(unittest.TestCase):
         self.assertEqual(self.voice.path(),self.original)
         self.assertFalse(replacement.exists())
         self.assertEqual(self.voice.metadata()["transcript"],"Original transcript.")
+    def preset_action(self, action, preset_id):
+        return self.voice.replace({"action":action,"confirm":True,"expectedRevision":self.voice.metadata()["revision"],"presetId":preset_id})
+
+    def test_named_presets_keep_exact_recording_and_transcript(self):
+        initial=self.voice.metadata()["activePresetId"]
+        meta=self.voice.replace({**self.replacement(),"presetName":"Soft Mikan"})
+        custom_id=meta["activePresetId"]
+        custom_path=self.voice.path()
+        self.assertNotEqual(initial,custom_id)
+        self.assertEqual([p["name"] for p in meta["presets"]],["Mikan","Soft Mikan"])
+        self.preset_action("preset-activate",initial)
+        self.assertEqual(self.voice.metadata()["transcript"],"Original transcript.")
+        self.assertTrue(custom_path.is_file())
+        self.voice.close()
+        self.voice=VoiceReference(self.original,Path("fixture"),8766,launch=self.voice.launch,render=self.voice.render)
+        self.voice.start()
+        self.preset_action("preset-activate",custom_id)
+        self.assertEqual(self.voice.metadata()["transcript"],"New words")
+        self.assertEqual(self.voice.path().read_bytes(),sample(5))
+        self.assertEqual(self.voice.metadata()["activePresetId"],custom_id)
+        # Ordinary edits cannot overwrite a named snapshot.
+        self.voice.replace(self.payload(transcript="Edited"))
+        self.assertIsNone(self.voice.metadata()["activePresetId"])
+        self.preset_action("preset-activate",custom_id)
+        self.assertEqual(self.voice.metadata()["transcript"],"New words")
+        with self.assertRaises(VoiceError): self.preset_action("preset-delete",custom_id)
+        self.preset_action("preset-activate",initial)
+        self.preset_action("preset-delete",custom_id)
+        self.assertFalse(custom_path.exists())
+
+    def test_legacy_custom_voice_migration_and_failed_preset_switch(self):
+        self.voice.replace(self.replacement())
+        old_path=self.voice.path()
+        legacy={k:v for k,v in self.voice.state.items() if k not in ("presets","selectedPresetId")}
+        self.voice.state_path.write_text(json.dumps(legacy))
+        self.voice.close()
+        self.voice=VoiceReference(self.original,Path("fixture"),8766,launch=self.voice.launch,render=self.voice.render)
+        self.voice.start()
+        initial=self.voice.metadata()["activePresetId"]
+        self.assertEqual(self.voice.path(),old_path)
+        self.assertEqual(self.voice.metadata()["transcript"],"New words")
+        self.voice.replace({"action":"restore","confirm":True,"expectedRevision":self.voice.metadata()["revision"]})
+        self.assertTrue(old_path.is_file())
+        self.fail=True
+        before=self.voice.metadata()
+        with self.assertRaises(VoiceError): self.preset_action("preset-activate",initial)
+        self.assertEqual(self.voice.metadata(),before)
+        self.assertTrue(old_path.is_file())
+        self.fail=False
+        self.preset_action("preset-activate",initial)
+        self.assertEqual(self.voice.path(),old_path)
+
+    def test_preset_request_validation_and_shared_recording(self):
+        initial=self.voice.metadata()["activePresetId"]
+        for name in ("","  ","Mikan","mIKAN","x"*65,"bad\nname"):
+            with self.assertRaises(VoiceError): self.voice.replace({**self.replacement(),"presetName":name})
+        self.assertEqual(len(self.voice.metadata()["presets"]),1)
+        with self.assertRaises(VoiceError): self.preset_action("preset-activate","../secret")
+        custom=self.voice.replace({**self.replacement(),"presetName":"One"})["activePresetId"]
+        path=self.voice.path()
+        second=self.voice.replace(self.payload(presetName="Two"))["activePresetId"]
+        self.preset_action("preset-activate",initial)
+        self.preset_action("preset-delete",custom)
+        self.assertTrue(path.is_file())
+        self.preset_action("preset-activate",second)
+        self.assertEqual(self.voice.path(),path)
+        self.preset_action("preset-activate",initial)
+        self.preset_action("preset-delete",second)
+        self.assertFalse(path.exists())
+
+    def test_presets_preserve_engine_and_roll_back_gpu_failure(self):
+        class FakeOmni:
+            fail=False
+            def available(self): return True
+            def render(self,path,transcript,text,steps):
+                self.last=(path,transcript,steps)
+                if self.fail: raise VoiceError(502,"fixture failure")
+                return sample()
+        omni=FakeOmni();self.voice.omni=omni
+        initial=self.voice.metadata()["activePresetId"]
+        self.voice.replace({"action":"engine","confirm":True,"expectedRevision":self.voice.metadata()["revision"],"engine":"omnivoice","steps":24})
+        custom=self.voice.replace({**self.replacement(),"presetName":"New"})["activePresetId"]
+        path=self.voice.path()
+        self.preset_action("preset-activate",initial)
+        self.assertEqual(omni.last,(self.original,"Original transcript.",24))
+        omni.fail=True
+        before=self.voice.metadata()
+        with self.assertRaises(VoiceError): self.preset_action("preset-activate",custom)
+        self.assertEqual(self.voice.metadata(),before)
+        self.assertTrue(path.is_file())
+        omni.fail=False
+        self.preset_action("preset-activate",custom)
+        self.assertEqual(omni.last,(path,"New words",24))
+        self.assertEqual(self.voice.metadata()["engine"],"omnivoice")
+
     def test_stale_and_invalid_wav(self):
         with self.assertRaises(VoiceError): self.voice.replace(self.payload(expectedRevision="stale"))
         with self.assertRaises(VoiceError): self.voice.replace(self.payload(filename="../secret.wav",audioBase64="AAAA"))

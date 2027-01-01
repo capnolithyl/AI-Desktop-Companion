@@ -261,3 +261,52 @@ retraction and no page errors. Actual 24-step simultaneous Qwen throughput
 and audio continuity on Mikan OS still require a live owner test. Compare
 the same long prompt with the device-local progressive option off/on; later
 repeat against the second Vulkan GPU if installed.
+
+
+### Live 0.9.121 acceptance (owner export, December 31)
+Matching 0.9.121 NAS build 820acd8; Thinking Off, 1127 output tokens at
+110.91 t/s, 13.678s end-to-end, first visible text 3.284s. First synthesis
+started 3.403s after send and audio returned at 5.249s, 8.429s before the
+reply was saved; four of 22 synthesis requests started during generation.
+All 22 succeeded using OmniVoice Vulkan0 at 24 steps: 285.68s audio /
+85.561s synthesis (RTF 0.2995). Owner confirmed more responsive playback.
+This compares different prompts to the preceding baseline and measures audio
+availability, not actual sound onset. A second GPU is optional; preserve
+current Radiance headroom.
+
+## Named voice presets (0.9.122 candidate)
+
+Control Center → Voice output → Voice reference. The first upgraded relay
+automatically preserves the current active recording and exact transcript as
+the named Mikan preset, including an existing custom reference. Pick a new
+WAV and enter its words, name it, and choose Save as preset; this saves and
+activates it in one transaction. The current voice can also be saved under a
+new name without uploading anything. Select any stored voice and Activate
+preset to switch its recording and transcript together. Play saved reference
+and Test voice remain available. Save transcript / Save & activate voice
+without a name only edits the working reference; named snapshots stay intact.
+Engine, synthesis steps, backend and per-device playback preferences are
+independent and unchanged during preset switches. Up to 20 unique names,
+64 characters each. Remove an inactive preset only after explicit confirmation.
+
+The private PC relay stores metadata atomically in the existing
+managed-references/active.json (legacy state migrated on startup); matching
+WAVs are retained while any preset or active reference uses the file. IDs are
+server-generated, paths never exposed, and failed synth tests keep the prior
+voice, engine and library. The original operator recording is never deleted.
+Before updating, preserve a private backup of the original reference plus
+managed-references directory; do not use an older relay to edit references
+after saving presets, because it does not understand retained recordings.
+Update both Beholder and the existing Mikan OS relay script; keep the original
+WAV, service unit, credentials, engine settings and installed models unchanged.
+Older relays show the upgrade hint and retain existing reference controls.
+No reference content enters Git or chat history.
+
+Candidate verification: 409 NAS tests, 12 Python relay tests, TypeScript and
+NAS deployment build passed. Mobile-sized Chromium (390px) against actual NAS
+and actual authenticated Python relay with synthetic WAVs and stub engines
+verified automatic Mikan migration, upload + named save, switch to original,
+exact transcript and unchanged 24 steps, reference Web Audio playback, refresh,
+and switch back; no page errors. Regression tests cover legacy custom migration,
+failed activation rollback, shared-file retention, stale/invalid requests and
+inactive preset deletion. Real owner voice switching still pending update.

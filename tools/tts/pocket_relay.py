@@ -189,6 +189,50 @@ class VoiceReference:
             self.state = saved
         if not self.path().is_file():
             raise RuntimeError("Active voice reference is missing")
+        if "presets" not in self.state:
+            # Preserve the exact existing active voice, even if it is a custom
+            # recording or an edited transcript. Never require re-uploading it.
+            self.state["presets"] = [{"id":"0"*32, "name":"Mikan", **self.snapshot(self.state)}]
+            if self.state_path.exists():
+                private_write(self.state_path, json.dumps(self.state, ensure_ascii=False).encode())
+        presets = self.state["presets"]
+        if not isinstance(presets, list) or len(presets)>20:
+            raise RuntimeError("Invalid voice preset library")
+        ids=set()
+        for preset in presets:
+            if (not isinstance(preset,dict) or not self.valid_id(preset.get("id")) or preset["id"] in ids
+                or not self.valid_name(preset.get("name")) or not self.valid_reference(preset)):
+                raise RuntimeError("Invalid voice preset library")
+            ids.add(preset["id"])
+
+    @staticmethod
+    def valid_id(value):
+        return isinstance(value,str) and len(value)==32 and all(c in "0123456789abcdef" for c in value)
+
+    @staticmethod
+    def valid_name(value):
+        return isinstance(value,str) and 1<=len(value.strip())<=64 and all(ord(c)>=32 for c in value)
+
+    @staticmethod
+    def snapshot(state):
+        return {key:state[key] for key in ("file","filename","transcript")}
+
+    @classmethod
+    def valid_reference(cls, state):
+        file=state.get("file")
+        return ("file" in state and (file is None or isinstance(file,str) and file.endswith(".wav") and cls.valid_id(file[:-4]))
+                and isinstance(state.get("filename"),str) and len(state["filename"])<=128
+                and isinstance(state.get("transcript"),str) and len(state["transcript"])<=MAX_TRANSCRIPT)
+
+    def active_preset(self):
+        matches=[p["id"] for p in self.state["presets"] if self.snapshot(p)==self.snapshot(self.state)]
+        selected=self.state.get("selectedPresetId")
+        return selected if selected in matches else (matches[0] if matches else None)
+
+    def discard_unused(self, path):
+        if path!=self.original and path.name!=self.state["file"] and not any(p["file"]==path.name for p in self.state["presets"]):
+            try: path.unlink(missing_ok=True)
+            except OSError: pass
 
     def original_state(self):
         def read_sidecar(path, fallback):
@@ -202,7 +246,7 @@ class VoiceReference:
         return self.directory / self.state["file"] if self.state["file"] else self.original
 
     def metadata(self):
-        return {"revision":self.state["revision"], "filename":self.state["filename"], "transcript":self.state["transcript"], "sizeBytes":self.path().stat().st_size, "original":self.state["file"] is None, "engine":self.state.get("engine","pocket"), "omniAvailable":bool(self.omni and self.omni.available()), "steps":self.state.get("steps",16), "lastEngine":self.last_engine}
+        return {"revision":self.state["revision"], "filename":self.state["filename"], "transcript":self.state["transcript"], "sizeBytes":self.path().stat().st_size, "original":self.state["file"] is None, "engine":self.state.get("engine","pocket"), "omniAvailable":bool(self.omni and self.omni.available()), "steps":self.state.get("steps",16), "lastEngine":self.last_engine, "presets":[{"id":p["id"],"name":p["name"],"filename":p["filename"]} for p in self.state["presets"]], "activePresetId":self.active_preset()}
 
     def start(self):
         self.proc = self.launch(self.binary, self.path(), self.port)
@@ -240,7 +284,7 @@ class VoiceReference:
         return audio, self.last_engine
 
     def replace(self, body):
-        if not isinstance(body, dict) or body.get("confirm") is not True or body.get("action") not in ("save", "restore", "engine") or not isinstance(body.get("expectedRevision"), str):
+        if not isinstance(body, dict) or body.get("confirm") is not True or body.get("action") not in ("save", "restore", "engine", "preset-activate", "preset-delete") or not isinstance(body.get("expectedRevision"), str):
             raise VoiceError(400, "Invalid reference request")
         if body["expectedRevision"] != self.state["revision"]:
             raise VoiceError(409, "Reference changed. Refresh Voice settings before saving")
@@ -257,12 +301,36 @@ class VoiceReference:
             self.state = candidate
             self.last_engine = None
             return self.metadata()
-        if body["action"] == "restore":
+        preset = None
+        if body["action"] in ("preset-activate","preset-delete"):
+            if set(body)!={"action","expectedRevision","confirm","presetId"} or not self.valid_id(body["presetId"]):
+                raise VoiceError(400,"Invalid voice preset request")
+            preset=next((p for p in self.state["presets"] if p["id"]==body["presetId"]),None)
+            if preset is None:
+                raise VoiceError(400,"Voice preset not found")
+            if body["action"]=="preset-delete":
+                if preset["id"]==self.active_preset():
+                    raise VoiceError(400,"Switch voices before deleting the active preset")
+                candidate={**self.state,"revision":uuid.uuid4().hex,"presets":[p for p in self.state["presets"] if p["id"]!=preset["id"]]}
+                private_write(self.state_path,json.dumps(candidate,ensure_ascii=False).encode())
+                self.state=candidate
+                if preset["file"]: self.discard_unused(self.directory/preset["file"])
+                return self.metadata()
+        preset_name=body.get("presetName")
+        if "presetName" in body:
+            if body["action"]!="save" or not self.valid_name(preset_name):
+                raise VoiceError(400,"Enter a voice preset name (1–64 characters)")
+            preset_name=preset_name.strip()
+            if len(self.state["presets"])>=20 or any(p["name"].casefold()==preset_name.casefold() for p in self.state["presets"]):
+                raise VoiceError(400,"Use a unique preset name; up to 20 presets")
+        if preset is not None:
+            candidate={**self.state,**self.snapshot(preset),"selectedPresetId":preset["id"]}
+        elif body["action"] == "restore":
             if set(body) != {"action", "expectedRevision", "confirm"}:
                 raise VoiceError(400, "Invalid restore request")
-            candidate = {**self.original_state(),"engine":self.state.get("engine","pocket"),"steps":self.state.get("steps",16)}
+            candidate = {**self.original_state(),"engine":self.state.get("engine","pocket"),"steps":self.state.get("steps",16),"presets":self.state["presets"]}
         else:
-            if not set(body) <= {"action", "expectedRevision", "confirm", "transcript", "filename", "audioBase64"} or not isinstance(body.get("transcript"), str) or len(body["transcript"]) > MAX_TRANSCRIPT:
+            if not set(body) <= {"action", "expectedRevision", "confirm", "transcript", "filename", "audioBase64", "presetName"} or not isinstance(body.get("transcript"), str) or len(body["transcript"]) > MAX_TRANSCRIPT:
                 raise VoiceError(400, "Reference transcript must be at most 4000 characters")
             candidate = {**self.state, "transcript":body["transcript"]}
         candidate["revision"] = uuid.uuid4().hex
@@ -282,22 +350,25 @@ class VoiceReference:
         elif "filename" in body:
             raise VoiceError(400, "A filename requires a WAV upload")
 
+        if preset_name:
+            candidate["selectedPresetId"]=uuid.uuid4().hex
+            candidate["presets"]=[*self.state["presets"],{"id":candidate["selectedPresetId"],"name":preset_name,**self.snapshot(candidate)}]
         proc = None
         switched = candidate["file"] != self.state["file"]
         old_path = self.path()
+        path = self.directory / candidate["file"] if candidate["file"] else self.original
         try:
             if switched:
                 # Keep the current engine running until the candidate succeeds.
                 with socket.socket() as sock:
                     sock.bind(("127.0.0.1", 0))
                     port = sock.getsockname()[1]
-                path = staged if staged else self.original
                 proc = self.launch(self.binary, path, port, wait_seconds=45)
                 self.render(port, "Hello. This is a voice test.", timeout=20)
             if candidate.get("engine") == "omnivoice":
                 if not self.omni or not candidate["transcript"].strip():
                     raise VoiceError(502, "OmniVoice reference test unavailable")
-                self.omni.render(staged if staged else (self.original if candidate["file"] is None else old_path),
+                self.omni.render(path,
                                  candidate["transcript"], "Hello. This is a voice test.",candidate.get("steps",16))
             private_write(self.state_path, json.dumps(candidate, ensure_ascii=False).encode())
             self.state = candidate
@@ -311,9 +382,7 @@ class VoiceReference:
                 # successful activation into a false rollback claim.
                 try: terminate(old)
                 except OSError: pass
-                if old_path != self.original:
-                    try: old_path.unlink(missing_ok=True)
-                    except OSError: pass
+                self.discard_unused(old_path)
             return self.metadata()
         except (OSError, RuntimeError, http.client.HTTPException, VoiceError):
             if proc is not None: terminate(proc)

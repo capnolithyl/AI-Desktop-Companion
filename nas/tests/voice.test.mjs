@@ -234,3 +234,21 @@ test("live speech never sends incomplete structural markup and stops on mute",{t
  assert.deepEqual(sent,["Hello there, my little sunshine!"]);
  assert.equal(feed.finish("Hello there, my little sunshine! Another line."),false);
 });
+
+
+test("voice preset requests use bounded labels and opaque IDs, and relay metadata exposes no local files", async()=>{
+ const id="a".repeat(32),base={expectedRevision:"original",confirm:true};
+ const save={...base,action:"save",transcript:"Hello",presetName:"Soft voice"};
+ assert.deepEqual(validateReferenceUpdate(save),save);
+ for(const presetName of [""," ","a".repeat(65),"bad\nname",null])assert.throws(()=>validateReferenceUpdate({...save,presetName}),/preset name/);
+ for(const action of ["preset-activate","preset-delete"]){
+  const request={...base,action,presetId:id};assert.deepEqual(validateReferenceUpdate(request),request);
+  assert.throws(()=>validateReferenceUpdate({...request,presetId:"../secret"}),/Invalid voice preset/);
+  assert.throws(()=>validateReferenceUpdate({...request,path:"/etc/passwd"}),/Invalid reference/);
+ }
+ const metadata={revision:"original",filename:"voice.wav",transcript:"Hello",sizeBytes:48000,original:true,presets:[{id,name:"Mikan",filename:"voice.wav",file:"private-path",transcript:"private"}],activePresetId:id};
+ const proxy=createVoiceProxy({url:"http://127.0.0.1:8767",token:"x".repeat(48),fetcher:async()=>new Response(JSON.stringify(metadata),{headers:{"Content-Type":"application/json"}})});
+ const result=await proxy.reference();
+ assert.deepEqual(result.presets,[{id,name:"Mikan",filename:"voice.wav"}]);assert.equal(result.activePresetId,id);
+ metadata.activePresetId="wrong";await assert.rejects(proxy.reference(),/Invalid voice preset metadata/);
+});
