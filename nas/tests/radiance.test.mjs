@@ -439,3 +439,51 @@ test("Radiance residency is an authenticated read-only sanitized fleet observati
   assert.deepEqual(await strata.modelResidency(),{provider:"custom",model:"qwen4-35b-a3b-ud-q4_k_xl",state:"unknown"});
  }finally{await new Promise(r=>server.close(r));store.db.close();}
 });
+
+test("guarded live speech can synthesize while Qwen is held, then links diagnostics to saved reply",{timeout:10000},async()=>{
+ const {openStore}=await import("../storage.mjs"),{makeServer}=await import("../server.mjs");
+ const store=openStore(":memory:"),key="synthetic-nas-test-key-012345678901",chat=store.newConversation();
+ const models=providerSettings({db:store.db,env});
+ let complete,entered;const held=new Promise(r=>complete=r),started=new Promise(r=>entered=r);
+ const audio=Buffer.alloc(48044);audio.write("RIFF",0);audio.writeUInt32LE(48036,4);audio.write("WAVEfmt ",8);audio.writeUInt32LE(16,16);audio.writeUInt16LE(1,20);audio.writeUInt16LE(1,22);audio.writeUInt32LE(24000,24);audio.writeUInt32LE(48000,28);audio.writeUInt16LE(2,32);audio.writeUInt16LE(16,34);audio.write("data",36);audio.writeUInt32LE(48000,40);
+ const requested=[];
+ const server=makeServer({store,key,models,foundationLoader:()=>({guardian:"Synthetic persona",keeper:"Synthetic reference",bytes:2}),
+  dungeonFiles:()=>assert.fail("Unexpected tool execution"),
+  generate:async args=>{args.onAgentText("Here is a complete first sentence. ");entered();await held;return {content:"Here is a complete first sentence. Now the final line.",toolCalls:[]};},
+  voiceConfig:{url:"http://100.64.1.2:8767",token:"a".repeat(48),fetcher:async(_u,o)=>{
+   requested.push(JSON.parse(o.body));return new Response(audio,{headers:{"Content-Type":"audio/wav","x-mikan-voice-engine":"omnivoice","x-mikan-voice-metrics":JSON.stringify({actualEngine:"omnivoice",requestedEngine:"omnivoice",selectedSteps:24,actualSteps:24,backend:"Vulkan0",synthesisMs:500,relayElapsedMs:550})}});
+  }}});
+ await new Promise(r=>server.listen(0,"127.0.0.1",r));
+ const base="http://127.0.0.1:"+server.address().port,headers={Authorization:"Bearer "+key,"Content-Type":"application/json"};
+ const post=(path,body)=>fetch(base+path,{method:"POST",headers,body:JSON.stringify(body)});
+ let reader;
+ try{
+  const reply=await post("/api/chat",{conversationId:chat.id,text:"Tell a story",messageId:"stream-voice",expectedLastMessageId:null,streamNative:true,streamSpeech:true});
+  reader=reply.body.getReader();
+  await started;
+  let messages="",speechId;
+  while(!speechId){
+   const part=await reader.read();assert.equal(part.done,false);
+   messages+=new TextDecoder().decode(part.value);
+   speechId=messages.match(/"speechMessageId":"([^"]+)"/)?.[1];
+  }
+  assert.equal(store.messages(chat.id).length,1); // no assistant row yet
+  const context={text:"Here is a complete first sentence.",conversationId:chat.id,messageId:speechId,chunkIndex:0,chunkCount:null};
+  assert.equal((await post("/api/voice/speak",{...context,messageId:"invented"})).status,404);
+  assert.equal((await post("/api/voice/speak",{...context,chunkCount:1})).status,404);
+  const synthesized=await post("/api/voice/speak",context);
+  assert.equal(synthesized.status,200);await synthesized.arrayBuffer();
+  assert.deepEqual(requested,[{text:context.text}]);
+  assert.deepEqual(store.voiceDiagnostics(chat.id),[]);
+  complete();
+  while(true){const part=await reader.read();if(part.done)break;messages+=new TextDecoder().decode(part.value);}
+  const saved=store.messages(chat.id).at(-1);
+  assert.match(messages,/event: done/);assert.equal(saved.id,speechId);
+  const events=store.voiceDiagnostics(chat.id);
+  assert.equal(events.length,1);assert.equal(events[0].messageId,saved.id);assert.equal(events[0].duringGeneration,true);
+  assert.equal(events[0].chunkCount,null);assert.equal(events[0].actualSteps,24);assert.ok(events[0].timestamp<saved.createdAt);
+  assert.doesNotMatch(JSON.stringify(events),/complete first sentence/);
+  const optedOut=await post("/api/chat",{conversationId:chat.id,text:"No early voice",messageId:"opted-out",expectedLastMessageId:saved.id,streamNative:true,streamSpeech:false});
+  assert.equal(optedOut.status,200);assert.doesNotMatch(await optedOut.text(),/speechMessageId/);
+ }finally{complete();await reader?.cancel().catch(()=>{});await new Promise(r=>server.close(r));store.db.close();}
+});

@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import {createVoiceProxy,normalizePocketWav,voiceOptions,validateReferenceUpdate,voiceMetricsFromHeader} from "../voice.mjs";
-import {NasSpeechQueue,voicePhrases} from "../../src/web/nas-voice.ts";
+import {NasSpeechQueue,NasLiveSpeechFeed,voicePhrases} from "../../src/web/nas-voice.ts";
 import {openStore} from "../storage.mjs";
 import {makeServer} from "../server.mjs";
 
@@ -40,9 +40,9 @@ test("speech queue plays in order and cancels stale audio",async()=>{
  const queue=new NasSpeechQueue(async(text)=>{texts.push(text);return new TextEncoder().encode(text).buffer;},async(data)=>{spoken.push(new TextDecoder().decode(data));});
  await queue.speak("Hello there, sweetie. This is a second sentence.");
  assert.deepEqual(spoken,texts);assert.ok(spoken.length>=2);
- let release;const stopped=[];
- const q=new NasSpeechQueue(()=>new Promise(r=>{release=r;}),async()=>{stopped.push("audio");});
- const wait=q.speak("This is no longer wanted.");q.stop();release(new ArrayBuffer(2));await wait;
+ let release,started;const stopped=[],entered=new Promise(r=>started=r);
+ const q=new NasSpeechQueue(()=>new Promise(r=>{release=r;started();}),async()=>{stopped.push("audio");});
+ const wait=q.speak("This is no longer wanted.");await entered;q.stop();release(new ArrayBuffer(2));await wait;
  assert.deepEqual(stopped,[]);
 });
 test("authenticated NAS voice endpoint returns WAV, never private relay credentials",async()=>{
@@ -182,4 +182,55 @@ test("authenticated chat export records scoped actual TTS timings, fallback and 
   store.db.prepare("DELETE FROM conversations WHERE id=?").run(chat.id);
   assert.equal(store.db.prepare("SELECT count(*) AS n FROM nas_voice_events").get().n,0);
  }finally{await new Promise(r=>server.close(r));store.db.close();}
+});
+
+
+test("guarded live speech plays before final answer and continues without replaying the prefix",{timeout:3000},async()=>{
+ const feed=new NasLiveSpeechFeed(),sent=[],played=[];
+ let enter;const firstPlayed=new Promise(r=>enter=r);
+ const q=new NasSpeechQueue(async(text,signal,context)=>{
+  sent.push({text,context});return new TextEncoder().encode(text).buffer;
+ },async audio=>{played.push(new TextDecoder().decode(audio));enter();});
+ const prefix="Hello there, my little sunshine! ";
+ const final=prefix+"This is another sentence. And here is the ending.";
+ const done=q.speakLive(feed,{conversationId:"c",messageId:"a"},()=>{});
+ assert.ok(feed.update(prefix));
+ await firstPlayed; // model deliberately has not finished yet
+ assert.deepEqual(played,["Hello there, my little sunshine!"]);
+ assert.ok(feed.update(prefix+"This is another sentence. "));
+ assert.ok(feed.finish(final));
+ await done;
+ assert.equal(played.join(" "),final);
+ assert.deepEqual(played,sent.map(x=>x.text));
+ assert.ok(sent.every((x,i)=>x.context.chunkCount===null&&x.context.chunkIndex===i));
+});
+
+test("a retracted live preview drains in-flight synthesis, drops queued audio, then reads the replacement once",{timeout:3000},async()=>{
+ const feed=new NasLiveSpeechFeed(),played=[],sent=[];
+ let release,enter;const entered=new Promise(r=>enter=r);
+ const q=new NasSpeechQueue(async(text,signal,context)=>{
+  sent.push({text,context});
+  if(sent.length===1)await new Promise(r=>{release=r;enter();});
+  return new TextEncoder().encode(text).buffer;
+ },async audio=>played.push(new TextDecoder().decode(audio)));
+ const done=q.speakLive(feed,{conversationId:"c",messageId:"a"},()=>{});
+ assert.ok(feed.update("Let me tell you something provisional. "));
+ await entered;
+ assert.equal(feed.update("A different answer. "),false);
+ q.discard();release();await done;
+ assert.deepEqual(played,[]);
+ await q.speak("The actual final answer.",{conversationId:"c",messageId:"a"},1);
+ assert.deepEqual(played,["The actual final answer."]);
+ assert.equal(sent[1].context.chunkIndex,1);
+});
+
+test("live speech never sends incomplete structural markup and stops on mute",{timeout:3000},async()=>{
+ const feed=new NasLiveSpeechFeed(),sent=[];
+ const q=new NasSpeechQueue(async text=>{sent.push(text);return new ArrayBuffer(4);},async()=>{});
+ const done=q.speakLive(feed,{conversationId:"c",messageId:"a"},()=>{});
+ assert.ok(feed.update("Hello there, my little sunshine! \`unfinished code."));
+ await new Promise(r=>setTimeout(r,20));
+ q.stop();await done;
+ assert.deepEqual(sent,["Hello there, my little sunshine!"]);
+ assert.equal(feed.finish("Hello there, my little sunshine! Another line."),false);
 });

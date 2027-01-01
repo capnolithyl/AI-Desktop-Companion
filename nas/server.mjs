@@ -219,20 +219,30 @@ export function makeServer({store,config,key,musicCatalogFile="/data/music-libra
         const linked=Object.keys(body).length!==1;
         if(linked){
           if(typeof body.conversationId!=="string"||body.conversationId.length>100||typeof body.messageId!=="string"||body.messageId.length>100||
-            !Number.isInteger(body.chunkIndex)||!Number.isInteger(body.chunkCount)||body.chunkCount<1||body.chunkCount>1000||body.chunkIndex<0||body.chunkIndex>=body.chunkCount)
+            !Number.isInteger(body.chunkIndex)||body.chunkIndex<0||body.chunkIndex>=1000||
+            (body.chunkCount!==null&&(!Number.isInteger(body.chunkCount)||body.chunkCount<1||body.chunkCount>1000||body.chunkIndex>=body.chunkCount)))
             return json(res,400,{error:"Invalid voice diagnostic context"});
-          if(!store.voiceMessage(body.conversationId,body.messageId))return json(res,404,{error:"Assistant message not found"});
+          // The only unsaved message eligible for diagnostics is the guarded
+          // live preview of this authenticated foreground chat. No draft
+          // transcript is inserted into SQLite or passed into model history.
+          if(!store.voiceMessage(body.conversationId,body.messageId)&&
+            !(body.chunkCount===null&&activeChat?.voicePreview&&activeChat.conversationId===body.conversationId&&activeChat.assistantId===body.messageId&&!activeChat.controller.signal.aborted))
+            return json(res,404,{error:"Assistant message not found"});
           writing=true;activeWrites++;
         }
         const controller=new AbortController();
         const stop=()=>controller.abort();
         res.once("close",stop);
         const timestamp=Date.now(),started=performance.now();
+        const pendingTurn=linked&&!store.voiceMessage(body.conversationId,body.messageId)?activeChat:null;
         const record=(event)=>{
           if(!linked)return;
-          try{store.recordVoiceEvent(body.conversationId,body.messageId,body.chunkIndex,{timestamp,chunkCount:body.chunkCount,
-            textChars:body.text.length,nasElapsedMs:Math.round(performance.now()-started),...event});}
-          catch{/* Diagnostic persistence must never prevent speech. */}
+          const detail={timestamp,chunkCount:body.chunkCount,textChars:body.text.length,nasElapsedMs:Math.round(performance.now()-started),
+            ...(pendingTurn?{duringGeneration:true}:{}),...event};
+          try{
+            if(store.voiceMessage(body.conversationId,body.messageId))store.recordVoiceEvent(body.conversationId,body.messageId,body.chunkIndex,detail);
+            else if(pendingTurn&&pendingTurn===activeChat)pendingTurn.voiceEvents.set(body.chunkIndex,detail);
+          }catch{/* Diagnostic persistence must never prevent speech. */}
         };
         try{
           const audio=await voice.speak(body.text,controller.signal);
@@ -607,6 +617,7 @@ export function makeServer({store,config,key,musicCatalogFile="/data/music-libra
         const activeModel=models.active(),selected=body.labReasoningEffort===undefined?activeModel:{...activeModel,reasoningEffort:body.labReasoningEffort},mode=research.get();
         if(obsidianOnly&&(!obsidianAvailable||mode!=="off"||selected.provider!=="custom"||!selected.localInference))
           return json(res,409,{error:"Obsidian only is unavailable. Check local inference, Foundations, Dungeon files and Web research Off."});
+        if(body.streamSpeech!==undefined&&typeof body.streamSpeech!=="boolean")return json(res,400,{error:"Invalid streaming speech option"});
         if(body.privateSearch!==undefined&&typeof body.privateSearch!=="boolean")return json(res,400,{error:"Invalid private search option"});
         if(body.privateSearch===true&&(!foundationLoader||!models.inferenceProviderLock||selected.provider!==models.inferenceProviderLock||mode!=="off"))return json(res,409,{error:"Approved private search requires locked private Foundation mode with Web research Off."});
         const timeoutMetadata=selected.provider==="arli"?{firstOutputTimeoutMs:(selected.arliFirstOutputSeconds??90)*1000,streamIdleTimeoutMs:(selected.arliStreamIdleSeconds??60)*1000}:{requestTimeoutMs:selected.localEngine==="radiance"?300000:120000};
@@ -623,7 +634,12 @@ export function makeServer({store,config,key,musicCatalogFile="/data/music-libra
         }
         busy=true;lastInteractionAt=Date.now();
         const controller=new AbortController(),signal=controller.signal;
-        activeChat={id:randomUUID(),controller,conversationId,messageId:messageId??null};
+        activeChat={id:randomUUID(),controller,conversationId,messageId:messageId??null,assistantId:randomUUID(),voicePreview:false,voiceEvents:new Map()};
+        const turn=activeChat;
+        const persistVoiceEvents=saved=>{
+          for(const [index,event] of turn.voiceEvents)try{store.recordVoiceEvent(conversationId,saved.id,index,event);}catch{/* Diagnostics never block chat. */}
+          turn.voiceEvents.clear();
+        };
         let user,heartbeat,privateSearchGate,retainedPreview="";const trace=turnTrace(mode);
         try {
         // Only drain learning when it shares the foreground provider.
@@ -652,9 +668,14 @@ export function makeServer({store,config,key,musicCatalogFile="/data/music-libra
             :dungeonProposals.stage(conversationId,drafts);
           const {answer,memory,researched}=await executeNasTurn({store,conversationId,question,selected,mode,promptFile,requestModel:diagnostic?.observe??requestModel,trace,signal,foundationLoader,privateSearch:privateSearchGate?.request,dungeonFiles:!!models.inferenceProviderLock?dungeonFiles:undefined,dungeonPropose:!!models.inferenceProviderLock&&dungeonProposals?propose:undefined,runtime:{memoryMode:memoryMode(),memoryBackend:hindsight.backend?.()??"legacy",sentinel:models.inferenceProviderLock==="custom"&&selected.localInference===true&&sentinel.enabled()?()=>sentinel.view():undefined},publicAgent:research.engine()==="native",search,read:(url,opts)=>knowledge.cachedRead(url,opts),knowledge,dungeonSearch:!obsidianOnly&&!!models.inferenceProviderLock&&hindsight.backend?.()==="local"?dungeonSearch:undefined,privateMemoryEngine:!!models.inferenceProviderLock&&hindsight.backend?.()==="local"&&memoryMode()==="hindsight"?args=>hindsight.context(args):undefined,memoryEngine:memoryMode()==="hindsight"?args=>hindsight.context(args):undefined,retrievalStrategy:hindsight.config().retrievalStrategy,
             canRequest:(slots=1)=>models.available(selected.provider,slots),reserve:()=>models.reserve(selected.provider),
-            streamNative:body.streamNative===true&&selected.nativeStreaming!==false&&["arli","nvidia","groq","cerebras","custom"].includes(selected.provider),onPreview:(part,retainOnStop=false)=>{retainedPreview=retainOnStop?part:"";sse(res,"preview",{text:part});},onDelta:part=>sse(res,"delta",{text:part}),activity:event=>{if(diagnostic){diagnostic.report.activity.push(event);return;}try{store.learning.recordSearch(conversationId,user.id,event);}catch{console.error("Could not record NAS research activity");}}});
+            streamNative:body.streamNative===true&&selected.nativeStreaming!==false&&["arli","nvidia","groq","cerebras","custom"].includes(selected.provider),onPreview:(part,retainOnStop=false)=>{
+              retainedPreview=retainOnStop?part:"";
+              turn.voicePreview=!!part&&retainOnStop&&body.streamSpeech===true&&body.privateSearch!==true&&voice.configured&&!diagnostic;
+              sse(res,"preview",{text:part,...(turn.voicePreview?{speechMessageId:turn.assistantId}:{})});
+            },onDelta:part=>sse(res,"delta",{text:part}),activity:event=>{if(diagnostic){diagnostic.report.activity.push(event);return;}try{store.learning.recordSearch(conversationId,user.id,event);}catch{console.error("Could not record NAS research activity");}}});
           signal.throwIfAborted();
-          const saved=store.append(conversationId,"assistant",answer,{provider:selected.provider,requestedModel:selected.model,actualModel:trace.actualModel(),outcome:"completed",...timeoutMetadata,...(previousAttempts.length?{previousAttempts}:{}),...(researched.truncated?{truncated:true}:{}),memoryEngine:researched.foundationUsed?(memory.engine??"foundation-only"):hindsight.config().mode,timing:trace.snapshot(),...(researched.dungeonUsed?{dungeonUsed:true}:{}),...(researched.foundationUsed?{foundationUsed:true}:{}),...(researched.task?{researchTask:researched.task}:{}),...(researched.agentEvidence?.length?{agentEvidence:researched.agentEvidence}:{}),...(researched.retrievalEvents?{retrievalEvents:researched.retrievalEvents}:{}),...(researched.sources.length?{sources:researched.sources.map(({content,...source})=>source)}:{})});
+          const saved=store.append(conversationId,"assistant",answer,{provider:selected.provider,requestedModel:selected.model,actualModel:trace.actualModel(),outcome:"completed",...timeoutMetadata,...(previousAttempts.length?{previousAttempts}:{}),...(researched.truncated?{truncated:true}:{}),memoryEngine:researched.foundationUsed?(memory.engine??"foundation-only"):hindsight.config().mode,timing:trace.snapshot(),...(researched.dungeonUsed?{dungeonUsed:true}:{}),...(researched.foundationUsed?{foundationUsed:true}:{}),...(researched.task?{researchTask:researched.task}:{}),...(researched.agentEvidence?.length?{agentEvidence:researched.agentEvidence}:{}),...(researched.retrievalEvents?{retrievalEvents:researched.retrievalEvents}:{}),...(researched.sources.length?{sources:researched.sources.map(({content,...source})=>source)}:{})},turn.assistantId);
+          persistVoiceEvents(saved);
           if(retryUser?.inference?.outcome==="failed")store.recordInference(user.id,null);
           if(diagnostic)diagnostic.report.recall={ids:memory.ids,lines:memory.auditLines,diagnostics:memory.recallDiagnostics};
           else if(!obsidianOnly)store.library.markRecalled(memory.ids);
@@ -696,7 +717,8 @@ export function makeServer({store,config,key,musicCatalogFile="/data/music-libra
           // Retain only guarded Radiance prose published before an explicit stop.
           // Cleared previews, raw provider deltas and other failures are not saved.
           const stoppedReply=user&&signal.aborted&&signal.reason?.code==="cancelled"&&retainedPreview.trim()
-            ?store.append(conversationId,"assistant",retainedPreview,{...failure,truncated:true}):null;
+            ?store.append(conversationId,"assistant",retainedPreview,{...failure,truncated:true},turn.assistantId):null;
+          if(stoppedReply)persistVoiceEvents(stoppedReply);
           if(diagnostic&&res.headersSent){
             diagnostic.report.failure={upstreamStatus,errorCode,timing:trace.snapshot()};
             sse(res,"lab-report",diagnostic.export());
